@@ -2,9 +2,9 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Địa Lí THPT — Học, Luyện Thi &amp; Atlat Tương Tác</title>
-  <meta name="description" content="Nền tảng học và ôn thi Địa lí THPT (lớp 10, 11, 12) chuẩn cấu trúc Bộ GD&ĐT: Lý thuyết, Trắc nghiệm, Đúng/Sai, Trả lời ngắn, Atlat số hóa, Biểu đồ tương tác, Hệ thống Học sinh & Giáo viên." />
+  <meta name="description" content="Nền tảng học và ôn thi Địa lí THPT (lớp 10, 11, 12) chuẩn cấu trúc Bộ GD&ĐT: tối ưu điện thoại, màu riêng từng khối, tạo tài khoản học sinh từ Excel, Atlat số hóa & Biểu đồ." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
@@ -17,15 +17,15 @@
       <a href="#home" class="brand" data-route="home">
         <span class="brand-icon" aria-hidden="true">
           <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <circle cx="18" cy="18" r="16" stroke="currentColor" stroke-width="2.2" fill="rgba(255,255,255,0.12)"/>
-            <ellipse cx="18" cy="18" rx="7.5" ry="15.5" stroke="currentColor" stroke-width="1.8"/>
-            <path d="M3 18H33M5.5 11.5H30.5M5.5 24.5H30.5" stroke="currentColor" stroke-width="1.6"/>
-            <circle cx="24" cy="12" r="3" fill="#F59E0B"/>
+            <circle cx="18" cy="18" r="16" stroke="currentColor" stroke-width="2.1" fill="rgba(255,255,255,0.1)"/>
+            <ellipse cx="18" cy="18" rx="7.5" ry="15.5" stroke="currentColor" stroke-width="1.7"/>
+            <path d="M3 18H33M5.5 11.5H30.5M5.5 24.5H30.5" stroke="currentColor" stroke-width="1.5"/>
+            <circle cx="24" cy="12" r="2.8" fill="#E0A96D"/>
           </svg>
         </span>
         <span class="brand-text">
           <strong>Địa Lí THPT</strong>
-          <small>Chuẩn TN THPT · 10 · 11 · 12</small>
+          <small>Khối 10 · 11 · 12</small>
         </span>
       </a>
 
@@ -35,7 +35,7 @@
         <a href="#trac-nghiem" class="nav-link" data-route="trac-nghiem">Trắc nghiệm</a>
         <a href="#dung-sai" class="nav-link" data-route="dung-sai">Đúng / Sai</a>
         <a href="#tra-loi-ngan" class="nav-link" data-route="tra-loi-ngan">Trả lời ngắn</a>
-        <a href="#kho-hinh-anh" class="nav-link" data-route="kho-hinh-anh">Kho hình ảnh</a>
+        <a href="#kho-hinh-anh" class="nav-link" data-route="kho-hinh-anh">Atlat &amp; Biểu đồ</a>
         <a href="#hoc-sinh" class="nav-link" data-route="hoc-sinh">Học sinh</a>
         <a href="#giao-vien" class="nav-link" data-route="giao-vien">Giáo viên</a>
       </nav>
@@ -50,17 +50,17 @@
         </button>
 
         <div class="user-switcher" id="userSwitcher">
-          <button class="user-pill" id="userPillBtn" type="button">
+          <button class="user-pill" id="userPillBtn" type="button" aria-label="Tài khoản đăng nhập">
             <span class="avatar-mini" id="headerAvatar">MA</span>
             <span class="user-pill-info">
               <strong id="headerUserName">Nguyễn Minh Anh</strong>
-              <small id="headerUserRole">Học sinh · 12A1</small>
+              <small id="headerUserRole">ID: 27120101 · 12A1</small>
             </span>
           </button>
         </div>
 
-        <button class="mobile-menu-btn" id="mobileMenuBtn" type="button" aria-label="Mở menu">
-          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2">
+        <button class="mobile-menu-btn" id="mobileMenuBtn" type="button" aria-label="Mở menu đầy đủ">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2">
             <line x1="3" y1="6" x2="21" y2="6"/>
             <line x1="3" y1="12" x2="21" y2="12"/>
             <line x1="3" y1="18" x2="21" y2="18"/>
@@ -79,36 +79,41 @@
     <div class="notif-list" id="notifList"></div>
   </div>
 
-  <!-- User Switcher Modal/Dropdown -->
-  <div class="floating-panel account-panel hidden" id="accountPanel" role="dialog" aria-label="Chuyển đổi tài khoản">
+  <!-- Account & Student Login Panel -->
+  <div class="floating-panel account-panel hidden" id="accountPanel" role="dialog" aria-label="Đăng nhập và chuyển đổi tài khoản">
     <div class="panel-head">
-      <h4>Chế độ tài khoản</h4>
+      <h4>Tài khoản &amp; Đăng nhập</h4>
       <button class="close-x" id="closeAccountPanel" type="button" aria-label="Đóng">&times;</button>
     </div>
     <div class="role-tabs">
       <button class="role-tab active" data-role="student" type="button">🎓 Học sinh</button>
       <button class="role-tab" data-role="teacher" type="button">👩‍🏫 Giáo viên</button>
     </div>
+
     <div id="studentPickerWrap">
-      <label class="field-label" for="studentSelect">Chọn hồ sơ học sinh:</label>
-      <select id="studentSelect" class="select-input"></select>
-      <div class="divider-or">hoặc tạo tài khoản mới</div>
-      <div class="inline-form">
-        <input type="text" id="newStudentName" class="text-input" placeholder="Họ tên học sinh..." />
-        <select id="newStudentClass" class="select-input compact">
-          <option value="12A1">12A1</option>
-          <option value="12A2">12A2</option>
-          <option value="11A1">11A1</option>
-          <option value="10A1">10A1</option>
-        </select>
-        <button class="btn btn-primary btn-sm" id="addQuickStudentBtn" type="button">Tạo</button>
-      </div>
+      <div class="current-account-box" id="currentAccountBox"></div>
+
+      <form id="studentLoginForm" class="stack-form compact-form">
+        <div class="control-group">
+          <label for="loginStudentId">Đăng nhập bằng ID học sinh</label>
+          <input type="text" id="loginStudentId" class="text-input mono-input" placeholder="VD: 27121701" autocomplete="username" />
+        </div>
+        <div class="control-group">
+          <label for="loginStudentPass">Mật khẩu</label>
+          <input type="password" id="loginStudentPass" class="text-input" placeholder="VD: pmt123@" autocomplete="current-password" />
+        </div>
+        <button class="btn btn-primary btn-sm" type="submit" style="width:100%;">🔑 Đăng nhập tài khoản</button>
+      </form>
+
+      <div class="divider-or">hoặc chọn nhanh để xem thử</div>
+      <select id="studentSelect" class="select-input" aria-label="Chọn nhanh hồ sơ học sinh"></select>
     </div>
+
     <div id="teacherInfoWrap" class="hidden">
       <div class="teacher-card-mini">
         <strong>Cô Trâm · Giáo viên Địa lí</strong>
-        <p>Quyền quản trị: quản lý lớp &amp; học sinh, giao bài tập, nhắc nhở tự động và xuất báo cáo Excel.</p>
-        <button class="btn btn-primary btn-sm" id="goTeacherDashBtn" type="button">Mở bảng điều khiển Giáo viên</button>
+        <p>Quản lý lớp học, nhập file Excel tạo tài khoản hàng loạt (ID <code>27xx</code> &amp; mật khẩu tự động), giao bài và xuất báo cáo.</p>
+        <button class="btn btn-primary btn-sm" id="goTeacherDashBtn" type="button" style="width:100%;">Mở bảng điều khiển Giáo viên</button>
       </div>
     </div>
   </div>
@@ -121,28 +126,33 @@
         <div class="hero-topo-bg" aria-hidden="true"></div>
         <div class="container hero-grid">
           <div class="hero-copy">
-            <span class="pill-badge">🗺️ Hệ thống học &amp; ôn thi Địa lí 10 · 11 · 12</span>
-            <h1>Chinh phục Địa lí THPT <span class="text-accent">trực quan &amp; chuẩn ma trận Bộ GD</span></h1>
+            <span class="pill-badge">🗺️ Hệ thống học &amp; ôn thi Địa lí THPT · 2026–2027</span>
+            <h1>Chinh phục Địa lí THPT <span class="text-accent">dễ nhìn &amp; chuẩn ma trận Bộ GD</span></h1>
             <p class="hero-lead">
-              Tổng hợp lý thuyết kèm sơ đồ tư duy, luyện đề 3 dạng chuẩn TN THPT (Trắc nghiệm 4 lựa chọn, Đúng/Sai tính điểm lũy tiến, Trả lời ngắn), Atlat số hóa tương tác và theo dõi chuyên cần lớp học.
+              Tối ưu cho điện thoại và máy tính với 3 bảng màu riêng cho từng khối: <strong>Khối 10</strong>, <strong>Khối 11</strong> và <strong>Khối 12</strong> — đầy đủ Lý thuyết, 3 dạng câu hỏi TN THPT, Atlat số hóa và quản lý lớp học.
             </p>
+            <div class="grade-color-strip">
+              <button class="grade-chip g10" data-jump-grade="10" type="button"><span class="g-dot"></span>Khối 10 · Xanh rừng</button>
+              <button class="grade-chip g11" data-jump-grade="11" type="button"><span class="g-dot"></span>Khối 11 · Xanh đại dương</button>
+              <button class="grade-chip g12" data-jump-grade="12" type="button"><span class="g-dot"></span>Khối 12 · Đất đỏ trọng tâm</button>
+            </div>
             <div class="hero-cta">
-              <button class="btn btn-primary btn-lg" data-goto="ly-thuyet" type="button">📘 Bắt đầu học Lý thuyết</button>
-              <button class="btn btn-amber btn-lg" id="heroStartMockBtn" type="button">🎯 Thi thử TN THPT</button>
+              <button class="btn btn-primary-light btn-lg" data-goto="ly-thuyet" type="button">📘 Học Lý thuyết</button>
+              <button class="btn btn-warm btn-lg" id="heroStartMockBtn" type="button">🎯 Thi thử TN THPT</button>
               <button class="btn btn-ghost-light btn-lg" data-goto="kho-hinh-anh" type="button">🗺️ Mở Atlat số hóa</button>
             </div>
             <div class="hero-metrics">
               <div class="metric-item">
-                <strong id="heroStatLessons">12+</strong>
+                <strong id="heroStatLessons">8+</strong>
                 <span>Chuyên đề 10–12</span>
               </div>
               <div class="metric-item">
-                <strong id="heroStatQuestions">60+</strong>
+                <strong id="heroStatQuestions">40+</strong>
                 <span>Câu hỏi 3 dạng bài</span>
               </div>
               <div class="metric-item">
                 <strong>6 trang</strong>
-                <span>Atlat &amp; Biểu đồ động</span>
+                <span>Atlat &amp; Biểu đồ</span>
               </div>
             </div>
           </div>
@@ -163,51 +173,51 @@
         <div class="section-heading">
           <div>
             <h2>Hệ sinh thái học tập toàn diện</h2>
-            <p>Đầy đủ 7 phân hệ cho học sinh tự ôn luyện và giáo viên quản lý lớp học.</p>
+            <p>Thiết kế gọn gàng, dịu mắt trên cả điện thoại lẫn máy tính.</p>
           </div>
         </div>
         <div class="module-grid">
           <article class="module-card" data-goto="ly-thuyet">
-            <div class="module-icon teal">📘</div>
+            <div class="module-icon tone-12">📘</div>
             <h3>Lý thuyết 10 · 11 · 12</h3>
-            <p>Tóm tắt trọng tâm, highlight ghi chú cá nhân, sơ đồ tư duy (mindmap), từ khóa vàng, mẹo nhớ nhanh &amp; bài giảng 3–5 phút.</p>
+            <p>Màu chủ đạo riêng cho từng khối, hỗ trợ Highlight ghi chú, sơ đồ tư duy, từ khóa vàng, mẹo nhớ nhanh &amp; bài giảng 3–5 phút.</p>
             <span class="module-link">Khám phá chuyên đề →</span>
           </article>
           <article class="module-card" data-goto="trac-nghiem">
-            <div class="module-icon blue">📝</div>
+            <div class="module-icon tone-11">📝</div>
             <h3>Trắc nghiệm 4 lựa chọn</h3>
-            <p>Ngân hàng câu hỏi Nhận biết – Thông hiểu – Vận dụng, chế độ Luyện tập / Thi thử TN THPT, giải thích &amp; gợi ý ôn tập.</p>
+            <p>Ngân hàng Nhận biết – Thông hiểu – Vận dụng, Luyện tập / Thi thử TN THPT, giải thích chi tiết &amp; gợi ý ôn tập.</p>
             <span class="module-link">Làm bài ngay →</span>
           </article>
           <article class="module-card" data-goto="dung-sai">
-            <div class="module-icon emerald">⚖️</div>
+            <div class="module-icon tone-10">⚖️</div>
             <h3>Câu hỏi Đúng / Sai</h3>
             <p>4 nhận định a, b, c, d mỗi câu. Chấm chuẩn thang Bộ GD: 0.1đ → 0.25đ → 0.5đ → 1.0đ với toggle trực quan.</p>
             <span class="module-link">Luyện Đúng / Sai →</span>
           </article>
           <article class="module-card" data-goto="tra-loi-ngan">
-            <div class="module-icon amber">🧮</div>
+            <div class="module-icon tone-neutral">🧮</div>
             <h3>Bài tập Trả lời ngắn</h3>
-            <p>Tính mật độ, tỉ trọng, tốc độ tăng trưởng, đọc Atlat. Chấp nhận linh hoạt 12,5 / 12.5 / 12,5% kèm lời giải từng bước.</p>
+            <p>Tính mật độ, tỉ trọng, tốc độ tăng trưởng, đọc Atlat. Nhận diện linh hoạt 12,5 / 12.5 / 12,5% kèm lời giải từng bước.</p>
             <span class="module-link">Thử sức tính toán →</span>
           </article>
           <article class="module-card" data-goto="kho-hinh-anh">
-            <div class="module-icon violet">🗺️</div>
+            <div class="module-icon tone-11">🗺️</div>
             <h3>Kho Atlat &amp; Biểu đồ</h3>
-            <p>Atlat số hóa phóng to, kéo thả, câu hỏi hotspot gắn trên bản đồ và 4 dạng biểu đồ tương tác (Cột, Đường, Tròn, Miền).</p>
+            <p>Atlat số hóa phóng to, kéo thả bằng ngón tay hoặc chuột, bài tập Hotspot và 4 dạng biểu đồ tương tác.</p>
             <span class="module-link">Mở kho hình ảnh →</span>
           </article>
           <article class="module-card" data-goto="hoc-sinh">
-            <div class="module-icon rose">🔥</div>
+            <div class="module-icon tone-10">🔥</div>
             <h3>Hệ thống Học sinh</h3>
-            <p>Điểm danh tích chuỗi streak, bảng xếp hạng theo bài/tuần/tháng, huy hiệu động và danh sách bài chưa hoàn thành.</p>
+            <p>Đăng nhập bằng ID riêng, điểm danh tích streak, bảng xếp hạng theo bài/tuần/tháng, huy hiệu động &amp; bài chưa làm.</p>
             <span class="module-link">Xem hồ sơ &amp; BXH →</span>
           </article>
           <article class="module-card module-card-wide" data-goto="giao-vien">
-            <div class="module-icon slate">👩‍🏫</div>
+            <div class="module-icon tone-neutral">👩‍🏫</div>
             <div>
-              <h3>Không gian Giáo viên — Quản lý lớp, Giao bài &amp; Thống kê</h3>
-              <p>Quản lý danh sách học sinh, giao bài kèm hạn chót &amp; nhắc nhở tự động (Web / Email / Zalo OA / SMS), theo dõi danh sách chưa làm bài và xuất báo cáo Excel.</p>
+              <h3>Không gian Giáo viên — Tạo tài khoản Excel, Giao bài &amp; Báo cáo</h3>
+              <p>Nhập file Excel (STT | Họ và tên | Lớp) tự động sinh ID <code>27xxxx</code> &amp; mật khẩu mặc định, giao bài kèm nhắc nhở tự động và xuất báo cáo Excel.</p>
             </div>
             <span class="module-link">Vào quản trị →</span>
           </article>
@@ -240,16 +250,16 @@
           <div>
             <span class="eyebrow">📘 2.1 · LÝ THUYẾT TRỌNG TÂM</span>
             <h1>Thư viện Lý thuyết Địa lí 10 · 11 · 12</h1>
-            <p>Học nhanh theo chuyên đề với công cụ Highlight ghi chú, Sơ đồ tư duy, Từ khóa vàng, Mẹo nhớ nhanh và bài giảng tóm tắt 3–5 phút.</p>
+            <p>Mỗi khối có một tông màu dịu riêng giúp học sinh dễ phân biệt chương trình khi ôn tập trên điện thoại.</p>
           </div>
           <div class="grade-tabs" id="theoryGradeTabs">
-            <button class="tab-pill active" data-grade="12" type="button">⭐ Địa 12 (Trọng tâm)</button>
-            <button class="tab-pill" data-grade="11" type="button">🌐 Địa 11</button>
-            <button class="tab-pill" data-grade="10" type="button">🌍 Địa 10</button>
+            <button class="tab-pill grade-tab-12 active" data-grade="12" type="button">⭐ Địa 12 (Trọng tâm)</button>
+            <button class="tab-pill grade-tab-11" data-grade="11" type="button">🌐 Địa 11</button>
+            <button class="tab-pill grade-tab-10" data-grade="10" type="button">🌿 Địa 10</button>
           </div>
         </div>
 
-        <div class="theory-layout">
+        <div class="theory-layout" id="theoryLayoutWrap" data-grade-theme="12">
           <aside class="theory-sidebar card">
             <div class="sidebar-search">
               <input type="search" id="theorySearch" class="text-input" placeholder="Tìm chuyên đề, từ khóa..." />
@@ -269,7 +279,7 @@
           <div>
             <span class="eyebrow">📝 2.2 · TRẮC NGHIỆM 4 LỰA CHỌN &amp; ĐỀ THI THỬ</span>
             <h1>Ngân hàng Trắc nghiệm &amp; Đề thi thử TN THPT</h1>
-            <p>Phân loại theo 3 mức độ Nhận biết – Thông hiểu – Vận dụng. Chọn chế độ Luyện tập (xem đáp án ngay) hoặc Thi thử (tính giờ, chấm điểm tự động).</p>
+            <p>Phân loại theo 3 mức độ Nhận biết – Thông hiểu – Vận dụng. Chế độ Luyện tập hoặc Thi thử tính giờ.</p>
           </div>
         </div>
 
@@ -281,7 +291,7 @@
                 <option value="all">Tất cả khối (10 · 11 · 12)</option>
                 <option value="12" selected>⭐ Địa lí 12</option>
                 <option value="11">🌐 Địa lí 11</option>
-                <option value="10">🌍 Địa lí 10</option>
+                <option value="10">🌿 Địa lí 10</option>
                 <option value="mock">🎯 Đề thi thử TN THPT (Ma trận Bộ GD)</option>
               </select>
             </div>
@@ -304,7 +314,7 @@
               <label>Chế độ làm bài</label>
               <div class="mode-switch" id="mcqModeSwitch">
                 <button class="mode-btn active" data-mode="practice" type="button">Luyện tập</button>
-                <button class="mode-btn" data-mode="exam" type="button">Thi thử (Tính giờ)</button>
+                <button class="mode-btn" data-mode="exam" type="button">Thi thử</button>
               </div>
             </div>
           </div>
@@ -320,7 +330,7 @@
         <div class="card analytics-card" id="mcqAnalyticsCard">
           <div class="card-head">
             <h3>📊 Thống kê cá nhân theo chuyên đề &amp; Gợi ý ôn tập</h3>
-            <button class="text-btn" id="resetAnalyticsBtn" type="button">Làm mới thống kê</button>
+            <button class="text-btn" id="resetAnalyticsBtn" type="button">Làm mới</button>
           </div>
           <div id="mcqAnalyticsBody"></div>
         </div>
@@ -334,21 +344,23 @@
           <div>
             <span class="eyebrow">⚖️ 2.3 · TRẮC NGHIỆM ĐÚNG / SAI (PHẦN II)</span>
             <h1>Luyện câu hỏi Đúng / Sai chuẩn thang điểm Bộ GD</h1>
-            <p>Mỗi câu gồm 4 nhận định (a, b, c, d). Quy tắc tính điểm: <strong>1 ý đúng = 0.1đ</strong> · <strong>2 ý = 0.25đ</strong> · <strong>3 ý = 0.5đ</strong> · <strong>4 ý = 1.0đ</strong>.</p>
+            <p>Mỗi câu gồm 4 nhận định (a, b, c, d): <strong>1 ý = 0.1đ</strong> · <strong>2 ý = 0.25đ</strong> · <strong>3 ý = 0.5đ</strong> · <strong>4 ý = 1.0đ</strong>.</p>
           </div>
           <div class="grade-tabs" id="tfGradeTabs">
             <button class="tab-pill active" data-grade="all" type="button">Tất cả</button>
-            <button class="tab-pill" data-grade="12" type="button">⭐ Địa 12</button>
-            <button class="tab-pill" data-grade="11" type="button">Địa 11</button>
-            <button class="tab-pill" data-grade="10" type="button">Địa 10</button>
+            <button class="tab-pill grade-tab-12" data-grade="12" type="button">⭐ Địa 12</button>
+            <button class="tab-pill grade-tab-11" data-grade="11" type="button">🌐 Địa 11</button>
+            <button class="tab-pill grade-tab-10" data-grade="10" type="button">🌿 Địa 10</button>
           </div>
         </div>
 
         <div class="scoring-legend card">
-          <div class="legend-item"><span>1 ý đúng</span><strong>0.10 đ</strong></div>
-          <div class="legend-item"><span>2 ý đúng</span><strong>0.25 đ</strong></div>
-          <div class="legend-item"><span>3 ý đúng</span><strong>0.50 đ</strong></div>
-          <div class="legend-item highlight"><span>4 ý đúng</span><strong>1.00 đ</strong></div>
+          <div class="legend-grid-mini">
+            <div class="legend-item"><span>1 ý đúng</span><strong>0.10 đ</strong></div>
+            <div class="legend-item"><span>2 ý đúng</span><strong>0.25 đ</strong></div>
+            <div class="legend-item"><span>3 ý đúng</span><strong>0.50 đ</strong></div>
+            <div class="legend-item highlight"><span>4 ý đúng</span><strong>1.00 đ</strong></div>
+          </div>
           <div class="legend-actions">
             <button class="btn btn-primary btn-sm" id="gradeAllTfBtn" type="button">✔ Chấm điểm tất cả</button>
             <button class="btn btn-outline btn-sm" id="resetAllTfBtn" type="button">↺ Làm lại</button>
@@ -367,18 +379,18 @@
           <div>
             <span class="eyebrow">🧮 2.4 · BÀI TẬP TRẢ LỜI NGẮN (PHẦN III)</span>
             <h1>Luyện bài tập Tính toán, Đọc Atlat &amp; Trả lời ngắn</h1>
-            <p>Nhập đáp án trực tiếp — hệ thống tự nhận diện nhiều cách viết (ví dụ: <code>12,5</code>, <code>12.5</code>, <code>12,5%</code>) và hiển thị hướng dẫn giải từng bước sau khi nộp.</p>
+            <p>Chấp nhận nhiều cách viết (<code>12,5</code> / <code>12.5</code> / <code>12,5%</code>) kèm hướng dẫn giải từng bước.</p>
           </div>
           <div class="grade-tabs" id="saCategoryTabs">
             <button class="tab-pill active" data-cat="all" type="button">Tất cả dạng bài</button>
-            <button class="tab-pill" data-cat="Tính toán" type="button">🧮 Tính toán số liệu</button>
+            <button class="tab-pill" data-cat="Tính toán" type="button">🧮 Tính toán</button>
             <button class="tab-pill" data-cat="Đọc Atlat" type="button">🗺️ Đọc Atlat</button>
             <button class="tab-pill" data-cat="Đặc điểm vùng" type="button">📍 Đặc điểm vùng</button>
           </div>
         </div>
 
         <div class="sa-toolbar card">
-          <div class="sa-tip">💡 Mẹo: Có thể dùng dấu phẩy <code>,</code> hoặc dấu chấm <code>.</code> cho số thập phân, kèm hoặc không kèm đơn vị <code>%</code>.</div>
+          <div class="sa-tip">💡 Có thể dùng dấu phẩy <code>,</code> hoặc dấu chấm <code>.</code>, kèm hoặc không kèm đơn vị.</div>
           <div class="sa-actions">
             <button class="btn btn-primary btn-sm" id="gradeAllSaBtn" type="button">✔ Nộp &amp; chấm tất cả</button>
             <button class="btn btn-outline btn-sm" id="resetAllSaBtn" type="button">↺ Làm lại</button>
@@ -397,11 +409,11 @@
           <div>
             <span class="eyebrow">🗺️ 2.5 · KHO HÌNH ẢNH, ATLAT SỐ HÓA &amp; BIỂU ĐỒ</span>
             <h1>Atlat Địa lí Việt Nam &amp; Biểu đồ Tương tác</h1>
-            <p>Phóng to, kéo thả bản đồ chuyên đề, thực hành câu hỏi Hotspot trực tiếp trên Atlat và phân tích 4 dạng biểu đồ chuẩn Địa lí.</p>
+            <p>Phóng to, kéo thả mượt trên điện thoại và máy tính, thực hành Hotspot trực tiếp trên bản đồ.</p>
           </div>
           <div class="grade-tabs" id="mediaSubTabs">
-            <button class="tab-pill active" data-sub="atlas" type="button">🗺️ Atlat số hóa &amp; Hotspot</button>
-            <button class="tab-pill" data-sub="charts" type="button">📊 Biểu đồ tương tác</button>
+            <button class="tab-pill active" data-sub="atlas" type="button">🗺️ Atlat số hóa</button>
+            <button class="tab-pill" data-sub="charts" type="button">📊 Biểu đồ</button>
             <button class="tab-pill" data-sub="gallery" type="button">🧭 Bản đồ chuyên đề</button>
           </div>
         </div>
@@ -417,7 +429,7 @@
                   <input type="checkbox" id="atlasQuizModeToggle" />
                   <span>🎯 Bật chế độ <strong>Bài tập đọc Atlat (Hotspot)</strong></span>
                 </label>
-                <p class="muted small">Bấm trực tiếp vào các điểm đánh dấu trên bản đồ để khám phá hoặc trả lời câu hỏi.</p>
+                <p class="muted small">Chạm trực tiếp vào các điểm đánh số trên bản đồ để xem chú giải hoặc trả lời câu hỏi.</p>
               </div>
             </aside>
 
@@ -425,7 +437,7 @@
               <div class="atlas-toolbar">
                 <div>
                   <strong id="atlasCurrentTitle">Trang 4–5: Hành chính Việt Nam</strong>
-                  <span class="muted small" id="atlasCurrentSub">Kéo thả để di chuyển · Cuộn chuột hoặc dùng nút để thu phóng</span>
+                  <span class="muted small" id="atlasCurrentSub" style="display:block;">Kéo thả bằng ngón tay/chuột · Dùng nút + / − để thu phóng</span>
                 </div>
                 <div class="zoom-controls">
                   <button class="btn btn-outline btn-sm" id="atlasZoomOut" type="button" title="Thu nhỏ">−</button>
@@ -438,7 +450,7 @@
                 <div class="atlas-canvas" id="atlasCanvas"></div>
               </div>
               <div class="atlas-hotspot-card" id="atlasHotspotCard">
-                <p class="muted">👆 Bấm vào một điểm Hotspot trên bản đồ Atlat để xem chú giải chi tiết hoặc làm câu hỏi thực hành.</p>
+                <p class="muted">👆 Chạm vào một điểm Hotspot trên bản đồ Atlat để xem chú giải chi tiết hoặc làm câu hỏi thực hành.</p>
               </div>
             </div>
           </div>
@@ -449,10 +461,10 @@
           <div class="chart-selector" id="chartSelector"></div>
           <div class="charts-grid">
             <div class="card chart-stage-card">
-              <div class="card-head">
+              <div class="card-head wrap-head">
                 <div>
                   <h3 id="activeChartTitle">Biểu đồ</h3>
-                  <p class="muted small" id="activeChartSubtitle">Di chuột vào cột/điểm/miền để xem tooltip số liệu chi tiết</p>
+                  <p class="muted small" id="activeChartSubtitle">Chạm hoặc di chuột vào cột/điểm/miền để xem số liệu</p>
                 </div>
                 <span class="pill-soft" id="activeChartTypeBadge">Biểu đồ cột</span>
               </div>
@@ -460,8 +472,8 @@
               <div class="chart-tooltip hidden" id="chartTooltip"></div>
             </div>
             <div class="card chart-info-card">
-              <h3>📋 Bảng số liệu gốc &amp; Nhận xét nhanh</h3>
-              <div id="chartDataTableWrap"></div>
+              <h3>📋 Bảng số liệu gốc &amp; Nhận xét</h3>
+              <div class="table-responsive" id="chartDataTableWrap"></div>
               <div class="chart-analysis-box" id="chartAnalysisBox"></div>
             </div>
           </div>
@@ -470,11 +482,11 @@
         <!-- Subview C: Thematic Map Gallery -->
         <div class="media-subview" id="subview-gallery">
           <div class="gallery-filters" id="galleryFilters">
-            <button class="tab-pill active" data-gcat="all" type="button">Tất cả chuyên đề</button>
+            <button class="tab-pill active" data-gcat="all" type="button">Tất cả</button>
             <button class="tab-pill" data-gcat="Vùng kinh tế" type="button">Vùng kinh tế</button>
             <button class="tab-pill" data-gcat="Công nghiệp" type="button">Công nghiệp</button>
             <button class="tab-pill" data-gcat="Nông nghiệp" type="button">Nông nghiệp</button>
-            <button class="tab-pill" data-gcat="Tự nhiên" type="button">Tự nhiên &amp; Khí hậu</button>
+            <button class="tab-pill" data-gcat="Tự nhiên" type="button">Tự nhiên</button>
           </div>
           <div class="gallery-grid" id="thematicGalleryGrid"></div>
         </div>
@@ -488,7 +500,7 @@
           <div>
             <span class="eyebrow">🎓 3 · HỆ THỐNG HỌC SINH</span>
             <h1>Điểm danh, Bảng xếp hạng &amp; Bài tập của em</h1>
-            <p>Duy trì chuỗi chuyên cần mỗi ngày, săn huy hiệu vinh danh và theo dõi tiến độ hoàn thành bài giáo viên giao.</p>
+            <p>Duy trì chuỗi chuyên cần mỗi ngày, săn huy hiệu vinh danh và hoàn thành bài giáo viên giao.</p>
           </div>
         </div>
 
@@ -504,8 +516,8 @@
         <!-- Leaderboard & Unfinished Assignments -->
         <div class="student-bottom-grid">
           <div class="card">
-            <div class="card-head">
-              <h3>🏆 Bảng xếp hạng vinh danh (Top 10)</h3>
+            <div class="card-head wrap-head">
+              <h3>🏆 Bảng xếp hạng (Top 10)</h3>
               <div class="mode-switch" id="leaderboardTabs">
                 <button class="mode-btn active" data-lb="lesson" type="button">Theo bài</button>
                 <button class="mode-btn" data-lb="week" type="button">Theo tuần</button>
@@ -518,7 +530,7 @@
 
           <div class="card">
             <div class="card-head">
-              <h3>🔔 Danh sách chưa làm bài (Nhắc nhở)</h3>
+              <h3>🔔 Danh sách chưa làm bài</h3>
               <span class="pill-danger" id="pendingCountPill">0 bài</span>
             </div>
             <div id="studentUnfinishedList"></div>
@@ -533,12 +545,12 @@
         <div class="page-header">
           <div>
             <span class="eyebrow">👩‍🏫 KHÔNG GIAN GIÁO VIÊN</span>
-            <h1>Quản lý Lớp học, Giao bài &amp; Báo cáo Thống kê</h1>
-            <p>Theo dõi chuyên cần, giao bài tập kèm nhắc nhở tự động, quản lý học sinh chưa hoàn thành và xuất báo cáo Excel.</p>
+            <h1>Quản lý Lớp, Tạo tài khoản Excel &amp; Báo cáo</h1>
+            <p>Nhập danh sách học sinh từ Excel tự động cấp ID &amp; mật khẩu, giao bài tập, nhắc nhở và xuất báo cáo.</p>
           </div>
           <div class="teacher-header-actions">
-            <button class="btn btn-primary" id="exportExcelBtn" type="button">📥 Xuất báo cáo Excel (.xls)</button>
-            <button class="btn btn-outline" id="exportJsonBtn" type="button">💾 Sao lưu dữ liệu (JSON)</button>
+            <button class="btn btn-primary btn-sm" id="exportExcelBtn" type="button">📥 Xuất báo cáo Excel</button>
+            <button class="btn btn-outline btn-sm" id="exportJsonBtn" type="button">💾 Sao lưu JSON</button>
           </div>
         </div>
 
@@ -547,36 +559,112 @@
 
         <!-- Teacher Subtabs -->
         <div class="grade-tabs teacher-tabs" id="teacherSubTabs">
-          <button class="tab-pill active" data-tsub="classes" type="button">👥 Quản lý lớp &amp; học sinh</button>
+          <button class="tab-pill active" data-tsub="accounts" type="button">🔑 Tạo tài khoản từ Excel</button>
+          <button class="tab-pill" data-tsub="classes" type="button">👥 Quản lý lớp &amp; học sinh</button>
           <button class="tab-pill" data-tsub="assign" type="button">📤 Giao bài &amp; Tiến độ</button>
-          <button class="tab-pill" data-tsub="missing" type="button">⚠️ Chưa làm bài &amp; Nhắc nhở</button>
+          <button class="tab-pill" data-tsub="missing" type="button">⚠️ Chưa làm bài</button>
           <button class="tab-pill" data-tsub="reports" type="button">📊 Thống kê &amp; Báo cáo</button>
         </div>
 
+        <!-- Subtab 0: Excel Account Generator -->
+        <div class="teacher-subview active" id="tsub-accounts">
+          <div class="teacher-two-col">
+            <div class="card">
+              <div class="card-head wrap-head">
+                <h3>📂 Nhập file Excel tạo tài khoản hàng loạt</h3>
+                <button class="btn btn-outline btn-sm" id="downloadSampleExcelBtn" type="button">📄 Tải file mẫu Excel (.xls)</button>
+              </div>
+              <div class="rule-info-box">
+                <strong>Quy ước sinh tài khoản tự động:</strong>
+                <ul>
+                  <li>Cấu trúc cột Excel: <code>STT</code> | <code>HỌ VÀ TÊN</code> | <code>LỚP</code></li>
+                  <li><strong>ID:</strong> <code>[Năm học 2 số][Khối 2 số][Số lớp 2 số][STT 2 số]</code><br/>
+                    <span class="muted small">VD: Phạm Minh Tuấn · lớp <code>12a17</code> · STT <code>01</code> → ID: <code>27121701</code></span>
+                  </li>
+                  <li><strong>Mật khẩu mặc định:</strong> Chữ cái đầu các tiếng trong họ tên (viết thường, không dấu) + <code>123@</code><br/>
+                    <span class="muted small">VD: Phạm Minh Tuấn → <code>pmt123@</code></span>
+                  </li>
+                </ul>
+              </div>
+
+              <div class="two-col-inputs" style="margin-bottom:12px;">
+                <div class="control-group">
+                  <label for="academicYearPrefix">Mã năm học (2 số cuối)</label>
+                  <input type="text" id="academicYearPrefix" class="text-input mono-input" value="27" maxlength="2" />
+                  <small class="muted">Mặc định: <code>27</code> (năm học 2026–2027)</small>
+                </div>
+                <div class="control-group">
+                  <label for="excelUploadInput">Chọn file Excel (.xlsx, .xls, .csv)</label>
+                  <input type="file" id="excelUploadInput" class="text-input" accept=".xlsx,.xls,.csv,.tsv,.txt" />
+                </div>
+              </div>
+
+              <div class="control-group" style="margin-bottom:12px;">
+                <label for="excelPasteArea">Hoặc dán trực tiếp bảng từ Excel (Ctrl+C → Ctrl+V):</label>
+                <textarea id="excelPasteArea" class="notes-textarea mono-input" rows="5" placeholder="STT&#9;HỌ VÀ TÊN&#9;LỚP&#10;01&#9;Phạm Minh Tuấn&#9;12a17&#10;02&#9;Nguyễn Thị Lan Anh&#9;11a3&#10;03&#9;Trần Quốc Huy&#9;10a5"></textarea>
+              </div>
+
+              <div class="btn-row">
+                <button class="btn btn-primary btn-sm" id="parsePasteExcelBtn" type="button">⚡ Xem trước danh sách tài khoản</button>
+                <button class="btn btn-outline btn-sm" id="fillDemoPasteBtn" type="button">✨ Thử dữ liệu mẫu (Phạm Minh Tuấn 12a17...)</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3>➕ Tạo nhanh 1 tài khoản học sinh</h3>
+              <form id="singleAccountForm" class="stack-form">
+                <div class="two-col-inputs">
+                  <div class="control-group">
+                    <label for="saStt">STT trong lớp</label>
+                    <input type="number" id="saStt" class="text-input mono-input" min="1" max="99" value="1" required />
+                  </div>
+                  <div class="control-group">
+                    <label for="saClass">Lớp (VD: 12a17, 11a2, 10a5)</label>
+                    <input type="text" id="saClass" class="text-input" placeholder="12a17" value="12a17" required />
+                  </div>
+                </div>
+                <div class="control-group">
+                  <label for="saFullName">Họ và tên học sinh</label>
+                  <input type="text" id="saFullName" class="text-input" placeholder="VD: Phạm Minh Tuấn" required />
+                </div>
+                <div class="live-cred-preview" id="singleAccountPreview">
+                  <div><small>ID tự động</small><strong id="previewId">27121701</strong></div>
+                  <div><small>Mật khẩu mặc định</small><strong id="previewPass">pmt123@</strong></div>
+                </div>
+                <button class="btn btn-primary" type="submit">✅ Tạo tài khoản này</button>
+              </form>
+            </div>
+          </div>
+
+          <!-- Preview Imported Batch -->
+          <div class="card hidden" id="excelPreviewCard" style="margin-top:18px;">
+            <div class="card-head wrap-head">
+              <div>
+                <h3>👀 Xem trước tài khoản sẽ được tạo (<span id="previewCount">0</span> học sinh)</h3>
+                <p class="muted small">Kiểm tra lại ID và mật khẩu mặc định trước khi lưu vào hệ thống.</p>
+              </div>
+              <div class="btn-row">
+                <button class="btn btn-primary btn-sm" id="confirmImportAccountsBtn" type="button">✅ Xác nhận tạo toàn bộ tài khoản</button>
+                <button class="btn btn-outline btn-sm" id="exportPreviewAccountsBtn" type="button">📥 Xuất bảng tài khoản Excel</button>
+              </div>
+            </div>
+            <div class="table-responsive" id="excelPreviewTableWrap"></div>
+          </div>
+        </div>
+
         <!-- Subtab 1: Classes & Students -->
-        <div class="teacher-subview active" id="tsub-classes">
+        <div class="teacher-subview" id="tsub-classes">
           <div class="card">
             <div class="card-head wrap-head">
               <div class="filter-inline">
                 <select id="teacherClassFilter" class="select-input">
                   <option value="all">Tất cả các lớp</option>
-                  <option value="12A1">Lớp 12A1</option>
-                  <option value="12A2">Lớp 12A2</option>
-                  <option value="11A1">Lớp 11A1</option>
-                  <option value="10A1">Lớp 10A1</option>
                 </select>
-                <input type="search" id="teacherStudentSearch" class="text-input" placeholder="Tìm tên học sinh..." />
+                <input type="search" id="teacherStudentSearch" class="text-input" placeholder="Tìm tên, lớp hoặc ID..." />
               </div>
-              <form class="inline-form" id="teacherAddStudentForm">
-                <input type="text" id="tNewName" class="text-input" placeholder="Họ tên học sinh mới" required />
-                <select id="tNewClass" class="select-input compact">
-                  <option value="12A1">12A1</option>
-                  <option value="12A2">12A2</option>
-                  <option value="11A1">11A1</option>
-                  <option value="10A1">10A1</option>
-                </select>
-                <button class="btn btn-primary btn-sm" type="submit">+ Thêm học sinh</button>
-              </form>
+              <div class="btn-row">
+                <button class="btn btn-outline btn-sm" id="exportAccountsExcelBtn" type="button">📥 Xuất DS tài khoản &amp; mật khẩu (.xls)</button>
+              </div>
             </div>
             <div class="table-responsive" id="teacherStudentsTableWrap"></div>
           </div>
@@ -595,13 +683,7 @@
                 <div class="two-col-inputs">
                   <div class="control-group">
                     <label for="asClass">Lớp nhận bài</label>
-                    <select id="asClass" class="select-input">
-                      <option value="Tất cả">Tất cả các lớp</option>
-                      <option value="12A1">Lớp 12A1</option>
-                      <option value="12A2">Lớp 12A2</option>
-                      <option value="11A1">Lớp 11A1</option>
-                      <option value="10A1">Lớp 10A1</option>
-                    </select>
+                    <select id="asClass" class="select-input"></select>
                   </div>
                   <div class="control-group">
                     <label for="asType">Dạng bài tập</label>
@@ -641,11 +723,11 @@
           <div class="card">
             <div class="card-head wrap-head">
               <div>
-                <h3>⚠️ Danh sách học sinh chưa hoàn thành / vắng điểm danh</h3>
-                <p class="muted small">Gửi nhắc nhở tức thì qua Web hoặc xem trước nội dung tin nhắn Zalo OA / Email / SMS.</p>
+                <h3>⚠️ Danh sách học sinh chưa hoàn thành</h3>
+                <p class="muted small">Gửi nhắc nhở tức thì qua Web hoặc sao chép tin nhắn Zalo OA / Email / SMS.</p>
               </div>
               <div class="btn-row">
-                <button class="btn btn-amber btn-sm" id="sendAllRemindersBtn" type="button">🔔 Gửi nhắc nhở tất cả</button>
+                <button class="btn btn-warm btn-sm" id="sendAllRemindersBtn" type="button">🔔 Gửi nhắc nhở tất cả</button>
                 <button class="btn btn-outline btn-sm" id="exportMissingExcelBtn" type="button">📥 Xuất Excel DS chưa làm</button>
               </div>
             </div>
@@ -667,20 +749,39 @@
           </div>
           <div class="card report-export-box">
             <div>
-              <h3>📑 Trung tâm xuất báo cáo &amp; Đồng bộ GitHub Pages</h3>
-              <p class="muted">Dữ liệu học tập được lưu cục bộ trên trình duyệt (<code>localStorage</code>) để chạy hoàn toàn miễn phí trên GitHub Pages. Giáo viên có thể xuất Excel báo cáo cuối tuần hoặc tải file JSON để chuyển máy.</p>
+              <h3>📑 Trung tâm xuất báo cáo &amp; Đồng bộ</h3>
+              <p class="muted small">Dữ liệu lưu cục bộ trên trình duyệt để chạy miễn phí trên Vercel &amp; GitHub Pages. Giáo viên có thể xuất Excel hoặc sao lưu JSON.</p>
             </div>
             <div class="btn-row">
-              <button class="btn btn-primary" id="reportExportFullExcel" type="button">📥 Xuất báo cáo tổng hợp (.xls)</button>
-              <button class="btn btn-outline" id="importJsonTrigger" type="button">📂 Nhập dữ liệu (JSON)</button>
+              <button class="btn btn-primary btn-sm" id="reportExportFullExcel" type="button">📥 Xuất báo cáo tổng hợp (.xls)</button>
+              <button class="btn btn-outline btn-sm" id="importJsonTrigger" type="button">📂 Nhập JSON</button>
               <input type="file" id="importJsonInput" accept=".json" class="hidden" />
-              <button class="btn btn-danger-outline" id="resetDemoDataBtn" type="button">↺ Khôi phục dữ liệu mẫu</button>
+              <button class="btn btn-danger-outline btn-sm" id="resetDemoDataBtn" type="button">↺ Khôi phục mẫu</button>
             </div>
           </div>
         </div>
       </div>
     </section>
   </main>
+
+  <!-- Mobile Bottom Navigation Bar (Thumb-friendly for students on phones) -->
+  <nav class="mobile-bottom-nav" id="mobileBottomNav" aria-label="Điều hướng nhanh điện thoại">
+    <button class="mb-item active" data-route="home" type="button">
+      <span class="mb-icon">🏠</span><span>Trang chủ</span>
+    </button>
+    <button class="mb-item" data-route="ly-thuyet" type="button">
+      <span class="mb-icon">📘</span><span>Lý thuyết</span>
+    </button>
+    <button class="mb-item" data-route="trac-nghiem" type="button">
+      <span class="mb-icon">📝</span><span>Luyện thi</span>
+    </button>
+    <button class="mb-item" data-route="kho-hinh-anh" type="button">
+      <span class="mb-icon">🗺️</span><span>Atlat</span>
+    </button>
+    <button class="mb-item" data-route="hoc-sinh" type="button">
+      <span class="mb-icon">🎓</span><span>Học sinh</span>
+    </button>
+  </nav>
 
   <!-- Toast Container -->
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
@@ -701,7 +802,7 @@
     <div class="container footer-inner">
       <div>
         <strong>🗺️ Địa Lí THPT</strong>
-        <p class="muted small">Nền tảng học tập, luyện thi TN THPT &amp; Atlat số hóa trên nền HTML thuần — sẵn sàng triển khai GitHub Pages.</p>
+        <p class="muted small">Nền tảng học tập Địa lí 10 · 11 · 12 — tối ưu điện thoại, triển khai nhanh trên Vercel &amp; GitHub Pages.</p>
       </div>
       <div class="footer-links">
         <a href="#ly-thuyet">Lý thuyết</a>
@@ -712,6 +813,9 @@
       </div>
     </div>
   </footer>
+
+  <!-- SheetJS CDN for reading .xlsx / .xls Excel files natively in browser (graceful CSV/paste fallback offline) -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
 
   <!-- Data & Application Scripts -->
   <script src="js/data-theory.js"></script>
