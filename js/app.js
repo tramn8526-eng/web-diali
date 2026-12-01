@@ -2777,19 +2777,7 @@
     const cBtn = $('#studentCheckinBtn');
     if (cBtn && !checkedToday) cBtn.addEventListener('click', handleCheckIn);
 
-    $('#studentBadgesCard').innerHTML = `
-      <div class="card-head">
-        <h3>🏅 Bộ sưu tập Huy hiệu động</h3>
-        <span class="pill-soft">${cur.badges.length}/${Store.BADGE_CATALOG.length}</span>
-      </div>
-      <div class="badges-grid">
-        ${Store.BADGE_CATALOG.map((b) => {
-          const owned = cur.badges.includes(b.id);
-          return `<div class="dynamic-badge ${owned ? b.style : 'locked'}" title="${esc(b.desc)}">${b.icon} ${esc(b.name)}</div>`;
-        }).join('')}
-      </div>
-      <p class="muted small" style="margin:10px 0 0;">Chạm hoặc di chuột vào huy hiệu để xem điều kiện mở khóa.</p>
-    `;
+    renderStudentBadgesShowcase(cur, streak);
 
     const dateSet = new Set(cur.attendanceDates);
     const cells = [];
@@ -2835,6 +2823,163 @@
         })
         .join('');
     }
+  }
+
+  const BADGE_VISUALS = {
+    atlat: {
+      cta: 'Mở Atlat Hotspot →',
+      route: 'kho-hinh-anh',
+      svg: `<svg viewBox="0 0 36 36" fill="none">
+        <polygon points="4,9 13,6 23,10 32,7 32,27 23,30 13,26 4,29" fill="#FFFFFF" stroke="#15803D" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M13 6v20M23 10v20" stroke="#15803D" stroke-width="1.6"/>
+        <circle cx="18" cy="18" r="6" fill="#FEF3C7" stroke="#D97706" stroke-width="1.8"/>
+        <path d="M18 13.5l2 4.5-2 4.5-2-4.5 2-4.5Z" fill="#DC2626"/>
+      </svg>`
+    },
+    chart: {
+      cta: 'Khám phá Biểu đồ →',
+      route: 'kho-hinh-anh',
+      svg: `<svg viewBox="0 0 36 36" fill="none">
+        <path d="M10 11l3-4 5 3.5L23 7l3 4H10Z" fill="#F59E0B" stroke="#B45309" stroke-width="1.6" stroke-linejoin="round"/>
+        <rect x="6" y="21" width="5.5" height="9" rx="1.8" fill="#38BDF8" stroke="#1D4ED8" stroke-width="1.7"/>
+        <rect x="15.2" y="15" width="5.5" height="15" rx="1.8" fill="#34D399" stroke="#15803D" stroke-width="1.7"/>
+        <rect x="24.5" y="18" width="5.5" height="12" rx="1.8" fill="#FB923C" stroke="#C2410C" stroke-width="1.7"/>
+        <path d="M4 30h28" stroke="#475569" stroke-width="2" stroke-linecap="round"/>
+      </svg>`
+    },
+    streak30: {
+      cta: 'Giữ chuỗi mỗi ngày',
+      route: 'home',
+      svg: `<svg viewBox="0 0 36 36" fill="none">
+        <circle cx="18" cy="18" r="13" fill="#FFF7ED" stroke="#EA580C" stroke-width="1.8" stroke-dasharray="3 2.5"/>
+        <path d="M18 6c1.2 5.5-4.5 8.5-4.5 13.5a6.2 6.2 0 0 0 12.4 0c0-3.4-2-6.2-3.5-8.2-1.2 2.6-3.2 2.6-3.2 0 0-1.8-.4-3.6-1.2-5.3Z" fill="#FB923C" stroke="#C2410C" stroke-width="1.8" stroke-linejoin="round"/>
+        <path d="M18 17c-.8 2-2.2 3.2-2.2 5.2a3 3 0 0 0 6 0c0-1.8-1.3-3.4-3.8-5.2Z" fill="#FDE047"/>
+      </svg>`
+    },
+    streak7: {
+      cta: '🔥 Giữ chuỗi ngay',
+      route: 'checkin',
+      svg: `<svg viewBox="0 0 36 36" fill="none">
+        <path d="M18 4.5l10.5 4.2v8.2c0 6.2-4.4 10.8-10.5 13.1-6.1-2.3-10.5-6.9-10.5-13.1V8.7L18 4.5Z" fill="#FFFFFF" stroke="#0F766E" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M19.5 10l-6.5 9h5l-1.5 7 6.5-9h-5l1.5-7Z" fill="#F59E0B" stroke="#B45309" stroke-width="1.5" stroke-linejoin="round"/>
+      </svg>`
+    },
+    speed: {
+      cta: 'Thi thử 35 phút →',
+      route: 'trac-nghiem',
+      svg: `<svg viewBox="0 0 36 36" fill="none">
+        <path d="M22.5 6c5.2 0 7.5 2.3 7.5 7.5-3.2 5.2-7.5 9.5-12.8 11.8L11.5 19.6C13.8 14.3 18 10 22.5 6Z" fill="#FFFFFF" stroke="#5B21B6" stroke-width="2" stroke-linejoin="round"/>
+        <circle cx="22" cy="14" r="2.7" fill="#38BDF8" stroke="#5B21B6" stroke-width="1.6"/>
+        <path d="M11.5 19.6l-4 1 3-5.8M17.2 25.3l-1 4 5.8-3" fill="#FDE047" stroke="#D97706" stroke-width="1.5" stroke-linejoin="round"/>
+        <path d="M7 29l4.5-4.5" stroke="#EF4444" stroke-width="2.5" stroke-linecap="round"/>
+      </svg>`
+    },
+    tfmaster: {
+      cta: 'Luyện Đúng / Sai →',
+      route: 'dung-sai',
+      svg: `<svg viewBox="0 0 36 36" fill="none">
+        <path d="M18 7v22M11 29h14M8 12h20" stroke="#6D28D9" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M9 12l-3.5 8h7L9 12ZM27 12l-3.5 8h7L27 12Z" fill="#DDD6FE" stroke="#6D28D9" stroke-width="1.8" stroke-linejoin="round"/>
+        <circle cx="18" cy="18" r="5" fill="#22C55E" stroke="#FFFFFF" stroke-width="1.8"/>
+        <path d="M15.8 18l1.6 1.6 3-3.2" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`
+    }
+  };
+
+  function renderStudentBadgesShowcase(cur, streak) {
+    const card = $('#studentBadgesCard');
+    if (!card) return;
+    const ownedCount = (cur.badges || []).length;
+    const totalCount = Store.BADGE_CATALOG.length;
+    const pct = Math.round((ownedCount / Math.max(1, totalCount)) * 100);
+    if (!ui.selectedBadgeId) {
+      ui.selectedBadgeId = (cur.badges && cur.badges[0]) || Store.BADGE_CATALOG[0].id;
+    }
+
+    const getHint = (b, owned) => {
+      if (owned) return '★ Đã sở hữu';
+      if (b.id === 'streak7') return `Chuỗi ${Math.min(streak, 7)}/7 ngày`;
+      if (b.id === 'streak30') return `Chuỗi ${Math.min(streak, 30)}/30 ngày`;
+      if (b.id === 'speed') return `Cao nhất ${cur.bestLessonScore || 0}/8.0đ`;
+      return 'Chạm xem cách mở';
+    };
+
+    const selBadge = Store.BADGE_CATALOG.find((x) => x.id === ui.selectedBadgeId) || Store.BADGE_CATALOG[0];
+    const selOwned = cur.badges.includes(selBadge.id);
+    const selVis = BADGE_VISUALS[selBadge.id] || BADGE_VISUALS.atlat;
+
+    card.innerHTML = `
+      <div class="badges-showcase-head">
+        <div class="badges-head-left">
+          <span class="badges-crest-ico" aria-hidden="true">
+            <svg viewBox="0 0 28 28" fill="none">
+              <circle cx="14" cy="12" r="7.5" fill="#FDE68A" stroke="#B45309" stroke-width="2"/>
+              <path d="M10 18.5L8 25l6-2.5 6 2.5-2-6.5" fill="#7C3AED" stroke="#5B21B6" stroke-width="1.6" stroke-linejoin="round"/>
+              <path d="M14 7.5l1.3 2.6 2.9.4-2.1 2 .5 2.9-2.6-1.4-2.6 1.4.5-2.9-2.1-2 2.9-.4L14 7.5Z" fill="#EA580C"/>
+            </svg>
+          </span>
+          <div>
+            <h3>Bộ sưu tập Huy hiệu động</h3>
+            <span class="small muted">Săn đủ 6 huy hiệu danh giá Địa lí THPT</span>
+          </div>
+        </div>
+        <span class="badges-count-pill">${ownedCount}/${totalCount}</span>
+      </div>
+
+      <div class="badges-progress-strip">
+        <div class="badges-progress-track">
+          <div class="badges-progress-fill" style="width:${Math.max(ownedCount ? pct : 6, pct)}%;"></div>
+        </div>
+      </div>
+
+      <div class="badges-showcase-body">
+        <div class="badges-medal-grid">
+          ${Store.BADGE_CATALOG.map((b) => {
+            const owned = cur.badges.includes(b.id);
+            const vis = BADGE_VISUALS[b.id] || BADGE_VISUALS.atlat;
+            const isSel = b.id === selBadge.id;
+            return `
+              <button class="badge-medal-card b-${esc(b.id)} ${owned ? 'unlocked' : 'locked'} ${isSel ? 'selected' : ''}" data-pick-badge="${esc(b.id)}" type="button">
+                <span class="badge-medal-status">${owned ? '✓ Đạt' : '🔒'}</span>
+                <span class="badge-medal-orb" aria-hidden="true">${vis.svg}</span>
+                <span class="badge-medal-name">${esc(b.name)}</span>
+                <span class="badge-medal-hint">${esc(getHint(b, owned))}</span>
+              </button>`;
+          }).join('')}
+        </div>
+
+        <div class="badge-detail-drawer">
+          <div class="badge-detail-left">
+            <span class="badge-medal-orb b-${esc(selBadge.id)}" style="width:40px;height:40px;margin:0;flex-shrink:0;" aria-hidden="true">${selVis.svg}</span>
+            <div>
+              <strong>${selOwned ? '🎉 Đã mở khóa: ' : '🎯 Cách mở khóa: '}${esc(selBadge.name)}</strong>
+              <span>${esc(selBadge.desc)}</span>
+            </div>
+          </div>
+          ${
+            selOwned
+              ? '<span class="mission-done-pill">★ Em đã đạt huy hiệu này!</span>'
+              : `<button class="btn btn-primary btn-sm" id="badgeActionBtn" type="button">${esc(selVis.cta)}</button>`
+          }
+        </div>
+      </div>
+    `;
+
+    $$('[data-pick-badge]', card).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ui.selectedBadgeId = btn.dataset.pickBadge;
+        renderStudentBadgesShowcase(cur, streak);
+      });
+    });
+
+    $('#badgeActionBtn', card)?.addEventListener('click', () => {
+      if (selVis.route === 'checkin') handleCheckIn();
+      else {
+        if (selBadge.id === 'chart') ui.mediaSub = 'charts';
+        else if (selBadge.id === 'atlat') ui.mediaSub = 'atlas';
+        navigate(selVis.route);
+      }
+    });
   }
 
   function renderLeaderboard() {

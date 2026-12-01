@@ -4363,3 +4363,275 @@ code {
     font-size: 0.72rem;
   }
 }
+
+/* ==================== BỘ SƯU TẬP HUY HIỆU ĐỘNG (MEDAL SHOWCASE) ==================== */
+.badges-card {
+  padding: 0;
+  overflow: hidden;
+  border: 1.5px solid #dfdcf0;
+  box-shadow: 0 12px 28px rgba(91, 75, 138, 0.09);
+}
+
+.badges-showcase-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px 18px 12px;
+  background: linear-gradient(125deg, #f3effe 0%, #eaf8f1 55%, #fff7e3 100%);
+  border-bottom: 1px solid #e6e2f2;
+}
+
+.badges-head-left {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.badges-crest-ico {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: linear-gradient(145deg, #ffffff, #ede7fe);
+  border: 1.5px solid #c9bcf5;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  box-shadow: 0 4px 10px rgba(109, 40, 217, 0.14);
+}
+
+.badges-crest-ico svg {
+  width: 28px;
+  height: 28px;
+}
+
+.badges-showcase-head h3 {
+  margin: 0;
+  font-size: 1.04rem;
+  color: #24194a;
+}
+
+.badges-count-pill {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  font-weight: 800;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #5b3cc4;
+  border: 1.5px solid #cfc2f7;
+  box-shadow: 0 2px 6px rgba(91, 60, 196, 0.1);
+  flex-shrink: 0;
+}
+
+.badges-progress-strip {
+  padding: 10px 18px 0;
+  background: #fdfdff;
+}
+
+.badges-progress-track {
+  height: 7px;
+  border-radius: 999px;
+  background: #eceaf5;
+  overflow: hidden;
+}
+
+.badges-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #6d28d9, #1f8a58, #f59e0b);
+  transition: width 0.4s ease;
+}
+
+.badges-showcase-body {
+  padding: 14px 16px 16px;
+  background: #fdfdff;
+}
+
+.badges-medal-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.badge-medal-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  padding: 13px 8px 11px;
+  border-radius: 15px;
+  border: 1.5px solid #e5e7eb;
+  background: #ffffff;
+  cursor: pointer;
+  overflow: hidden;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.badge-medal-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.09);
+}
+
+.badge-medal-card.selected {
+  box-shadow: 0 0 0 2.5px #6d28d9, 0 8px 18px rgba(109, 40, 217, 0.16);
+}
+
+/* Hiệu ứng ánh sáng lướt qua nhẹ trên huy hiệu đã mở khóa */
+.badge-medal-card.unlocked::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -120%;
+  width: 65%;
+  height: 100%;
+  background: linear-gradient(110deg, transparent 0%, rgba(255, 255, 255, 0.55) 50%, transparent 100%);
+  animation: badgeShimmer 3.8s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes badgeShimmer {
+  0%, 55% { left: -120%; }
+  100% { left: 160%; }
+}
+
+/* Bảng màu riêng rực rỡ cho 6 huy hiệu khi ĐÃ MỞ KHÓA */
+.badge-medal-card.b-atlat.unlocked   { background: linear-gradient(160deg, #e7fbf0 0%, #ffffff 65%, #fef7df 100%); border-color: #34b576; }
+.badge-medal-card.b-chart.unlocked   { background: linear-gradient(160deg, #fff6d6 0%, #ffffff 65%, #e8f4fe 100%); border-color: #e5a319; }
+.badge-medal-card.b-streak30.unlocked{ background: linear-gradient(160deg, #ffece4 0%, #ffffff 65%, #fff4d1 100%); border-color: #ef6c3b; }
+.badge-medal-card.b-streak7.unlocked { background: linear-gradient(160deg, #e6f9f5 0%, #ffffff 65%, #fef3c7 100%); border-color: #14b8a6; }
+.badge-medal-card.b-speed.unlocked   { background: linear-gradient(160deg, #efeaff 0%, #ffffff 65%, #ffe9dc 100%); border-color: #7c3aed; }
+.badge-medal-card.b-tfmaster.unlocked{ background: linear-gradient(160deg, #ede9fe 0%, #ffffff 65%, #e6faf0 100%); border-color: #6d28d9; }
+
+/* Trạng thái CHƯA MỞ KHÓA vẫn dịu mắt, có màu nhẹ thu hút chứ không xám xịt */
+.badge-medal-card.locked {
+  background: linear-gradient(160deg, #fafbfe 0%, #f4f6fb 100%);
+  border-style: dashed;
+  border-color: #cfd7e6;
+}
+
+.badge-medal-card.locked .badge-medal-orb {
+  filter: saturate(0.65);
+  opacity: 0.88;
+}
+
+.badge-medal-status {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  font-size: 0.64rem;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 999px;
+  line-height: 1.2;
+}
+
+.badge-medal-card.unlocked .badge-medal-status {
+  background: #16a34a;
+  color: #ffffff;
+}
+
+.badge-medal-card.locked .badge-medal-status {
+  background: #eef2f8;
+  color: #64748b;
+  border: 1px solid #d5deeb;
+}
+
+.badge-medal-orb {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  margin-top: 6px;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.12);
+  transition: transform 0.2s ease;
+}
+
+.badge-medal-card:hover .badge-medal-orb {
+  transform: scale(1.08) rotate(-3deg);
+}
+
+.badge-medal-orb svg {
+  width: 34px;
+  height: 34px;
+}
+
+.b-atlat .badge-medal-orb    { background: linear-gradient(145deg, #ccf5df, #a7ebd0); }
+.b-chart .badge-medal-orb    { background: linear-gradient(145deg, #fef0b8, #fde087); }
+.b-streak30 .badge-medal-orb { background: linear-gradient(145deg, #fed7aa, #fca5a5); }
+.b-streak7 .badge-medal-orb  { background: linear-gradient(145deg, #ccfbf1, #fde68a); }
+.b-speed .badge-medal-orb    { background: linear-gradient(145deg, #ddd6fe, #bae6fd); }
+.b-tfmaster .badge-medal-orb { background: linear-gradient(145deg, #e9d5ff, #bbf7d0); }
+
+.badge-medal-name {
+  font-size: 0.81rem;
+  font-weight: 800;
+  color: var(--ink);
+  line-height: 1.25;
+}
+
+.badge-medal-hint {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--muted);
+  line-height: 1.25;
+}
+
+.badge-medal-card.unlocked .badge-medal-hint {
+  color: #166641;
+  font-weight: 700;
+}
+
+/* Khung chi tiết điều kiện mở khóa khi chạm vào bất kỳ huy hiệu nào */
+.badge-detail-drawer {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 13px;
+  background: linear-gradient(125deg, #f6f3ff 0%, #effaf4 100%);
+  border: 1.5px solid #d5cbf5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.badge-detail-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 190px;
+}
+
+.badge-detail-left strong {
+  display: block;
+  font-size: 0.88rem;
+  color: #24194a;
+}
+
+.badge-detail-left span {
+  font-size: 0.79rem;
+  color: #475569;
+  line-height: 1.4;
+}
+
+@media (max-width: 560px) {
+  .badges-medal-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+
+  .badge-detail-drawer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .badge-detail-drawer .btn {
+    width: 100%;
+  }
+}
