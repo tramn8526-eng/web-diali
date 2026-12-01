@@ -123,7 +123,10 @@
     <!-- ==================== 1. TRANG CHỦ ==================== -->
     <section class="page-view active" id="view-home" data-view="home">
       <div class="hero-section">
-        <div class="hero-topo-bg" aria-hidden="true"></div>
+        <!-- Hình bản đồ Việt Nam in chìm chính xác hình dạng (Đất liền, Phú Quốc, Hoàng Sa, Trường Sa) -->
+        <div class="hero-vn-watermark" aria-hidden="true">
+          <img src="assets/vietnam-map.svg" alt="" class="hero-vn-map-img" />
+        </div>
         <div class="container hero-grid">
           <div class="hero-copy">
             <span class="pill-badge">🗺️ Hệ thống học &amp; ôn thi Địa lí THPT · 2026–2027</span>
@@ -283,6 +286,8 @@
           </div>
         </div>
 
+        <div id="teacherExamsBannerWrap"></div>
+
         <div class="quiz-controls card">
           <div class="control-row">
             <div class="control-group">
@@ -390,7 +395,7 @@
         </div>
 
         <div class="sa-toolbar card">
-          <div class="sa-tip">💡 Có thể dùng dấu phẩy <code>,</code> hoặc dấu chấm <code>.</code>, kèm hoặc không kèm đơn vị.</div>
+          <div class="sa-tip">💡 Quy chuẩn phiếu thi TN THPT: <strong>Chỉ điền tối đa 4 kí tự</strong> (VD: <code>1,2</code> hoặc <code>1.2</code>, <code>303</code>, <code>55,6</code>, <code>3143</code>).</div>
           <div class="sa-actions">
             <button class="btn btn-primary btn-sm" id="gradeAllSaBtn" type="button">✔ Nộp &amp; chấm tất cả</button>
             <button class="btn btn-outline btn-sm" id="resetAllSaBtn" type="button">↺ Làm lại</button>
@@ -559,15 +564,201 @@
 
         <!-- Teacher Subtabs -->
         <div class="grade-tabs teacher-tabs" id="teacherSubTabs">
-          <button class="tab-pill active" data-tsub="accounts" type="button">🔑 Tạo tài khoản từ Excel</button>
-          <button class="tab-pill" data-tsub="classes" type="button">👥 Quản lý lớp &amp; học sinh</button>
-          <button class="tab-pill" data-tsub="assign" type="button">📤 Giao bài &amp; Tiến độ</button>
+          <button class="tab-pill active" data-tsub="classes" type="button">🏫 Lớp học</button>
+          <button class="tab-pill" data-tsub="upload-theory" type="button">📘 Upload Lý thuyết (Word)</button>
+          <button class="tab-pill" data-tsub="upload-exam" type="button">📝 Upload Đề 18-4-6 (Word)</button>
+          <button class="tab-pill" data-tsub="accounts" type="button">🔑 Tạo tài khoản nhiều lớp</button>
+          <button class="tab-pill" data-tsub="assign" type="button">📤 Giao bài</button>
           <button class="tab-pill" data-tsub="missing" type="button">⚠️ Chưa làm bài</button>
-          <button class="tab-pill" data-tsub="reports" type="button">📊 Thống kê &amp; Báo cáo</button>
+          <button class="tab-pill" data-tsub="reports" type="button">📊 Báo cáo</button>
         </div>
 
-        <!-- Subtab 0: Excel Account Generator -->
-        <div class="teacher-subview active" id="tsub-accounts">
+        <!-- Subtab 1 (Mặc định): Quản lý từng Lớp & Upload danh sách theo lớp -->
+        <div class="teacher-subview active" id="tsub-classes">
+          <div class="card" style="margin-bottom:16px;">
+            <div class="card-head wrap-head">
+              <div>
+                <h3>🏫 Quản lý từng Lớp học</h3>
+                <p class="muted small">Tạo lớp mới và tải lên file Excel danh sách riêng cho từng lớp để quản lí gọn gàng.</p>
+              </div>
+              <form id="createClassForm" class="inline-form">
+                <input type="text" id="newClassNameInput" class="text-input" placeholder="Nhập tên lớp (VD: 12A17, 11A3...)" required style="width:220px;" />
+                <button class="btn btn-primary btn-sm" type="submit">+ Tạo lớp mới</button>
+              </form>
+            </div>
+            <div class="class-cards-grid" id="teacherClassCardsGrid"></div>
+          </div>
+
+          <!-- Khung Upload Excel riêng cho lớp đang chọn -->
+          <div class="card" id="classUploadBox" style="margin-bottom:16px;">
+            <div class="card-head wrap-head">
+              <div>
+                <h3>📂 Upload danh sách học sinh cho lớp: <span id="selectedUploadClassBadge" class="pill-soft grade-pill-12">12A1</span></h3>
+                <p class="muted small">File Excel chỉ cần cột <code>STT | HỌ VÀ TÊN</code> (hoặc đủ <code>STT | HỌ VÀ TÊN | LỚP</code>) — hệ thống tự gán vào lớp đang chọn và sinh ID <code>27xxxx</code> + mật khẩu mặc định.</p>
+              </div>
+              <div class="btn-row">
+                <button class="btn btn-outline btn-sm" id="downloadClassSampleBtn" type="button">📄 File mẫu Excel</button>
+                <button class="btn btn-outline btn-sm" id="exportAccountsExcelBtn" type="button">📥 Xuất tài khoản lớp (.xls)</button>
+              </div>
+            </div>
+            <div class="two-col-inputs" style="margin-bottom:10px;">
+              <div class="control-group">
+                <label for="classUploadSelect">Chọn lớp cần tải danh sách</label>
+                <select id="classUploadSelect" class="select-input"></select>
+              </div>
+              <div class="control-group">
+                <label for="classExcelUploadInput">Chọn file Excel (.xlsx, .xls, .csv) của lớp này</label>
+                <input type="file" id="classExcelUploadInput" class="text-input" accept=".xlsx,.xls,.csv,.tsv,.txt" />
+              </div>
+            </div>
+            <div class="control-group" style="margin-bottom:10px;">
+              <label for="classPasteArea">Hoặc dán trực tiếp danh sách học sinh của lớp này từ Excel:</label>
+              <textarea id="classPasteArea" class="notes-textarea mono-input" rows="3" placeholder="01&#9;Phạm Minh Tuấn&#10;02&#9;Nguyễn Thị Lan Anh"></textarea>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary btn-sm" id="importClassPasteBtn" type="button">✅ Nhập ngay vào lớp đang chọn</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head wrap-head">
+              <div class="filter-inline">
+                <select id="teacherClassFilter" class="select-input">
+                  <option value="all">Tất cả các lớp</option>
+                </select>
+                <input type="search" id="teacherStudentSearch" class="text-input" placeholder="Tìm tên, lớp hoặc ID..." />
+              </div>
+              <span class="muted small" id="teacherFilteredCount"></span>
+            </div>
+            <div class="table-responsive" id="teacherStudentsTableWrap"></div>
+          </div>
+        </div>
+
+        <!-- Subtab 2: Upload bài Lý thuyết từ file Word (.docx) -->
+        <div class="teacher-subview" id="tsub-upload-theory">
+          <div class="teacher-two-col">
+            <div class="card">
+              <div class="card-head wrap-head">
+                <h3>📘 Upload bài Lý thuyết từ file Word (.docx)</h3>
+                <button class="btn btn-outline btn-sm" id="downloadSampleTheoryDocxBtn" type="button">📄 Tải file Word mẫu (.docx)</button>
+              </div>
+              <div class="rule-info-box">
+                <strong>Quy ước trình bày tự động phân bậc &amp; Sơ đồ tư duy:</strong>
+                <ul>
+                  <li><strong>Bậc 1 (Ý lớn):</strong> Heading 1 hoặc đánh số La Mã (<code>I.</code>, <code>II.</code>, <code>PHẦN I</code>) → tạo nhánh chính Sơ đồ tư duy.</li>
+                  <li><strong>Bậc 2 (Ý chính):</strong> Heading 2, chữ in đậm hoặc <code>1.</code>, <code>2.</code> → tạo khung tiểu mục nổi bật.</li>
+                  <li><strong>Bậc 3 (Ý phụ):</strong> Gạch đầu dòng (<code>-</code>, <code>+</code>, <code>•</code>) hoặc <code>a)</code>, <code>b)</code> → trình bày dạng thẻ có Highlight.</li>
+                </ul>
+              </div>
+              <div class="two-col-inputs" style="margin-bottom:10px;">
+                <div class="control-group">
+                  <label for="upTheoryGrade">Thuộc khối</label>
+                  <select id="upTheoryGrade" class="select-input">
+                    <option value="12">⭐ Khối 12 (Đỏ đất)</option>
+                    <option value="11">🌐 Khối 11 (Xanh đại dương)</option>
+                    <option value="10">🌿 Khối 10 (Xanh rừng)</option>
+                  </select>
+                </div>
+                <div class="control-group">
+                  <label for="upTheoryTopic">Chuyên đề</label>
+                  <input type="text" id="upTheoryTopic" class="text-input" placeholder="VD: Thiên nhiên Việt Nam" value="Bài giảng giáo viên" />
+                </div>
+              </div>
+              <div class="control-group" style="margin-bottom:10px;">
+                <label for="upTheoryTitle">Tên bài học (để trống hệ thống tự lấy dòng đầu file Word)</label>
+                <input type="text" id="upTheoryTitle" class="text-input" placeholder="VD: Bài 2: Thiên nhiên nhiệt đới ẩm gió mùa" />
+              </div>
+              <div class="control-group" style="margin-bottom:10px;">
+                <label for="upTheoryDocxInput">Chọn file Word bài giảng (<code>.docx</code>)</label>
+                <input type="file" id="upTheoryDocxInput" class="text-input" accept=".docx" />
+              </div>
+              <div class="control-group" style="margin-bottom:10px;">
+                <label for="upTheoryPasteArea">Hoặc dán nhanh nội dung dàn ý bài học:</label>
+                <textarea id="upTheoryPasteArea" class="notes-textarea" rows="5" placeholder="I. KHÍ HẬU NHIỆT ĐỚI ẨM GIÓ MÙA&#10;1. Tính chất nhiệt đới&#10;- Nhiệt độ trung bình năm trên 20°C&#10;- Tổng bức xạ lớn, cân bằng bức xạ dương"></textarea>
+              </div>
+              <div class="btn-row">
+                <button class="btn btn-primary btn-sm" id="parseTheoryPasteBtn" type="button">⚡ Xem trước dạng Sơ đồ tư duy</button>
+                <button class="btn btn-outline btn-sm" id="demoTheoryLoadBtn" type="button">✨ Nạp thử bài mẫu</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3>📚 Danh sách bài Lý thuyết giáo viên đã đăng</h3>
+              <div id="uploadedTheoryList"></div>
+            </div>
+          </div>
+
+          <div class="card hidden" id="theoryPreviewCard" style="margin-top:16px;">
+            <div class="card-head wrap-head">
+              <div>
+                <h3>👀 Xem trước bài Lý thuyết &amp; Sơ đồ tư duy</h3>
+                <p class="muted small">Kiểm tra cấu trúc phân cấp ý chính, ý phụ trước khi đăng cho học sinh học.</p>
+              </div>
+              <button class="btn btn-primary btn-sm" id="publishTheoryBtn" type="button">🚀 Đăng bài vào mục Lý thuyết</button>
+            </div>
+            <div id="theoryPreviewStage"></div>
+          </div>
+        </div>
+
+        <!-- Subtab 3: Upload Đề trắc nghiệm 3 phần (18-4-6) từ file Word (.docx) -->
+        <div class="teacher-subview" id="tsub-upload-exam">
+          <div class="teacher-two-col">
+            <div class="card">
+              <div class="card-head wrap-head">
+                <h3>📝 Upload Đề thi Word (.docx) chuẩn 18 – 4 – 6</h3>
+                <button class="btn btn-outline btn-sm" id="downloadSampleExamDocxBtn" type="button">📄 Tải đề mẫu Word (.docx)</button>
+              </div>
+              <div class="rule-info-box">
+                <strong>Quy ước chấm tự động từ file Word (<code>.docx</code>):</strong>
+                <ul>
+                  <li><strong>Phần 1 (18 câu — 4,5 điểm):</strong> Trắc nghiệm 4 lựa chọn — hệ thống tự nhận diện <u>đáp án đúng được gạch chân</u>.</li>
+                  <li><strong>Phần 2 (4 câu — 4,0 điểm):</strong> Trắc nghiệm Đúng / Sai — <u>ý gạch chân là Đúng</u>, các ý còn lại là Sai.</li>
+                  <li><strong>Phần 3 (6 câu — 1,5 điểm):</strong> Trả lời ngắn — nhận diện <code>Đáp án: 1,2</code> (học sinh điền <code>1.2</code> vẫn đúng, <strong>chỉ điền tối đa 4 kí tự</strong>).</li>
+                </ul>
+              </div>
+              <div class="two-col-inputs" style="margin-bottom:10px;">
+                <div class="control-group">
+                  <label for="upExamGrade">Khối lớp</label>
+                  <select id="upExamGrade" class="select-input">
+                    <option value="12">⭐ Địa lí 12</option>
+                    <option value="11">🌐 Địa lí 11</option>
+                    <option value="10">🌿 Địa lí 10</option>
+                  </select>
+                </div>
+                <div class="control-group">
+                  <label for="upExamTitle">Tên đề thi / Bài kiểm tra</label>
+                  <input type="text" id="upExamTitle" class="text-input" placeholder="VD: Đề kiểm tra giữa kì 1 — Địa 12" />
+                </div>
+              </div>
+              <div class="control-group" style="margin-bottom:12px;">
+                <label for="upExamDocxInput">Chọn file Word đề thi (<code>.docx</code> có gạch chân đáp án đúng)</label>
+                <input type="file" id="upExamDocxInput" class="text-input" accept=".docx" />
+              </div>
+              <div class="btn-row">
+                <button class="btn btn-outline btn-sm" id="demoExamLoadBtn" type="button">✨ Nạp thử Đề mẫu đủ 18–4–6 câu</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3>📋 Kho đề thi 18–4–6 giáo viên đã đăng</h3>
+              <div id="uploadedExamList"></div>
+            </div>
+          </div>
+
+          <div class="card hidden" id="examPreviewCard" style="margin-top:16px;">
+            <div class="card-head wrap-head">
+              <div>
+                <h3>👀 Kiểm tra đề đã đọc từ Word</h3>
+                <p class="muted small" id="examPreviewMeta"></p>
+              </div>
+              <button class="btn btn-primary btn-sm" id="publishExamBtn" type="button">🚀 Đăng đề cho học sinh làm bài</button>
+            </div>
+            <div id="examPreviewBody"></div>
+          </div>
+        </div>
+
+        <!-- Subtab 4: Excel Account Generator (nhiều lớp cùng lúc) -->
+        <div class="teacher-subview" id="tsub-accounts">
           <div class="teacher-two-col">
             <div class="card">
               <div class="card-head wrap-head">
@@ -649,24 +840,6 @@
               </div>
             </div>
             <div class="table-responsive" id="excelPreviewTableWrap"></div>
-          </div>
-        </div>
-
-        <!-- Subtab 1: Classes & Students -->
-        <div class="teacher-subview" id="tsub-classes">
-          <div class="card">
-            <div class="card-head wrap-head">
-              <div class="filter-inline">
-                <select id="teacherClassFilter" class="select-input">
-                  <option value="all">Tất cả các lớp</option>
-                </select>
-                <input type="search" id="teacherStudentSearch" class="text-input" placeholder="Tìm tên, lớp hoặc ID..." />
-              </div>
-              <div class="btn-row">
-                <button class="btn btn-outline btn-sm" id="exportAccountsExcelBtn" type="button">📥 Xuất DS tài khoản &amp; mật khẩu (.xls)</button>
-              </div>
-            </div>
-            <div class="table-responsive" id="teacherStudentsTableWrap"></div>
           </div>
         </div>
 
@@ -801,8 +974,8 @@
   <footer class="site-footer">
     <div class="container footer-inner">
       <div>
-        <strong>🗺️ Địa Lí THPT</strong>
-        <p class="muted small">Nền tảng học tập Địa lí 10 · 11 · 12 — tối ưu điện thoại, triển khai nhanh trên Vercel &amp; GitHub Pages.</p>
+        <strong>© Bản quyền thuộc về Nguyễn Thị Ngọc Trâm – GV Địa lí TT GDNN GDTX Trung Mỹ Tây</strong>
+        <p class="muted small" style="margin:4px 0 0;">Nền tảng học tập &amp; luyện thi Địa lí THPT (Khối 10 · 11 · 12) chuẩn cấu trúc Bộ GD&amp;ĐT.</p>
       </div>
       <div class="footer-links">
         <a href="#ly-thuyet">Lý thuyết</a>
@@ -814,14 +987,16 @@
     </div>
   </footer>
 
-  <!-- SheetJS CDN for reading .xlsx / .xls Excel files natively in browser (graceful CSV/paste fallback offline) -->
+  <!-- SheetJS (Excel .xlsx/.xls) & JSZip (Word .docx underline parser) -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
 
   <!-- Data & Application Scripts -->
   <script src="js/data-theory.js"></script>
   <script src="js/data-questions.js"></script>
   <script src="js/data-atlas-charts.js"></script>
   <script src="js/data-school.js"></script>
+  <script src="js/docx-parser.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
