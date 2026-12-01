@@ -388,42 +388,199 @@
       .join('');
   }
 
-  // ==================== 2. LÝ THUYẾT (MÀU RIÊNG TỪNG KHỐI & PHÂN BẬC SƠ ĐỒ TƯ DUY) ====================
+  // ==================== 2. LÝ THUYẾT (PHÂN CẤP Ý CHÍNH – Ý PHỤ RÕ RÀNG & ICON MINH HỌA SINH ĐỘNG) ====================
+  function pickGeoIdeaIcon(text) {
+    const t = stripAccents(text);
+    if (/\b(thuan loi|the manh|tich cuc|thanh tuu|tiem nang|uu the|vai tro|y nghia)\b/.test(t)) {
+      return {
+        tone: 'ic-pro',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>'
+      };
+    }
+    if (/\b(kho khan|han che|thach thuc|tieu cuc|nguy co|thien tai|o nhiem|suc ep|bat cap|lu lut|han han|xam nhap man|bao lu|ap thap)\b/.test(t)) {
+      return {
+        tone: 'ic-con',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>'
+      };
+    }
+    if (/\b(giai phap|xu huong|chuyen dich|dinh huong|tang truong|phat trien|hien dai|chuyen doi|nang cao)\b/.test(t)) {
+      return {
+        tone: 'ic-trend',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>'
+      };
+    }
+    if (/\b(dan so|dan cu|lao dong|viec lam|dan toc|do thi|thanh thi|nong thon|mat do|dan tri|xa hoi)\b/.test(t)) {
+      return {
+        tone: 'ic-trend',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>'
+      };
+    }
+    if (/\b(cong nghiep|nang luong|thuy dien|nhiet dien|dien gio|dien mat troi|dau khi|khai khoang|than|che bien|fdi|kinh te|gdp|co cau|xuat khau|nhap khau|thuong mai)\b/.test(t)) {
+      return {
+        tone: 'ic-warm',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/></svg>'
+      };
+    }
+    if (/\b(nong nghiep|lam nghiep|lua|cay trong|cay cong nghiep|cay an qua|rung|chan nuoi|trong trot|sinh vat|dat phu sa|dat feralit)\b/.test(t)) {
+      return {
+        tone: 'ic-pro',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg>'
+      };
+    }
+    if (/\b(giao thong|van tai|du lich|dich vu|buu chinh|vien thong|cang bien|san bay|duong bo|duong sat|hang hai|hang khong)\b/.test(t)) {
+      return {
+        tone: 'ic-trend',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><line x1="2.5" y1="12" x2="21.5" y2="12"/><path d="M12 2.5a14 14 0 0 1 0 19 14 14 0 0 1 0-19Z"/></svg>'
+      };
+    }
+    if (/\b(khi hau|nhiet doi|gio mua|nhiet do|luong mua|do am|vung troi|khi quyen|mua kho|mua mua)\b/.test(t)) {
+      return {
+        tone: 'ic-warm',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>'
+      };
+    }
+    if (/\b(vung bien|bien dong|hai li|them luc dia|noi thuy|lanh hai|thuy san|danh bat|nuoi trong|song ngoi|he thong song|ho chua|thuy loi)\b/.test(t)) {
+      return {
+        tone: 'ic-trend',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/></svg>'
+      };
+    }
+    if (/\b(dia hinh|doi nui|cao nguyen|dong bang|dinh nui|day nui|son nguyen)\b/.test(t)) {
+      return {
+        tone: 'ic-pro',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 3 4 8 5-5 5 15H2L8 3z"/></svg>'
+      };
+    }
+    if (/\b(vi tri|toa do|cuc bac|cuc nam|cuc tay|cuc dong|phan bo|pham vi|lanh tho|vung dat|giap|bien gioi|ban dao|tinh|thanh pho|vung kinh te|tu nhien)\b/.test(t)) {
+      return {
+        tone: 'ic-warm',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>'
+      };
+    }
+    return {
+      tone: '',
+      svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>'
+    };
+  }
+
+  function formatBoldLeadIn(rawText) {
+    const clean = String(rawText || '').replace(/^[+•*◦▪=>→\-–]\s*/, '').trim();
+    // Tự động bôi đậm vế tiêu đề trước dấu hai chấm ':' (VD: "Quy mô dân số đông: hơn 101,3 triệu...")
+    const colonIdx = clean.indexOf(':');
+    if (colonIdx > 1 && colonIdx <= 64) {
+      const head = clean.slice(0, colonIdx + 1);
+      const rest = clean.slice(colonIdx + 1);
+      return `<strong class="lead-key">${esc(head)}</strong>${esc(rest)}`;
+    }
+    // Bôi đậm nhãn đánh số đầu dòng (VD: "a) ...", "1) ...")
+    const prefixMatch = clean.match(/^([a-zA-Z0-9]{1,3}[\.\)])\s+(.+)$/);
+    if (prefixMatch) {
+      return `<strong class="lead-key">${esc(prefixMatch[1])}</strong> ${esc(prefixMatch[2])}`;
+    }
+    return esc(clean);
+  }
+
+  // Chuẩn hóa phân cấp cho cả các bài đã upload trước đó (tự động nâng cấp mục 1., 2., 3. lên Bậc 1 nếu đang nằm dưới 1 khung chung)
+  function normalizeLessonSections(rawSections) {
+    let sections = (rawSections || []).map((s) => ({
+      heading: s.heading,
+      subgroups: (s.subgroups || []).map((g) => ({ title: g.title, items: [...(g.items || [])] })),
+      bullets: [...(s.bullets || [])]
+    }));
+
+    if (
+      sections.length === 1 &&
+      stripAccents(sections[0].heading).includes('kien thuc trong tam') &&
+      sections[0].subgroups.length >= 2 &&
+      !sections[0].bullets.length
+    ) {
+      sections = sections[0].subgroups.map((sg) => ({
+        heading: sg.title,
+        subgroups: [],
+        bullets: sg.items
+      }));
+    }
+
+    // Tự động tách a), b), c) hoặc dòng ngắn kết thúc bằng ':' bên trong bullets thành Bậc 2 (subgroups) rõ ràng
+    return sections.map((sec) => {
+      if (sec.subgroups.length > 0 || !sec.bullets.length) return sec;
+      const hasSubMarkers = sec.bullets.some(
+        (b) => /^[a-zA-Z]\)\s+|^[a-z]\.\s+/.test(b.trim()) || /^[^:]{3,60}:$/.test(b.trim())
+      );
+      if (!hasSubMarkers) return sec;
+
+      const newSubs = [];
+      const topBullets = [];
+      let curSub = null;
+      sec.bullets.forEach((b) => {
+        const t = b.trim();
+        const isLvl2 = /^[a-zA-Z]\)\s+|^[a-z]\.\s+/.test(t) || /^[^:]{3,60}:$/.test(t);
+        if (isLvl2) {
+          curSub = { title: t, items: [] };
+          newSubs.push(curSub);
+        } else if (curSub) {
+          curSub.items.push(b);
+        } else {
+          topBullets.push(b);
+        }
+      });
+      return { heading: sec.heading, subgroups: newSubs, bullets: topBullets };
+    });
+  }
+
   function buildTheoryBodyHtml(lesson, hlSet, interactiveHl) {
     let bulletCounter = 0;
+    const normSections = normalizeLessonSections(lesson.sections);
 
-    const sectionsHtml = (lesson.sections || [])
+    const renderBulletItem = (b) => {
+      const idx = bulletCounter++;
+      const isHl = hlSet.has(idx);
+      const trimmed = String(b || '').trim();
+      const isSub = /^[+•*◦▪=>→]/.test(trimmed);
+      const isMiniHead = !isSub && (/^[^:]{3,64}:$/.test(trimmed) || /^[a-zA-Z]\)\s+/.test(trimmed));
+      const ico = isSub
+        ? { tone: 'ic-sub', svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>' }
+        : pickGeoIdeaIcon(trimmed);
+
+      return `
+        <div class="theory-bullet ${isSub ? 'is-sub-bullet' : ''} ${isMiniHead ? 'is-mini-heading' : ''} ${interactiveHl ? 'clickable-hl' : ''} ${isHl ? 'is-highlighted' : ''}" data-bidx="${idx}">
+          <span class="bullet-ico ${ico.tone}" aria-hidden="true">${ico.svg}</span>
+          <span class="bullet-text">${formatBoldLeadIn(trimmed)}</span>
+        </div>`;
+    };
+
+    const sectionsHtml = normSections
       .map((sec, sIdx) => {
+        const secIcon = pickGeoIdeaIcon(sec.heading);
         const subHtml = (sec.subgroups || [])
           .map((sg) => {
-            const subBullets = (sg.items || [])
-              .map((b) => {
-                const idx = bulletCounter++;
-                const isHl = hlSet.has(idx);
-                return `<div class="theory-bullet ${interactiveHl ? 'clickable-hl' : ''} ${isHl ? 'is-highlighted' : ''}" data-bidx="${idx}">${esc(b)}</div>`;
-              })
-              .join('');
+            const sgIcon = pickGeoIdeaIcon(sg.title);
+            const subBullets = (sg.items || []).map(renderBulletItem).join('');
             return `
               <div class="theory-lvl2-card">
-                <div class="theory-lvl2-title">▸ ${esc(sg.title)}</div>
-                ${subBullets || '<div class="muted small">Ý trọng tâm cần ghi nhớ</div>'}
+                <div class="theory-lvl2-title">
+                  <span class="idea-icon-badge ${sgIcon.tone}" aria-hidden="true">${sgIcon.svg}</span>
+                  <span>${esc(sg.title)}</span>
+                </div>
+                <div class="theory-tree-list">
+                  ${subBullets || '<div class="muted small">Ý trọng tâm cần ghi nhớ</div>'}
+                </div>
               </div>`;
           })
           .join('');
 
-        const directBullets = (sec.bullets || [])
-          .map((b) => {
-            const idx = bulletCounter++;
-            const isHl = hlSet.has(idx);
-            return `<div class="theory-bullet ${interactiveHl ? 'clickable-hl' : ''} ${isHl ? 'is-highlighted' : ''}" data-bidx="${idx}">${esc(b)}</div>`;
-          })
-          .join('');
+        const directBullets = (sec.bullets || []).length
+          ? `<div class="theory-tree-list">${sec.bullets.map(renderBulletItem).join('')}</div>`
+          : '';
 
         return `
           <div class="theory-lvl1-card">
             <div class="theory-lvl1-head">
-              <span>${esc(sec.heading)}</span>
-              <span class="pill-soft" style="background:rgba(255,255,255,0.2);color:#fff;">Mục ${sIdx + 1}</span>
+              <div class="theory-lvl1-title-wrap">
+                <span class="theory-lvl1-icon" aria-hidden="true">${secIcon.svg}</span>
+                <span>${esc(sec.heading)}</span>
+              </div>
+              <span class="pill-soft" style="background:rgba(255,255,255,0.22);color:#fff;flex-shrink:0;">Phần ${sIdx + 1}</span>
             </div>
             <div class="theory-lvl1-body">
               ${subHtml}
@@ -433,6 +590,18 @@
       })
       .join('');
 
+    // Cập nhật Sơ đồ tư duy sinh động từ chính cấu trúc phân cấp chuẩn hóa
+    const mmBranches =
+      lesson.mindmap && lesson.mindmap.branches && lesson.mindmap.branches.length > 1
+        ? lesson.mindmap.branches
+        : normSections.map((sec) => ({
+            title: sec.heading.length > 44 ? sec.heading.slice(0, 42) + '…' : sec.heading,
+            leaves:
+              sec.subgroups.length > 0
+                ? sec.subgroups.map((g) => (g.title.length > 46 ? g.title.slice(0, 44) + '…' : g.title))
+                : sec.bullets.slice(0, 4).map((b) => (b.length > 46 ? b.slice(0, 44) + '…' : b))
+          }));
+
     const mmHtml = `
       <div class="mindmap-box">
         <div class="card-head" style="margin-bottom:10px;">
@@ -440,9 +609,9 @@
           <span class="pill-soft ${gradePillClass(lesson.grade)}">Vuốt ngang trên điện thoại</span>
         </div>
         <div class="mindmap-tree">
-          <div class="mm-root">${esc(lesson.mindmap.root)}</div>
+          <div class="mm-root">${esc((lesson.mindmap && lesson.mindmap.root) || lesson.title)}</div>
           <div class="mm-branches">
-            ${(lesson.mindmap.branches || [])
+            ${mmBranches
               .map(
                 (br, bi) => `
                 <div class="mm-branch mm-c${bi % 5}">
@@ -486,7 +655,7 @@
         .map(
           (l) => `
           <button class="lesson-item ${l.id === ui.activeLessonId ? 'active' : ''}" data-lesson="${esc(l.id)}" type="button">
-            <strong>${l.isCustom ? '📄 ' : ''}${esc(l.title)}</strong>
+            <strong>${l.isCustom ? '<svg style="width:14px;height:14px;vertical-align:-2px;margin-right:4px;opacity:0.85;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>' : ''}${esc(l.title)}</strong>
             <small>${esc(l.topic)} · ${esc(l.duration)}</small>
           </button>`
         )
