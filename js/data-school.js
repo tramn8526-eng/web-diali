@@ -296,6 +296,27 @@ window.SchoolStore = (function () {
       }
     ];
 
+    const todayStr = isoDateOffset(0);
+    const yestStr = isoDateOffset(-1);
+    const seedTheoryLogs = [
+      { studentId: 'hs-1', lessonId: 'g12-b1', lessonTitle: 'Vị trí địa lí và phạm vi lãnh thổ Việt Nam', grade: '12', date: todayStr, time: '08:15', views: 2 },
+      { studentId: 'hs-2', lessonId: 'g12-b1', lessonTitle: 'Vị trí địa lí và phạm vi lãnh thổ Việt Nam', grade: '12', date: todayStr, time: '07:40', views: 3 },
+      { studentId: 'hs-2', lessonId: 'g12-b2', lessonTitle: 'Thiên nhiên nhiệt đới ẩm gió mùa & Phân hóa đa dạng', grade: '12', date: todayStr, time: '08:05', views: 2 },
+      { studentId: 'hs-3', lessonId: 'g12-b2', lessonTitle: 'Thiên nhiên nhiệt đới ẩm gió mùa & Phân hóa đa dạng', grade: '12', date: yestStr, time: '19:30', views: 1 },
+      { studentId: 'hs-4', lessonId: 'g12-b3', lessonTitle: 'Dân số, Lao động và Quá trình Đô thị hóa', grade: '12', date: todayStr, time: '09:10', views: 2 },
+      { studentId: 'hs-6', lessonId: 'g11-b1', lessonTitle: 'Toàn cầu hóa, Khu vực hóa và An ninh toàn cầu', grade: '11', date: todayStr, time: '14:20', views: 1 },
+      { studentId: 'hs-9', lessonId: 'g10-b1', lessonTitle: 'Thạch quyển, Khí quyển và Thủy quyển', grade: '10', date: todayStr, time: '15:05', views: 2 }
+    ];
+
+    const seedExamLogs = [
+      { id: 'exlog-1', studentId: 'hs-1', examTitle: 'Đề thi thử TN THPT chuẩn 18–4–6 (35 phút)', type: 'trac-nghiem', score: 9.25, elapsedSec: 1620, date: todayStr, time: '08:45', violationCount: 0 },
+      { id: 'exlog-2', studentId: 'hs-2', examTitle: 'Đề thi thử TN THPT chuẩn 18–4–6 (35 phút)', type: 'trac-nghiem', score: 9.75, elapsedSec: 1480, date: todayStr, time: '08:30', violationCount: 0 },
+      { id: 'exlog-3', studentId: 'hs-3', examTitle: 'Luyện Đúng / Sai: Khí hậu & Kinh tế VN', type: 'dung-sai', score: 9.0, elapsedSec: 420, date: yestStr, time: '20:10', violationCount: 0 },
+      { id: 'exlog-4', studentId: 'hs-4', examTitle: 'Đề thi thử Địa 12 (35 phút)', type: 'trac-nghiem', score: 8.75, elapsedSec: 1740, date: todayStr, time: '09:50', violationCount: 0 },
+      { id: 'exlog-5', studentId: 'hs-6', examTitle: 'Trắc nghiệm Địa lí 11 (35 phút)', type: 'trac-nghiem', score: 8.25, elapsedSec: 1560, date: yestStr, time: '16:15', violationCount: 0 },
+      { id: 'exlog-6', studentId: 'hs-9', examTitle: 'Trắc nghiệm Địa lí 10 (35 phút)', type: 'trac-nghiem', score: 8.5, elapsedSec: 1410, date: todayStr, time: '15:40', violationCount: 0 }
+    ];
+
     return {
       role: 'student',
       currentStudentId: 'hs-1',
@@ -305,6 +326,8 @@ window.SchoolStore = (function () {
       customLessons: [],
       customExams: [],
       examViolations: [],
+      theoryLogs: seedTheoryLogs,
+      examLogs: seedExamLogs,
       dailyActivity: {},
       highlights: {},
       notes: {},
@@ -336,7 +359,10 @@ window.SchoolStore = (function () {
         }
         s.grade = s.grade || extractGradeFromClass(s.className);
       });
-      return Object.assign(createDefaultState(), parsed);
+      const merged = Object.assign(createDefaultState(), parsed);
+      if (!Array.isArray(merged.theoryLogs)) merged.theoryLogs = createDefaultState().theoryLogs;
+      if (!Array.isArray(merged.examLogs)) merged.examLogs = createDefaultState().examLogs;
+      return merged;
     } catch (e) {
       return createDefaultState();
     }
@@ -388,6 +414,9 @@ window.SchoolStore = (function () {
       return { already: true, student: st };
     }
     st.attendanceDates.push(today);
+    if (!st.attendanceTimes || typeof st.attendanceTimes !== 'object') st.attendanceTimes = {};
+    const nowT = new Date();
+    st.attendanceTimes[today] = [nowT.getHours(), nowT.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
     const streak = calcStreak(st.attendanceDates);
     let earned = 1;
     let bonus7 = false;
@@ -416,7 +445,7 @@ window.SchoolStore = (function () {
     return null;
   }
 
-  function recordPracticeResult(scoreOn10, elapsedSec, assignmentType) {
+  function recordPracticeResult(scoreOn10, elapsedSec, assignmentType, meta = {}) {
     const st = getCurrentStudent();
     const earned = Math.max(2, Math.round(scoreOn10));
     st.weeklyPoints += earned;
@@ -444,9 +473,55 @@ window.SchoolStore = (function () {
     if (scoreOn10 >= 8 && !st.badges.includes('speed')) {
       st.badges.push('speed');
     }
+    if (!Array.isArray(state.examLogs)) state.examLogs = [];
+    const now = new Date();
+    const timeStr = [now.getHours(), now.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
+    state.examLogs.unshift({
+      id: 'exlog-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+      studentId: st.id,
+      examTitle: meta.examTitle || (assignmentType === 'dung-sai' ? 'Bài luyện Đúng / Sai' : assignmentType === 'tra-loi-ngan' ? 'Bài luyện Trả lời ngắn' : 'Bài kiểm tra Trắc nghiệm'),
+      type: assignmentType || 'trac-nghiem',
+      score: Number(scoreOn10),
+      elapsedSec: Math.max(5, Math.round(elapsedSec || 0)),
+      date: today,
+      time: timeStr,
+      violationCount: Number(meta.violationCount || 0)
+    });
+    if (state.examLogs.length > 400) state.examLogs = state.examLogs.slice(0, 400);
     markDailyActivity('practicedQuiz');
     save();
     return { earned, completedOnTime };
+  }
+
+  function recordTheoryVisit(lesson) {
+    if (!lesson || state.role !== 'student') return;
+    const st = getCurrentStudent();
+    if (!st) return;
+    if (!Array.isArray(state.theoryLogs)) state.theoryLogs = [];
+    const today = getToday();
+    const now = new Date();
+    const timeStr = [now.getHours(), now.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
+    const existing = state.theoryLogs.find(
+      (x) => x.studentId === st.id && x.lessonId === lesson.id && x.date === today
+    );
+    if (existing) {
+      existing.views = (existing.views || 1) + 1;
+      existing.time = timeStr;
+      existing.lessonTitle = lesson.title;
+    } else {
+      state.theoryLogs.unshift({
+        studentId: st.id,
+        lessonId: lesson.id,
+        lessonTitle: lesson.title,
+        grade: lesson.grade || st.grade || '12',
+        date: today,
+        time: timeStr,
+        views: 1
+      });
+      if (state.theoryLogs.length > 500) state.theoryLogs = state.theoryLogs.slice(0, 500);
+    }
+    markDailyActivity('studiedTheory');
+    save();
   }
 
   function getDailyActivity(studentId, dateStr) {
@@ -764,6 +839,7 @@ window.SchoolStore = (function () {
     checkInToday,
     awardBadge,
     recordPracticeResult,
+    recordTheoryVisit,
     getDailyActivity,
     markDailyActivity,
     getPendingAssignmentsFor,

@@ -3826,3 +3826,183 @@ code {
   font-size: 0.84rem;
   font-weight: 700;
 }
+
+/* ==================== BÁO CÁO CHI TIẾT THEO LỚP (LÝ THUYẾT · ĐIỂM DANH · KIỂM TRA) ==================== */
+.report-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.report-stat-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 15px;
+  border-radius: 14px;
+  border: 1.5px solid var(--border);
+  background: #fbfdfc;
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+
+.report-stat-box:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.06);
+}
+
+.report-stat-box.active-r {
+  border-width: 2px;
+}
+
+.report-stat-box.rs-theory { background: linear-gradient(135deg, #f0f7fe 0%, #ffffff 100%); border-color: #bfdcf6; }
+.report-stat-box.rs-theory.active-r { border-color: #255b8a; box-shadow: 0 6px 16px rgba(37, 91, 138, 0.14); }
+
+.report-stat-box.rs-attend { background: linear-gradient(135deg, #eefaf3 0%, #ffffff 100%); border-color: #bce4cd; }
+.report-stat-box.rs-attend.active-r { border-color: #1f7a52; box-shadow: 0 6px 16px rgba(31, 122, 82, 0.14); }
+
+.report-stat-box.rs-exam   { background: linear-gradient(135deg, #fdf3ef 0%, #ffffff 100%); border-color: #efc9be; }
+.report-stat-box.rs-exam.active-r   { border-color: #9a3f2e; box-shadow: 0 6px 16px rgba(154, 63, 46, 0.14); }
+
+.report-stat-ico {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  font-size: 1.35rem;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+.report-stat-box small {
+  display: block;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.report-stat-box strong {
+  display: block;
+  font-size: 1.18rem;
+  color: var(--ink);
+  line-height: 1.25;
+}
+
+.report-stat-box span.rs-sub {
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.report-export-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #f4f8f6;
+  border: 1px dashed #b9d7c7;
+  margin-bottom: 14px;
+}
+
+.report-export-label {
+  font-size: 0.86rem;
+  color: var(--ink);
+}
+
+.report-exp-btn.exp-theory { border-color: #93c5fd; color: #1d4ed8; background: #eff6ff; }
+.report-exp-btn.exp-theory:hover { background: #dbeafe; }
+
+.report-exp-btn.exp-attend { border-color: #86efac; color: #15803d; background: #f0fdf4; }
+.report-exp-btn.exp-attend:hover { background: #dcfce7; }
+
+.report-exp-btn.exp-exam   { border-color: #fca5a5; color: #b91c1c; background: #fef2f2; }
+.report-exp-btn.exp-exam:hover { background: #fee2e2; }
+
+.report-type-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.report-type-btn {
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border);
+  background: #ffffff;
+  color: var(--ink-2);
+  font-weight: 700;
+  font-size: 0.86rem;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.report-type-btn:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.report-type-btn.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+  box-shadow: 0 4px 10px rgba(31, 122, 82, 0.2);
+}
+
+.report-tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.report-mini-tag {
+  font-size: 0.74rem;
+  font-weight: 600;
+  background: #eef5fb;
+  color: #1d4f7a;
+  border: 1px solid #cde2f5;
+  padding: 2px 7px;
+  border-radius: 6px;
+}
+
+@media (max-width: 760px) {
+  .report-summary-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .report-export-toolbar .btn-row {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .report-export-toolbar .btn {
+    width: 100%;
+    min-width: 0;
+    justify-content: center;
+    white-space: normal;
+    text-align: center;
+    font-size: 0.82rem;
+  }
+
+  .report-type-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 8px;
+  }
+
+  .report-type-btn {
+    flex-shrink: 0;
+    font-size: 0.8rem;
+    padding: 7px 11px;
+  }
+}

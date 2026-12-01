@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=202613" />
+  <link rel="stylesheet" href="css/styles.css?v=202615" />
 </head>
 <body>
   <!-- Header / Navigation -->
@@ -703,7 +703,7 @@
           <button class="tab-pill" data-tsub="assign" type="button">📤 Giao bài</button>
           <button class="tab-pill" data-tsub="missing" type="button">⚠️ Chưa làm bài</button>
           <button class="tab-pill tab-pill-danger" data-tsub="violations" type="button">🚨 Vi phạm thi (<span id="teacherViolationTabCount">0</span>)</button>
-          <button class="tab-pill" data-tsub="reports" type="button">📊 Báo cáo</button>
+          <button class="tab-pill" data-tsub="reports" type="button">📊 Báo cáo theo lớp</button>
         </div>
 
         <!-- Subtab 1 (Mặc định): Quản lý từng Lớp & Upload danh sách theo lớp -->
@@ -1057,8 +1057,47 @@
           </div>
         </div>
 
-        <!-- Subtab 4: Reports & Charts -->
+        <!-- Subtab 4: Reports & Charts (Báo cáo chi tiết từng Lớp: Học Lý thuyết · Điểm danh · Làm bài kiểm tra) -->
         <div class="teacher-subview" id="tsub-reports">
+          <div class="card report-center-card" style="margin-bottom:18px;">
+            <div class="card-head wrap-head">
+              <div>
+                <h3>📋 Báo cáo hoạt động học tập theo từng Lớp</h3>
+                <p class="muted small">Chọn lớp để xem chi tiết học sinh vào <strong>Học Lý thuyết</strong>, <strong>Điểm danh</strong>, <strong>Làm bài kiểm tra</strong> và xuất riêng từng file Excel (<code>.xls</code>) cho lớp đó.</p>
+              </div>
+              <div class="filter-inline">
+                <select id="reportClassSelect" class="select-input" aria-label="Chọn lớp xem báo cáo"></select>
+                <input type="search" id="reportStudentSearch" class="text-input" placeholder="Tìm tên hoặc ID học sinh..." />
+              </div>
+            </div>
+
+            <!-- 3 thẻ tổng quan nhanh cho lớp đang chọn -->
+            <div class="report-summary-grid" id="reportClassSummaryStrip"></div>
+
+            <!-- Thanh xuất nhanh từng file báo cáo Excel theo lớp đang chọn -->
+            <div class="report-export-toolbar">
+              <div class="report-export-label">
+                <strong>📥 Xuất file Excel riêng theo từng nội dung cho <span id="reportExportClassBadge" class="pill-soft grade-pill-12">Tất cả các lớp</span>:</strong>
+              </div>
+              <div class="btn-row">
+                <button class="btn btn-outline btn-sm report-exp-btn exp-theory" id="exportClassTheoryExcelBtn" type="button">📘 Xuất Excel Học Lý thuyết</button>
+                <button class="btn btn-outline btn-sm report-exp-btn exp-attend" id="exportClassAttendExcelBtn" type="button">📅 Xuất Excel Điểm danh</button>
+                <button class="btn btn-outline btn-sm report-exp-btn exp-exam" id="exportClassExamExcelBtn" type="button">📝 Xuất Excel Bài kiểm tra</button>
+                <button class="btn btn-primary btn-sm" id="exportClassCombinedExcelBtn" type="button">📊 Xuất Tổng hợp lớp (.xls)</button>
+              </div>
+            </div>
+
+            <!-- 3 tab nội dung chi tiết -->
+            <div class="report-type-tabs" id="reportTypeTabs" role="tablist">
+              <button class="report-type-btn active" data-rtype="theory" type="button">📘 Học Lý thuyết</button>
+              <button class="report-type-btn" data-rtype="attendance" type="button">📅 Điểm danh chuyên cần</button>
+              <button class="report-type-btn" data-rtype="exams" type="button">📝 Làm bài kiểm tra</button>
+            </div>
+
+            <!-- Bảng dữ liệu chi tiết theo lớp & nội dung đang chọn -->
+            <div id="teacherClassReportTableWrap"></div>
+          </div>
+
           <div class="teacher-two-col">
             <div class="card">
               <h3>📊 Tỉ lệ hoàn thành bài tập theo lớp</h3>
@@ -1071,11 +1110,11 @@
           </div>
           <div class="card report-export-box">
             <div>
-              <h3>📑 Trung tâm xuất báo cáo &amp; Đồng bộ</h3>
-              <p class="muted small">Dữ liệu lưu cục bộ trên trình duyệt để chạy miễn phí trên Vercel &amp; GitHub Pages. Giáo viên có thể xuất Excel hoặc sao lưu JSON.</p>
+              <h3>📑 Sao lưu &amp; Đồng bộ dữ liệu</h3>
+              <p class="muted small">Dữ liệu lưu cục bộ trên trình duyệt để chạy miễn phí trên Vercel &amp; GitHub Pages. Giáo viên có thể xuất Excel tổng hợp hoặc sao lưu JSON.</p>
             </div>
             <div class="btn-row">
-              <button class="btn btn-primary btn-sm" id="reportExportFullExcel" type="button">📥 Xuất báo cáo tổng hợp (.xls)</button>
+              <button class="btn btn-primary btn-sm" id="reportExportFullExcel" type="button">📥 Xuất báo cáo toàn trường (.xls)</button>
               <button class="btn btn-outline btn-sm" id="importJsonTrigger" type="button">📂 Nhập JSON</button>
               <input type="file" id="importJsonInput" accept=".json" class="hidden" />
               <button class="btn btn-danger-outline btn-sm" id="resetDemoDataBtn" type="button">↺ Khôi phục mẫu</button>
@@ -1179,11 +1218,11 @@
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
 
   <!-- Data & Application Scripts -->
-  <script src="js/data-theory.js?v=202613"></script>
-  <script src="js/data-questions.js?v=202613"></script>
-  <script src="js/data-atlas-charts.js?v=202613"></script>
-  <script src="js/data-school.js?v=202613"></script>
-  <script src="js/docx-parser.js?v=202613"></script>
-  <script src="js/app.js?v=202613"></script>
+  <script src="js/data-theory.js?v=202614"></script>
+  <script src="js/data-questions.js?v=202614"></script>
+  <script src="js/data-atlas-charts.js?v=202614"></script>
+  <script src="js/data-school.js?v=202614"></script>
+  <script src="js/docx-parser.js?v=202614"></script>
+  <script src="js/app.js?v=202614"></script>
 </body>
 </html>

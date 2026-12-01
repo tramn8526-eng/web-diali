@@ -66,6 +66,10 @@
     selectedUploadClass: '12A1',
     teacherClassFilter: 'all',
     teacherSearch: '',
+    reportClass: 'all',
+    reportType: 'theory', // 'theory' | 'attendance' | 'exams'
+    reportSearch: '',
+    lastLoggedTheoryKey: '',
     excelPreviewRows: [],
     pendingTheoryDraft: null,
     pendingExamDraft: null
@@ -1211,6 +1215,11 @@
     }
 
     const st = Store.getState();
+    const visitKey = `${st.currentStudentId}_${lesson.id}_${Store.getToday()}`;
+    if (st.role === 'student' && ui.lastLoggedTheoryKey !== visitKey) {
+      ui.lastLoggedTheoryKey = visitKey;
+      Store.recordTheoryVisit(lesson);
+    }
     const hlSet = new Set(st.highlights[lesson.id] || []);
     const noteText = st.notes[lesson.id] || '';
     const { sectionsHtml, mmHtml } = buildTheoryBodyHtml(lesson, hlSet, ui.highlightMode);
@@ -1625,7 +1634,10 @@
       scoreOn10 = ui.mcqList.length ? Number(((correctMcq / ui.mcqList.length) * 10).toFixed(2)) : 0;
     }
 
-    const res = Store.recordPracticeResult(scoreOn10, elapsedSec, 'trac-nghiem');
+    const res = Store.recordPracticeResult(scoreOn10, elapsedSec, 'trac-nghiem', {
+      examTitle: getActiveExamTitle(),
+      violationCount: ui.examViolationCount
+    });
     if (ui.examViolationRecordId) {
       Store.attachScoreToViolation(ui.examViolationRecordId, scoreOn10);
     }
@@ -3034,7 +3046,8 @@
               </div>
               <div class="muted small">Sĩ số: <strong>${members.length} HS</strong> · Có mặt: <strong>${present}/${members.length}</strong></div>
               <div class="btn-row" style="margin-top:4px;">
-                <button class="btn btn-outline btn-sm" data-pick-upload-class="${esc(cl)}" type="button">📂 Upload Excel lớp này</button>
+                <button class="btn btn-outline btn-sm" data-pick-upload-class="${esc(cl)}" type="button">📂 Upload Excel</button>
+                <button class="btn btn-outline btn-sm" data-open-class-report="${esc(cl)}" type="button">📊 Báo cáo lớp</button>
               </div>
             </div>`;
         })
@@ -3055,6 +3068,16 @@
           ui.teacherClassFilter = btn.dataset.pickUploadClass;
           renderTeacher();
           $('#classUploadBox')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
+      });
+
+      $$('[data-open-class-report]', classCardsWrap).forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          ui.reportClass = btn.dataset.openClassReport;
+          ui.teacherSub = 'reports';
+          renderTeacher();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
         });
       });
     }
@@ -3401,6 +3424,9 @@
       }
     }
 
+    // Sub 4: Per-class detailed reports (Lý thuyết · Điểm danh · Làm bài kiểm tra)
+    renderTeacherClassReports(classes);
+
     // Sub 4: Reports charts
     $('#teacherClassProgressChart').innerHTML = classes
       .map((cl) => {
@@ -3515,6 +3541,368 @@
       ['04', 'Lê Hoàng Mai', '10a5']
     ];
     exportExcelFile('Mau_nhap_tai_khoan_HS.xls', '', headers, rows);
+  }
+
+  function getReportStudents() {
+    const st = Store.getState();
+    const q = stripAccents(ui.reportSearch);
+    return st.students
+      .filter((s) => {
+        if (ui.reportClass !== 'all' && s.className !== ui.reportClass) return false;
+        if (!q) return true;
+        return stripAccents(`${s.name} ${s.accountId} ${s.className}`).includes(q);
+      })
+      .sort((a, b) => a.className.localeCompare(b.className) || Number(a.stt || 99) - Number(b.stt || 99));
+  }
+
+  function getStudentReportSnapshot(student) {
+    const st = Store.getState();
+    const today = Store.getToday();
+    const theoryList = (st.theoryLogs || []).filter((x) => x.studentId === student.id);
+    const theoryToday = theoryList.filter((x) => x.date === today);
+    const uniqueLessonTitles = [...new Set(theoryList.map((x) => x.lessonTitle))];
+    const totalTheoryViews = theoryList.reduce((acc, x) => acc + (x.views || 1), 0);
+    const latestTheory = theoryList[0] || null;
+
+    const checkedToday = (student.attendanceDates || []).includes(today);
+    const checkinTime = (student.attendanceTimes && student.attendanceTimes[today]) || (checkedToday ? 'Đã ghi nhận' : '—');
+    const streak = Store.calcStreak(student.attendanceDates);
+    const totalAttendDays = (student.attendanceDates || []).length;
+
+    const examList = (st.examLogs || []).filter((x) => x.studentId === student.id);
+    const latestExam = examList[0] || null;
+    const examTodayCount = examList.filter((x) => x.date === today).length;
+    const studentViolations = (st.examViolations || []).filter((v) => v.studentId === student.id);
+    const totalVioCount = studentViolations.reduce((acc, v) => acc + (v.count || 0), 0);
+
+    return {
+      theoryList,
+      theoryTodayCount: theoryToday.length,
+      uniqueLessonTitles,
+      totalTheoryViews,
+      latestTheory,
+      checkedToday,
+      checkinTime,
+      streak,
+      totalAttendDays,
+      examList,
+      latestExam,
+      examTodayCount,
+      totalVioCount
+    };
+  }
+
+  function renderTeacherClassReports(classes) {
+    const sel = $('#reportClassSelect');
+    if (!sel) return;
+    if (ui.reportClass !== 'all' && !classes.includes(ui.reportClass)) {
+      ui.reportClass = 'all';
+    }
+    sel.innerHTML =
+      '<option value="all">Tất cả các lớp</option>' +
+      classes.map((c) => `<option value="${esc(c)}" ${ui.reportClass === c ? 'selected' : ''}>Lớp ${esc(c)}</option>`).join('');
+
+    const badge = $('#reportExportClassBadge');
+    if (badge) {
+      badge.textContent = ui.reportClass === 'all' ? 'Tất cả các lớp' : `Lớp ${ui.reportClass}`;
+      badge.className = `pill-soft ${ui.reportClass === 'all' ? '' : gradePillClass(ui.reportClass)}`;
+    }
+
+    const students = getReportStudents();
+    const snaps = students.map((s) => ({ student: s, snap: getStudentReportSnapshot(s) }));
+    const totalHs = Math.max(1, students.length);
+
+    const theoryStudiedHs = snaps.filter((x) => x.snap.uniqueLessonTitles.length > 0).length;
+    const theoryTodayHs = snaps.filter((x) => x.snap.theoryTodayCount > 0).length;
+    const attendTodayHs = snaps.filter((x) => x.snap.checkedToday).length;
+    const examDoneHs = snaps.filter((x) => x.snap.examList.length > 0 || x.student.completedCount > 0).length;
+    const classAvgScore = students.length
+      ? (students.reduce((sum, s) => sum + (Number(s.avgScore) || 0), 0) / students.length).toFixed(1)
+      : '0.0';
+
+    const sumWrap = $('#reportClassSummaryStrip');
+    if (sumWrap) {
+      sumWrap.innerHTML = `
+        <div class="report-stat-box rs-theory ${ui.reportType === 'theory' ? 'active-r' : ''}" data-pick-rtype="theory">
+          <span class="report-stat-ico">📘</span>
+          <div>
+            <small>Học Lý thuyết</small>
+            <strong>${theoryStudiedHs}/${students.length} HS</strong>
+            <span class="rs-sub">Hôm nay: ${theoryTodayHs} HS đã vào đọc bài</span>
+          </div>
+        </div>
+        <div class="report-stat-box rs-attend ${ui.reportType === 'attendance' ? 'active-r' : ''}" data-pick-rtype="attendance">
+          <span class="report-stat-ico">📅</span>
+          <div>
+            <small>Điểm danh hôm nay</small>
+            <strong>${attendTodayHs}/${students.length} HS (${Math.round((attendTodayHs / totalHs) * 100)}%)</strong>
+            <span class="rs-sub">Theo dõi chuyên cần &amp; chuỗi streak</span>
+          </div>
+        </div>
+        <div class="report-stat-box rs-exam ${ui.reportType === 'exams' ? 'active-r' : ''}" data-pick-rtype="exams">
+          <span class="report-stat-ico">📝</span>
+          <div>
+            <small>Làm bài kiểm tra</small>
+            <strong>${examDoneHs}/${students.length} HS</strong>
+            <span class="rs-sub">Điểm TB lớp: ${classAvgScore} / 10</span>
+          </div>
+        </div>
+      `;
+      $$('[data-pick-rtype]', sumWrap).forEach((el) => {
+        el.addEventListener('click', () => {
+          ui.reportType = el.dataset.pickRtype;
+          renderTeacherClassReports(Store.getUniqueClasses());
+        });
+      });
+    }
+
+    $$('#reportTypeTabs .report-type-btn').forEach((btn) =>
+      btn.classList.toggle('active', btn.dataset.rtype === ui.reportType)
+    );
+
+    const wrap = $('#teacherClassReportTableWrap');
+    if (!wrap) return;
+    if (!students.length) {
+      wrap.innerHTML = '<p class="muted small">Không có học sinh nào khớp bộ lọc lớp/từ khóa đang chọn.</p>';
+      return;
+    }
+
+    if (ui.reportType === 'theory') {
+      wrap.innerHTML = `
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>STT</th>
+                <th>Học sinh</th>
+                <th>Lớp</th>
+                <th>Hôm nay</th>
+                <th>Số bài / Lượt xem</th>
+                <th>Các bài Lý thuyết đã học</th>
+                <th>Lần học gần nhất</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${snaps
+                .map(({ student: s, snap }) => `
+                  <tr>
+                    <td><code>${esc(s.stt || '01')}</code></td>
+                    <td><strong>${esc(s.name)}</strong><div class="muted small"><code>${esc(s.accountId)}</code></div></td>
+                    <td><span class="pill-soft ${gradePillClass(s.className)}">${esc(s.className)}</span></td>
+                    <td>${
+                      snap.theoryTodayCount > 0
+                        ? '<span class="pill-soft" style="background:#dcf5e7;color:#166641;">✅ Đã vào học</span>'
+                        : '<span class="pill-soft" style="background:#f1f5f9;color:#64748b;">Chưa vào hôm nay</span>'
+                    }</td>
+                    <td><strong>${snap.uniqueLessonTitles.length} bài</strong> <span class="muted small">(${snap.totalTheoryViews} lượt)</span></td>
+                    <td style="white-space:normal;min-width:210px;">
+                      ${
+                        snap.uniqueLessonTitles.length
+                          ? `<div class="report-tag-list">${snap.uniqueLessonTitles.slice(0, 3).map((t) => `<span class="report-mini-tag">${esc(t.length > 42 ? t.slice(0, 40) + '…' : t)}</span>`).join('')}${snap.uniqueLessonTitles.length > 3 ? `<span class="report-mini-tag">+${snap.uniqueLessonTitles.length - 3} bài</span>` : ''}</div>`
+                          : '<span class="muted small">Chưa ghi nhận lượt đọc bài</span>'
+                      }
+                    </td>
+                    <td>${snap.latestTheory ? `${formatDateVN(snap.latestTheory.date)} · <strong>${esc(snap.latestTheory.time)}</strong>` : '—'}</td>
+                  </tr>`)
+                .join('')}
+            </tbody>
+          </table>
+        </div>`;
+    } else if (ui.reportType === 'attendance') {
+      wrap.innerHTML = `
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>STT</th>
+                <th>Học sinh</th>
+                <th>Lớp</th>
+                <th>Điểm danh hôm nay</th>
+                <th>Giờ điểm danh</th>
+                <th>Chuỗi Streak</th>
+                <th>Tổng ngày điểm danh</th>
+                <th>Điểm chuyên cần</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${snaps
+                .map(({ student: s, snap }) => `
+                  <tr>
+                    <td><code>${esc(s.stt || '01')}</code></td>
+                    <td><strong>${esc(s.name)}</strong><div class="muted small"><code>${esc(s.accountId)}</code></div></td>
+                    <td><span class="pill-soft ${gradePillClass(s.className)}">${esc(s.className)}</span></td>
+                    <td>${
+                      snap.checkedToday
+                        ? '<span class="pill-soft" style="background:#dcf5e7;color:#166641;">✅ Có mặt</span>'
+                        : '<span class="pill-danger">❌ Chưa điểm danh</span>'
+                    }</td>
+                    <td><code>${esc(snap.checkinTime)}</code></td>
+                    <td>🔥 <strong>${snap.streak} ngày</strong></td>
+                    <td><strong>${snap.totalAttendDays} ngày</strong></td>
+                    <td><strong>+${s.attendancePoints}đ</strong></td>
+                  </tr>`)
+                .join('')}
+            </tbody>
+          </table>
+        </div>`;
+    } else {
+      wrap.innerHTML = `
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>STT</th>
+                <th>Học sinh</th>
+                <th>Lớp</th>
+                <th>Số bài đã làm</th>
+                <th>Điểm cao nhất</th>
+                <th>Điểm TB</th>
+                <th>Bài kiểm tra gần nhất</th>
+                <th>Phạm quy thi 35p</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${snaps
+                .map(({ student: s, snap }) => `
+                  <tr>
+                    <td><code>${esc(s.stt || '01')}</code></td>
+                    <td><strong>${esc(s.name)}</strong><div class="muted small"><code>${esc(s.accountId)}</code></div></td>
+                    <td><span class="pill-soft ${gradePillClass(s.className)}">${esc(s.className)}</span></td>
+                    <td><strong>${Math.max(s.completedCount, snap.examList.length)} bài</strong>${snap.examTodayCount ? ` <span class="muted small">(hôm nay +${snap.examTodayCount})</span>` : ''}</td>
+                    <td><strong>${s.bestLessonScore || 0}đ</strong></td>
+                    <td><strong style="color:${s.avgScore >= 8 ? 'var(--success)' : s.avgScore >= 6.5 ? 'var(--primary)' : 'var(--danger)'};">${s.avgScore}đ</strong></td>
+                    <td style="white-space:normal;min-width:190px;">
+                      ${
+                        snap.latestExam
+                          ? `<strong>${esc(snap.latestExam.examTitle)}</strong><div class="muted small">${snap.latestExam.score}/10đ · ${formatDateVN(snap.latestExam.date)} ${esc(snap.latestExam.time)}</div>`
+                          : '<span class="muted small">Chưa có bài kiểm tra ghi nhận</span>'
+                      }
+                    </td>
+                    <td>${
+                      snap.totalVioCount > 0
+                        ? `<span class="pill-danger">🚨 ${snap.totalVioCount} lần</span>`
+                        : '<span class="pill-soft" style="background:#dcf5e7;color:#166641;">Nghiêm túc</span>'
+                    }</td>
+                  </tr>`)
+                .join('')}
+            </tbody>
+          </table>
+        </div>`;
+    }
+  }
+
+  function reportClassFileSuffix() {
+    return ui.reportClass === 'all' ? 'Tat_ca_cac_lop' : 'Lop_' + ui.reportClass;
+  }
+
+  function reportClassTitleLabel() {
+    return ui.reportClass === 'all' ? 'TẤT CẢ CÁC LỚP' : `LỚP ${ui.reportClass}`;
+  }
+
+  function exportClassTheoryExcel() {
+    const today = Store.getToday();
+    const students = getReportStudents();
+    const headers = ['STT', 'ID đăng nhập', 'Họ và tên', 'Lớp', 'Học Lý thuyết hôm nay', 'Số bài đã học', 'Tổng lượt xem', 'Các bài Lý thuyết đã xem', 'Lần học gần nhất'];
+    const rows = students.map((s) => {
+      const snap = getStudentReportSnapshot(s);
+      return [
+        s.stt || '01',
+        s.accountId,
+        s.name,
+        s.className,
+        snap.theoryTodayCount > 0 ? 'Đã vào học' : 'Chưa học hôm nay',
+        snap.uniqueLessonTitles.length,
+        snap.totalTheoryViews,
+        snap.uniqueLessonTitles.length ? snap.uniqueLessonTitles.join('; ') : 'Chưa có',
+        snap.latestTheory ? `${formatDateVN(snap.latestTheory.date)} ${snap.latestTheory.time}` : '—'
+      ];
+    });
+    exportExcelFile(
+      `Bao_cao_Ly_thuyet_${reportClassFileSuffix()}_${today}.xls`,
+      `BÁO CÁO HỌC SINH VÀO HỌC LÝ THUYẾT — ${reportClassTitleLabel()} (${formatDateVN(today)})`,
+      headers,
+      rows
+    );
+  }
+
+  function exportClassAttendanceExcel() {
+    const today = Store.getToday();
+    const students = getReportStudents();
+    const headers = ['STT', 'ID đăng nhập', 'Họ và tên', 'Lớp', 'Điểm danh hôm nay', 'Giờ điểm danh', 'Chuỗi Streak', 'Tổng số ngày điểm danh', 'Điểm chuyên cần'];
+    const rows = students.map((s) => {
+      const snap = getStudentReportSnapshot(s);
+      return [
+        s.stt || '01',
+        s.accountId,
+        s.name,
+        s.className,
+        snap.checkedToday ? 'Có mặt' : 'Vắng / Chưa điểm danh',
+        snap.checkinTime,
+        snap.streak + ' ngày',
+        snap.totalAttendDays + ' ngày',
+        s.attendancePoints
+      ];
+    });
+    exportExcelFile(
+      `Bao_cao_Diem_danh_${reportClassFileSuffix()}_${today}.xls`,
+      `BÁO CÁO ĐIỂM DANH CHUYÊN CẦN — ${reportClassTitleLabel()} (${formatDateVN(today)})`,
+      headers,
+      rows
+    );
+  }
+
+  function exportClassExamsExcel() {
+    const today = Store.getToday();
+    const students = getReportStudents();
+    const headers = ['STT', 'ID đăng nhập', 'Họ và tên', 'Lớp', 'Tổng bài KT đã làm', 'Điểm cao nhất', 'Điểm trung bình', 'Bài kiểm tra gần nhất', 'Điểm bài gần nhất', 'Phạm quy thi 35 phút'];
+    const rows = students.map((s) => {
+      const snap = getStudentReportSnapshot(s);
+      return [
+        s.stt || '01',
+        s.accountId,
+        s.name,
+        s.className,
+        Math.max(s.completedCount, snap.examList.length),
+        s.bestLessonScore || 0,
+        s.avgScore,
+        snap.latestExam ? `${snap.latestExam.examTitle} (${formatDateVN(snap.latestExam.date)})` : 'Chưa có',
+        snap.latestExam ? snap.latestExam.score : '—',
+        snap.totalVioCount > 0 ? `${snap.totalVioCount} lần phạm quy` : 'Không vi phạm'
+      ];
+    });
+    exportExcelFile(
+      `Bao_cao_Kiem_tra_${reportClassFileSuffix()}_${today}.xls`,
+      `BÁO CÁO LÀM BÀI KIỂM TRA — ${reportClassTitleLabel()} (${formatDateVN(today)})`,
+      headers,
+      rows
+    );
+  }
+
+  function exportClassCombinedExcel() {
+    const today = Store.getToday();
+    const students = getReportStudents();
+    const headers = ['STT', 'ID đăng nhập', 'Họ và tên', 'Lớp', 'Học Lý thuyết (số bài)', 'Điểm danh hôm nay', 'Chuỗi Streak', 'Bài KT đã làm', 'Điểm TB', 'Phạm quy thi'];
+    const rows = students.map((s) => {
+      const snap = getStudentReportSnapshot(s);
+      return [
+        s.stt || '01',
+        s.accountId,
+        s.name,
+        s.className,
+        `${snap.uniqueLessonTitles.length} bài (${snap.theoryTodayCount > 0 ? 'Có học hôm nay' : 'Chưa học hôm nay'})`,
+        snap.checkedToday ? `Có mặt (${snap.checkinTime})` : 'Chưa điểm danh',
+        snap.streak + ' ngày',
+        Math.max(s.completedCount, snap.examList.length),
+        s.avgScore,
+        snap.totalVioCount > 0 ? `${snap.totalVioCount} lần` : '0'
+      ];
+    });
+    exportExcelFile(
+      `Bao_cao_Tong_hop_${reportClassFileSuffix()}_${today}.xls`,
+      `BÁO CÁO TỔNG HỢP HỌC TẬP — ${reportClassTitleLabel()} (${formatDateVN(today)})`,
+      headers,
+      rows
+    );
   }
 
   function exportMissingExcel() {
@@ -4123,6 +4511,26 @@
     $('#reportExportFullExcel').addEventListener('click', exportFullReportExcel);
     $('#exportMissingExcelBtn').addEventListener('click', exportMissingExcel);
     $('#exportViolationsExcelBtn')?.addEventListener('click', exportViolationsExcel);
+
+    // Bộ lọc & Xuất Excel Báo cáo chi tiết từng lớp (Lý thuyết · Điểm danh · Kiểm tra)
+    $('#reportClassSelect')?.addEventListener('change', (e) => {
+      ui.reportClass = e.target.value;
+      renderTeacherClassReports(Store.getUniqueClasses());
+    });
+    $('#reportStudentSearch')?.addEventListener('input', (e) => {
+      ui.reportSearch = e.target.value;
+      renderTeacherClassReports(Store.getUniqueClasses());
+    });
+    $$('#reportTypeTabs .report-type-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ui.reportType = btn.dataset.rtype;
+        renderTeacherClassReports(Store.getUniqueClasses());
+      });
+    });
+    $('#exportClassTheoryExcelBtn')?.addEventListener('click', exportClassTheoryExcel);
+    $('#exportClassAttendExcelBtn')?.addEventListener('click', exportClassAttendanceExcel);
+    $('#exportClassExamExcelBtn')?.addEventListener('click', exportClassExamsExcel);
+    $('#exportClassCombinedExcelBtn')?.addEventListener('click', exportClassCombinedExcel);
 
     // Giám sát chống gian lận khi làm bài thi 35 phút: bắt sự kiện chuyển tab / rời cửa sổ trình duyệt
     document.addEventListener('visibilitychange', () => {
