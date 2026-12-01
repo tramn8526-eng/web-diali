@@ -162,8 +162,8 @@ window.SchoolStore = (function () {
   const BADGE_CATALOG = [
     { id: 'atlat', name: 'Chiến binh Atlat', icon: '🗺️', style: '', desc: 'Hoàn thành câu hỏi đọc Atlat Hotspot' },
     { id: 'chart', name: 'Vua biểu đồ', icon: '📊', style: 'gold', desc: 'Khám phá & phân tích đủ các dạng biểu đồ' },
-    { id: 'streak30', name: 'Streak 30 ngày', icon: '🔥', style: 'gold', desc: 'Duy trì điểm danh chuyên cần xuất sắc' },
-    { id: 'streak7', name: 'Chuyên cần 7 ngày', icon: '⚡', style: '', desc: 'Chuỗi 7 ngày điểm danh liên tiếp (+5đ)' },
+    { id: 'streak30', name: 'Streak 30 ngày', icon: '🔥', style: 'gold', desc: 'Duy trì đăng nhập giữ chuỗi 30 ngày liên tiếp' },
+    { id: 'streak7', name: 'Giữ chuỗi 7 ngày', icon: '⚡', style: '', desc: 'Đăng nhập giữ chuỗi 7 ngày liên tiếp (+5đ thưởng)' },
     { id: 'speed', name: 'Thần tốc TN THPT', icon: '🚀', style: 'violet', desc: 'Đạt ≥8.0 điểm bài luyện Trắc nghiệm / Thi thử' },
     { id: 'tfmaster', name: 'Bậc thầy Đúng/Sai', icon: '⚖️', style: '', desc: 'Đạt điểm tối đa câu hỏi Đúng/Sai 4 ý' }
   ];
@@ -403,8 +403,10 @@ window.SchoolStore = (function () {
     if (!found) return null;
     state.role = 'student';
     state.currentStudentId = found.id;
+    // Tự động đăng nhập giữ chuỗi hôm nay ngay khi học sinh đăng nhập vào web
+    const streakRes = checkInToday();
     save();
-    return found;
+    return { student: found, streakRes };
   }
 
   function checkInToday() {

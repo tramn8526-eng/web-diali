@@ -230,8 +230,8 @@
     if (st.role === 'student') {
       if (!cur.attendanceDates.includes(today)) {
         items.push({
-          title: '📅 Chưa điểm danh hôm nay',
-          meta: 'Điểm danh ngay để cộng +1 điểm chuyên cần và giữ chuỗi streak!',
+          title: '🔥 Chưa giữ chuỗi đăng nhập hôm nay',
+          meta: 'Đăng nhập giữ chuỗi ngay để cộng +1đ và không bị đứt chuỗi streak!',
           level: 'urgent',
           actionRoute: 'hoc-sinh'
         });
@@ -426,18 +426,18 @@
     const todayMissions = [
       {
         id: 'm-day-checkin',
-        icon: MISSION_SVG.checkin,
-        tone: 'm-mint',
-        title: 'Điểm danh chuyên cần hôm nay',
+        icon: MISSION_SVG.streak,
+        tone: 'm-coral',
+        title: 'Đăng nhập giữ chuỗi hôm nay',
         desc: checkedToday
-          ? `Tuyệt vời! Em đã giữ vững chuỗi ${streak} ngày liên tiếp.`
-          : 'Chạm điểm danh 1 giây để cộng +1đ chuyên cần và nối dài chuỗi streak.',
+          ? `Tuyệt vời! Em đã giữ vững chuỗi ${streak} ngày đăng nhập liên tiếp.`
+          : 'Tự động giữ chuỗi khi đăng nhập mỗi ngày hoặc chạm nút bên dưới (+1đ).',
         curVal: checkedToday ? 1 : 0,
         targetVal: 1,
-        progressLabel: checkedToday ? '1/1 xong' : '0/1 chưa làm',
+        progressLabel: checkedToday ? '1/1 xong' : '0/1 chưa giữ',
         done: checkedToday,
-        reward: '+1đ chuyên cần',
-        actionLabel: 'Điểm danh ngay',
+        reward: '+1đ giữ chuỗi',
+        actionLabel: '🔥 Giữ chuỗi ngay',
         actionType: 'checkin'
       },
       {
@@ -511,14 +511,14 @@
         id: 'm-week-streak',
         icon: MISSION_SVG.streak,
         tone: 'm-coral',
-        title: 'Duy trì chuỗi chuyên cần 5 ngày trong tuần',
-        desc: 'Điểm danh đều đặn mỗi ngày để chạm mốc thưởng 7 ngày (+5đ).',
+        title: 'Đăng nhập giữ chuỗi 5 ngày trong tuần',
+        desc: 'Đăng nhập học đều đặn mỗi ngày để chạm mốc thưởng 7 ngày (+5đ).',
         curVal: Math.min(streak, 5),
         targetVal: 5,
         progressLabel: `${Math.min(streak, 5)}/5 ngày`,
         done: streak >= 5,
         reward: 'Mốc 7 ngày +5đ',
-        actionLabel: checkedToday ? 'Xem lịch →' : 'Điểm danh ngay',
+        actionLabel: checkedToday ? 'Xem lịch chuỗi →' : '🔥 Giữ chuỗi ngay',
         actionType: checkedToday ? 'goto' : 'checkin',
         route: 'hoc-sinh'
       },
@@ -527,7 +527,7 @@
         icon: MISSION_SVG.star,
         tone: 'm-amber',
         title: 'Tích lũy 100 điểm học tập tuần này',
-        desc: 'Ghi điểm qua điểm danh, nộp bài đúng hạn và luyện đề đạt điểm cao.',
+        desc: 'Ghi điểm qua đăng nhập giữ chuỗi, nộp bài đúng hạn và luyện đề đạt điểm cao.',
         curVal: Math.min(cur.weeklyPoints, 100),
         targetVal: 100,
         progressLabel: `${cur.weeklyPoints}/100 đ`,
@@ -854,19 +854,19 @@
     $('#homeQuickStatus').innerHTML = `
       <div class="status-tile">
         <div style="display:flex;align-items:center;gap:10px;">
-          <span class="status-icon-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><path d="M8.5 14l2.2 2.2 4.8-4.8"/></svg></span>
+          <span class="status-icon-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2c.5 4-2.5 6-2.5 9.5a4.5 4.5 0 0 0 9 0c0-2.5-1.5-4.5-2.5-6-1 2-2.5 2-2.5 0 0-1.5-.5-2.5-1.5-3.5Z"/><path d="M8.5 14.5A3.5 3.5 0 0 0 12 18"/></svg></span>
           <div>
-            <small>Chuyên cần hôm nay</small>
-            <strong>${checkedToday ? 'Đã điểm danh' : 'Chưa điểm danh'}</strong>
+            <small>Đăng nhập giữ chuỗi</small>
+            <strong>${checkedToday ? 'Đã giữ chuỗi 🔥' : 'Chưa giữ hôm nay'}</strong>
           </div>
         </div>
-        ${checkedToday ? `<span class="pill-soft">+${cur.attendancePoints}đ</span>` : `<button class="btn btn-primary btn-sm" id="homeCheckinBtn" type="button">Điểm danh</button>`}
+        ${checkedToday ? `<span class="pill-soft">+${cur.attendancePoints}đ</span>` : `<button class="btn btn-primary btn-sm" id="homeCheckinBtn" type="button">🔥 Giữ chuỗi</button>`}
       </div>
       <div class="status-tile">
         <div style="display:flex;align-items:center;gap:10px;">
           <span class="status-icon-pill" style="background:#fdf3e1;color:#b97a2e;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2c.5 4-2.5 6-2.5 9.5a4.5 4.5 0 0 0 9 0c0-2.5-1.5-4.5-2.5-6-1 2-2.5 2-2.5 0 0-1.5-.5-2.5-1.5-3.5Z"/><path d="M8.5 14.5A3.5 3.5 0 0 0 12 18"/></svg></span>
           <div>
-            <small>Chuỗi chuyên cần</small>
+            <small>Chuỗi đăng nhập</small>
             <strong>${streak} ngày</strong>
           </div>
         </div>
@@ -2650,11 +2650,11 @@
   function handleCheckIn() {
     const res = Store.checkInToday();
     if (res.already) {
-      toast('Hôm nay em đã điểm danh rồi!', 'warn');
+      toast('🔥 Hôm nay em đã đăng nhập giữ chuỗi rồi!', 'warn');
       return;
     }
-    let msg = `✅ Điểm danh thành công! +1 điểm chuyên cần (Chuỗi ${res.streak} ngày)`;
-    if (res.bonus7) msg = `🎉 CHÚC MỪNG CHUỖI ${res.streak} NGÀY LIÊN TIẾP! Nhận +1đ điểm danh + 5đ thưởng!`;
+    let msg = `🔥 Giữ chuỗi thành công! +1 điểm giữ chuỗi (Chuỗi ${res.streak} ngày liên tiếp)`;
+    if (res.bonus7) msg = `🎉 CHÚC MỪNG CHUỖI ${res.streak} NGÀY LIÊN TIẾP! Nhận +1đ giữ chuỗi + 5đ thưởng!`;
     toast(msg, 'success');
     renderHeader();
     renderCurrentView();
@@ -2669,18 +2669,18 @@
     $('#attendanceCard').innerHTML = `
       <div class="attendance-hero">
         <div>
-          <span class="eyebrow">3.1 · ĐIỂM DANH CHUYÊN CẦN</span>
+          <span class="eyebrow">3.1 · ĐĂNG NHẬP GIỮ CHUỖI (STREAK)</span>
           <h2 style="margin:4px 0 6px;">${esc(cur.name)} <span class="pill-soft ${gradePillClass(cur.className)}">${esc(cur.className)}</span></h2>
-          <div class="small muted" style="margin-bottom:8px;">ID đăng nhập: <code>${esc(cur.accountId)}</code></div>
-          <span class="streak-badge">🔥 Chuỗi ${streak} ngày · ${cur.attendancePoints} điểm chuyên cần</span>
+          <div class="small muted" style="margin-bottom:8px;">ID đăng nhập: <code>${esc(cur.accountId)}</code> · Tự động cộng chuỗi khi em đăng nhập mỗi ngày</div>
+          <span class="streak-badge">🔥 Chuỗi ${streak} ngày liên tiếp · ${cur.attendancePoints} điểm giữ chuỗi</span>
         </div>
         <button class="btn ${checkedToday ? 'btn-outline' : 'btn-primary'} btn-lg" id="studentCheckinBtn" ${checkedToday ? 'disabled' : ''} type="button">
-          ${checkedToday ? '✅ Đã điểm danh hôm nay' : '📍 Điểm danh hôm nay (+1đ)'}
+          ${checkedToday ? '🔥 Đã giữ chuỗi hôm nay' : '🔥 Giữ chuỗi hôm nay (+1đ)'}
         </button>
       </div>
       <div class="point-rules">
-        <div class="rule-box"><strong>+1 điểm</strong>Điểm danh đúng hạn</div>
-        <div class="rule-box"><strong>+5 điểm thưởng</strong>Chuỗi 7 ngày liên tiếp</div>
+        <div class="rule-box"><strong>+1 điểm</strong>Đăng nhập giữ chuỗi mỗi ngày</div>
+        <div class="rule-box"><strong>+5 điểm thưởng</strong>Giữ chuỗi 7 ngày liên tiếp</div>
         <div class="rule-box"><strong>+2 điểm</strong>Hoàn thành bài đúng hạn</div>
       </div>
     `;
@@ -2707,15 +2707,15 @@
       const iso = Store.isoDateOffset(-i);
       const checked = dateSet.has(iso);
       cells.push(`
-        <div class="cal-day ${checked ? 'checked' : ''} ${i === 0 ? 'today' : ''}" title="${formatDateVN(iso)} — ${checked ? 'Đã điểm danh' : 'Chưa điểm danh'}">
+        <div class="cal-day ${checked ? 'checked' : ''} ${i === 0 ? 'today' : ''}" title="${formatDateVN(iso)} — ${checked ? 'Đã đăng nhập giữ chuỗi' : 'Chưa đăng nhập'}">
           <span>${iso.slice(8)}/${iso.slice(5, 7)}</span>
-          <span>${checked ? '✓' : '·'}</span>
+          <span>${checked ? '🔥' : '·'}</span>
         </div>`);
     }
     $('#attendanceCalendarCard').innerHTML = `
       <div class="card-head">
-        <h3>📅 Lịch sử điểm danh 28 ngày gần nhất</h3>
-        <span class="muted small">${cur.attendanceDates.length} ngày</span>
+        <h3>🔥 Lịch sử đăng nhập giữ chuỗi 28 ngày gần nhất</h3>
+        <span class="muted small">${cur.attendanceDates.length} ngày đã giữ chuỗi</span>
       </div>
       <div class="calendar-grid">${cells.join('')}</div>
     `;
@@ -3013,7 +3013,7 @@
 
     $('#teacherKpiGrid').innerHTML = `
       <div class="kpi-card"><small>Tổng số học sinh</small><strong>${st.students.length}</strong><span class="muted small">${classes.length} lớp đang quản lý</span></div>
-      <div class="kpi-card"><small>Điểm danh hôm nay</small><strong>${checkedTodayCount}/${st.students.length}</strong><span class="muted small">${Math.round((checkedTodayCount / Math.max(1, st.students.length)) * 100)}% chuyên cần</span></div>
+      <div class="kpi-card"><small>🔥 Giữ chuỗi hôm nay</small><strong>${checkedTodayCount}/${st.students.length}</strong><span class="muted small">${Math.round((checkedTodayCount / Math.max(1, st.students.length)) * 100)}% đã đăng nhập</span></div>
       <div class="kpi-card"><small>Chưa hoàn thành</small><strong style="color:var(--warning);">${missingRows.length}</strong><span class="muted small">${st.assignments.length} bài đã giao</span></div>
       <div class="kpi-card" style="${pendingVioCount ? 'border-color:#fca5a5;background:#fef2f2;cursor:pointer;' : ''}" id="kpiViolationsCard"><small>🚨 Phạm quy thi 35p</small><strong style="color:${violations.length ? '#dc2626' : 'var(--success)'};">${violations.length}</strong><span class="muted small">${pendingVioCount ? `${pendingVioCount} trường hợp chờ trừ điểm` : 'Chưa có vi phạm chờ xử lí'}</span></div>
     `;
@@ -3044,7 +3044,7 @@
                 <strong style="font-size:1.05rem;">Lớp ${esc(cl)}</strong>
                 <span class="pill-soft ${gradePillClass(cl)}">Khối ${g}</span>
               </div>
-              <div class="muted small">Sĩ số: <strong>${members.length} HS</strong> · Có mặt: <strong>${present}/${members.length}</strong></div>
+              <div class="muted small">Sĩ số: <strong>${members.length} HS</strong> · Giữ chuỗi hôm nay: <strong>${present}/${members.length}</strong></div>
               <div class="btn-row" style="margin-top:4px;">
                 <button class="btn btn-outline btn-sm" data-pick-upload-class="${esc(cl)}" type="button">📂 Upload Excel</button>
                 <button class="btn btn-outline btn-sm" data-open-class-report="${esc(cl)}" type="button">📊 Báo cáo lớp</button>
@@ -3516,13 +3516,13 @@
   function exportFullReportExcel() {
     const st = Store.getState();
     const today = Store.getToday();
-    const headers = ['STT', 'ID đăng nhập', 'Họ và tên', 'Lớp', 'Điểm danh hôm nay', 'Chuỗi Streak', 'Điểm tuần', 'Điểm TB'];
+    const headers = ['STT', 'ID đăng nhập', 'Họ và tên', 'Lớp', 'Giữ chuỗi hôm nay', 'Chuỗi Streak', 'Điểm tuần', 'Điểm TB'];
     const rows = st.students.map((s) => [
       s.stt || '01', s.accountId, s.name, s.className,
-      s.attendanceDates.includes(today) ? 'Có mặt' : 'Chưa điểm danh',
+      s.attendanceDates.includes(today) ? 'Đã giữ chuỗi' : 'Chưa đăng nhập',
       Store.calcStreak(s.attendanceDates) + ' ngày', s.weeklyPoints, s.avgScore
     ]);
-    exportExcelFile(`Bao_cao_Dia_li_THPT_${today}.xls`, `BÁO CÁO CHUYÊN CẦN & HỌC TẬP ĐỊA LÍ THPT (${formatDateVN(today)})`, headers, rows);
+    exportExcelFile(`Bao_cao_Dia_li_THPT_${today}.xls`, `BÁO CÁO GIỮ CHUỖI & HỌC TẬP ĐỊA LÍ THPT (${formatDateVN(today)})`, headers, rows);
   }
 
   function exportAccountsExcel(records, suffix = '') {
@@ -3632,11 +3632,11 @@
           </div>
         </div>
         <div class="report-stat-box rs-attend ${ui.reportType === 'attendance' ? 'active-r' : ''}" data-pick-rtype="attendance">
-          <span class="report-stat-ico">📅</span>
+          <span class="report-stat-ico">🔥</span>
           <div>
-            <small>Điểm danh hôm nay</small>
+            <small>Đăng nhập giữ chuỗi hôm nay</small>
             <strong>${attendTodayHs}/${students.length} HS (${Math.round((attendTodayHs / totalHs) * 100)}%)</strong>
-            <span class="rs-sub">Theo dõi chuyên cần &amp; chuỗi streak</span>
+            <span class="rs-sub">Theo dõi đăng nhập &amp; chuỗi streak</span>
           </div>
         </div>
         <div class="report-stat-box rs-exam ${ui.reportType === 'exams' ? 'active-r' : ''}" data-pick-rtype="exams">
@@ -3717,11 +3717,11 @@
                 <th>STT</th>
                 <th>Học sinh</th>
                 <th>Lớp</th>
-                <th>Điểm danh hôm nay</th>
-                <th>Giờ điểm danh</th>
+                <th>Giữ chuỗi hôm nay</th>
+                <th>Giờ đăng nhập</th>
                 <th>Chuỗi Streak</th>
-                <th>Tổng ngày điểm danh</th>
-                <th>Điểm chuyên cần</th>
+                <th>Tổng ngày giữ chuỗi</th>
+                <th>Điểm giữ chuỗi</th>
               </tr>
             </thead>
             <tbody>
@@ -3733,8 +3733,8 @@
                     <td><span class="pill-soft ${gradePillClass(s.className)}">${esc(s.className)}</span></td>
                     <td>${
                       snap.checkedToday
-                        ? '<span class="pill-soft" style="background:#dcf5e7;color:#166641;">✅ Có mặt</span>'
-                        : '<span class="pill-danger">❌ Chưa điểm danh</span>'
+                        ? '<span class="pill-soft" style="background:#dcf5e7;color:#166641;">🔥 Đã giữ chuỗi</span>'
+                        : '<span class="pill-danger">⏳ Chưa đăng nhập</span>'
                     }</td>
                     <td><code>${esc(snap.checkinTime)}</code></td>
                     <td>🔥 <strong>${snap.streak} ngày</strong></td>
@@ -3828,7 +3828,7 @@
   function exportClassAttendanceExcel() {
     const today = Store.getToday();
     const students = getReportStudents();
-    const headers = ['STT', 'ID đăng nhập', 'Họ và tên', 'Lớp', 'Điểm danh hôm nay', 'Giờ điểm danh', 'Chuỗi Streak', 'Tổng số ngày điểm danh', 'Điểm chuyên cần'];
+    const headers = ['STT', 'ID đăng nhập', 'Họ và tên', 'Lớp', 'Giữ chuỗi hôm nay', 'Giờ đăng nhập', 'Chuỗi Streak', 'Tổng ngày giữ chuỗi', 'Điểm giữ chuỗi'];
     const rows = students.map((s) => {
       const snap = getStudentReportSnapshot(s);
       return [
@@ -3836,7 +3836,7 @@
         s.accountId,
         s.name,
         s.className,
-        snap.checkedToday ? 'Có mặt' : 'Vắng / Chưa điểm danh',
+        snap.checkedToday ? 'Đã giữ chuỗi' : 'Chưa đăng nhập',
         snap.checkinTime,
         snap.streak + ' ngày',
         snap.totalAttendDays + ' ngày',
@@ -3844,8 +3844,8 @@
       ];
     });
     exportExcelFile(
-      `Bao_cao_Diem_danh_${reportClassFileSuffix()}_${today}.xls`,
-      `BÁO CÁO ĐIỂM DANH CHUYÊN CẦN — ${reportClassTitleLabel()} (${formatDateVN(today)})`,
+      `Bao_cao_Giu_chuoi_${reportClassFileSuffix()}_${today}.xls`,
+      `BÁO CÁO ĐĂNG NHẬP GIỮ CHUỖI — ${reportClassTitleLabel()} (${formatDateVN(today)})`,
       headers,
       rows
     );
@@ -3881,7 +3881,7 @@
   function exportClassCombinedExcel() {
     const today = Store.getToday();
     const students = getReportStudents();
-    const headers = ['STT', 'ID đăng nhập', 'Họ và tên', 'Lớp', 'Học Lý thuyết (số bài)', 'Điểm danh hôm nay', 'Chuỗi Streak', 'Bài KT đã làm', 'Điểm TB', 'Phạm quy thi'];
+    const headers = ['STT', 'ID đăng nhập', 'Họ và tên', 'Lớp', 'Học Lý thuyết (số bài)', 'Giữ chuỗi hôm nay', 'Chuỗi Streak', 'Bài KT đã làm', 'Điểm TB', 'Phạm quy thi'];
     const rows = students.map((s) => {
       const snap = getStudentReportSnapshot(s);
       return [
@@ -3890,7 +3890,7 @@
         s.name,
         s.className,
         `${snap.uniqueLessonTitles.length} bài (${snap.theoryTodayCount > 0 ? 'Có học hôm nay' : 'Chưa học hôm nay'})`,
-        snap.checkedToday ? `Có mặt (${snap.checkinTime})` : 'Chưa điểm danh',
+        snap.checkedToday ? `Đã giữ chuỗi (${snap.checkinTime})` : 'Chưa đăng nhập',
         snap.streak + ' ngày',
         Math.max(s.completedCount, snap.examList.length),
         s.avgScore,
@@ -4006,22 +4006,28 @@
       });
     });
 
-    // Real Student Login by ID + Password
+    // Real Student Login by ID + Password (tự động giữ chuỗi đăng nhập ngay khi vào web)
     $('#studentLoginForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const idVal = $('#loginStudentId').value.trim();
       const pwVal = $('#loginStudentPass').value.trim();
-      const student = Store.loginStudent(idVal, pwVal);
-      if (!student) {
+      const loginRes = Store.loginStudent(idVal, pwVal);
+      if (!loginRes) {
         return toast('Sai ID học sinh hoặc mật khẩu! Kiểm tra lại (VD: 27121701 / pmt123@).', 'warn');
       }
+      const { student, streakRes } = loginRes;
       $('#loginStudentId').value = '';
       $('#loginStudentPass').value = '';
       $('#accountPanel').classList.add('hidden');
       renderHeader();
       ui.missionTab = 'today';
       navigate('home');
-      toast(`🎉 Chào mừng ${student.name} (${student.className}) đăng nhập!`, 'success');
+      if (streakRes && !streakRes.already) {
+        const bonusTxt = streakRes.bonus7 ? ' + 5đ thưởng mốc 7 ngày!' : '';
+        toast(`🔥 Chào ${student.name}! Tự động giữ chuỗi ngày thứ ${streakRes.streak} (+1đ${bonusTxt})`, 'success');
+      } else {
+        toast(`🎉 Chào mừng ${student.name} (${student.className}) — Chuỗi ${Store.calcStreak(student.attendanceDates)} ngày 🔥!`, 'success');
+      }
     });
 
     $('#studentSelect').addEventListener('change', (e) => {
