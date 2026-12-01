@@ -36,7 +36,21 @@ Website học và ôn thi môn **Địa lí THPT (lớp 10, 11, 12)** xây dựn
 
 ---
 
-## 🚀 Cách đưa lên GitHub & bật GitHub Pages (3 bước)
+## 🚀 Cách xuất bản lên Vercel (`*.vercel.app`) — Nhanh nhất (tự động đồng bộ GitHub)
+
+Vì đây là web HTML/CSS/JS thuần, Vercel nhận diện và chạy ngay trong khoảng 15–30 giây mà không cần cấu hình phức tạp:
+
+1. **Đưa mã nguồn lên GitHub** (tạo repository mới, ví dụ `dia-li-thpt`, rồi tải các file `index.html`, `vercel.json`, `css/`, `js/` lên — hoặc dùng lệnh Git bên dưới).
+2. Truy cập [vercel.com](https://vercel.com/) → đăng nhập bằng tài khoản **GitHub** của bạn.
+3. Bấm **Add New… → Project** → chọn repository `dia-li-thpt` → bấm **Import**.
+4. Giữ nguyên cài đặt mặc định (**Framework Preset: Other**, Build Command để trống, Output Directory để trống) → bấm **Deploy**.
+5. Sau khoảng 20 giây, bạn sẽ có ngay địa chỉ `https://<ten-du-an>.vercel.app`. Mỗi lần bạn cập nhật code trên GitHub, Vercel sẽ tự động cập nhật web!
+
+> 💡 **Mẹo:** Bạn có thể đổi tên miền phụ `*.vercel.app` tùy thích trong **Project → Settings → Domains**.
+
+---
+
+## 🌐 Hoặc dùng GitHub Pages (3 bước)
 
 ### Bước 1: Tạo Repository trên GitHub
 1. Đăng nhập [GitHub](https://github.com/) → bấm nút **New** để tạo repository mới (ví dụ đặt tên: `dia-li-thpt`).
@@ -66,7 +80,8 @@ git push -u origin main
 
 ```text
 Du_an_web/
-├── index.html               # Trang chính (Single-page HTML chuẩn GitHub Pages)
+├── index.html               # Trang chính (HTML thuần chuẩn Vercel & GitHub Pages)
+├── vercel.json              # Cấu hình URL gọn đẹp cho Vercel (*.vercel.app)
 ├── .nojekyll                # Tắt Jekyll để GitHub Pages phục vụ file tĩnh trực tiếp
 ├── README.md                # Hướng dẫn sử dụng & triển khai GitHub Pages
 ├── css/
