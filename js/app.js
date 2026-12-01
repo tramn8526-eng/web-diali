@@ -918,19 +918,109 @@
     }
 
     const top5 = [...st.students].sort((a, b) => b.weeklyPoints - a.weeklyPoints).slice(0, 5);
-    $('#homeMiniLeaderboard').innerHTML = top5
-      .map(
-        (s, idx) => `
-        <div class="lb-row ${s.id === cur.id ? 'me' : ''}">
-          <div class="lb-rank r${idx + 1}">${idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : idx + 1}</div>
-          <div>
-            <strong>${esc(s.name)}</strong>
-            <div class="muted small"><span class="pill-soft ${gradePillClass(s.className)}" style="padding:1px 7px;font-size:0.7rem;">${esc(s.className)}</span> · 🔥 ${Store.calcStreak(s.attendanceDates)} ngày</div>
-          </div>
-          <strong style="color:var(--primary);">${s.weeklyPoints} đ</strong>
-        </div>`
-      )
+    $('#homeMiniLeaderboard').innerHTML = buildRichLeaderboardHtml(top5, cur, {
+      mode: 'week',
+      showAccountId: false
+    });
+  }
+
+  function buildRichLeaderboardHtml(list, cur, opts = {}) {
+    if (!list || !list.length) {
+      return '<p class="muted small">Chưa có dữ liệu xếp hạng.</p>';
+    }
+    const mode = opts.mode || 'week';
+    const showAccountId = Boolean(opts.showAccountId);
+
+    const getVal = (s) => {
+      if (mode === 'lesson') return Number(s.bestLessonScore) || 0;
+      if (mode === 'month') return Number(s.monthlyPoints) || 0;
+      return Number(s.weeklyPoints) || 0;
+    };
+    const formatMetric = (s) => {
+      if (mode === 'lesson') return `${s.bestLessonScore}đ`;
+      if (mode === 'month') return `${s.monthlyPoints} đ`;
+      return `${s.weeklyPoints} đ`;
+    };
+    const formatSubMetric = (s) => {
+      if (mode === 'lesson') return formatTime(s.bestLessonTimeSec);
+      return `🔥 ${Store.calcStreak(s.attendanceDates)} ngày`;
+    };
+
+    const maxVal = Math.max(1, ...list.map(getVal));
+    const top3 = list.slice(0, 3);
+    const rest = list.slice(3);
+
+    // Sắp xếp thứ tự bục Olympic: Hạng 2 (trái) · Hạng 1 (giữa cao nhất) · Hạng 3 (phải)
+    const podiumOrder = [];
+    if (top3[1]) podiumOrder.push({ student: top3[1], rank: 2 });
+    if (top3[0]) podiumOrder.push({ student: top3[0], rank: 1 });
+    if (top3[2]) podiumOrder.push({ student: top3[2], rank: 3 });
+
+    const crownSvg = `
+      <svg class="lb-crown" viewBox="0 0 32 26" fill="none" aria-hidden="true">
+        <path d="M3 20L6 7l6.5 6L16 4l3.5 9L26 7l3 13H3Z" fill="#FACC15" stroke="#B45309" stroke-width="2" stroke-linejoin="round"/>
+        <rect x="4" y="21" width="24" height="3" rx="1.5" fill="#D97706"/>
+      </svg>`;
+
+    const podiumHtml =
+      podiumOrder.length >= 2
+        ? `<div class="lb-podium">
+            ${podiumOrder
+              .map(({ student: s, rank }) => {
+                const isMe = cur && s.id === cur.id;
+                const rankLabel = rank === 1 ? '🥇 Hạng 1' : rank === 2 ? '🥈 Hạng 2' : '🥉 Hạng 3';
+                return `
+                  <div class="lb-pod-col pod-${rank} ${isMe ? 'is-me' : ''}">
+                    ${rank === 1 ? crownSvg : ''}
+                    <span class="lb-pod-rank-tag">${rankLabel}</span>
+                    <div class="lb-pod-avatar">${esc(initials(s.name))}</div>
+                    <div class="lb-pod-name">${esc(s.name)}</div>
+                    <div class="lb-pod-meta">
+                      <span class="pill-soft ${gradePillClass(s.className)}" style="padding:1px 6px;font-size:0.68rem;">${esc(s.className)}</span>
+                      <span>${esc(formatSubMetric(s))}</span>
+                    </div>
+                    <span class="lb-pod-score">${esc(formatMetric(s))}</span>
+                  </div>`;
+              })
+              .join('')}
+          </div>`
+        : '';
+
+    const restRows = (podiumOrder.length >= 2 ? rest : list)
+      .map((s, idx) => {
+        const rank = podiumOrder.length >= 2 ? idx + 4 : idx + 1;
+        const isMe = cur && s.id === cur.id;
+        const pct = Math.max(4, Math.min(100, Math.round((getVal(s) / maxVal) * 100)));
+        const badgeIcons = (s.badges || [])
+          .slice(0, 2)
+          .map((id) => {
+            const b = Store.BADGE_CATALOG.find((x) => x.id === id);
+            return b ? `<span title="${esc(b.name)}">${b.icon}</span>` : '';
+          })
+          .join('');
+        return `
+          <div class="lb-row-pro ${isMe ? 'is-me' : ''}">
+            <div class="lb-num-pill">${rank}</div>
+            <div class="lb-mini-avatar">${esc(initials(s.name))}</div>
+            <div class="lb-row-main">
+              <div class="lb-row-name-line">
+                <strong>${esc(s.name)}</strong>
+                ${isMe ? '<span class="lb-me-tag">Em</span>' : ''}
+                ${badgeIcons}
+              </div>
+              <div class="lb-row-sub">
+                <span class="pill-soft ${gradePillClass(s.className)}" style="padding:1px 6px;font-size:0.68rem;">${esc(s.className)}</span>
+                ${showAccountId ? `<code>${esc(s.accountId)}</code>` : ''}
+                <span>${esc(formatSubMetric(s))}</span>
+              </div>
+              <span class="lb-score-bar"><span style="width:${getVal(s) > 0 ? pct : 0}%;"></span></span>
+            </div>
+            <span class="lb-score-pill">${esc(formatMetric(s))}</span>
+          </div>`;
+      })
       .join('');
+
+    return `${podiumHtml}${restRows ? `<div class="lb-list-pro">${restRows}</div>` : ''}`;
   }
 
   // ==================== 2. LÝ THUYẾT (PHÂN CẤP Ý CHÍNH – Ý PHỤ RÕ RÀNG & ICON MINH HỌA SINH ĐỘNG) ====================
@@ -2770,33 +2860,10 @@
     }
 
     $('#leaderboardDesc').textContent = desc;
-    $('#leaderboardTableWrap').innerHTML = sorted
-      .slice(0, 10)
-      .map((s, idx) => {
-        const badgeIcons = (s.badges || [])
-          .slice(0, 3)
-          .map((id) => {
-            const b = Store.BADGE_CATALOG.find((x) => x.id === id);
-            return b ? `<span title="${esc(b.name)}">${b.icon}</span>` : '';
-          })
-          .join(' ');
-        const metric =
-          ui.lbTab === 'lesson'
-            ? `<strong>${s.bestLessonScore}đ</strong> <span class="muted small">(${formatTime(s.bestLessonTimeSec)})</span>`
-            : ui.lbTab === 'week'
-            ? `<strong>${s.weeklyPoints} đ</strong>`
-            : `<strong>${s.monthlyPoints} đ</strong> <span class="muted small">· 🔥${Store.calcStreak(s.attendanceDates)}</span>`;
-        return `
-          <div class="lb-row ${s.id === cur.id ? 'me' : ''}">
-            <div class="lb-rank r${idx + 1}">${idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : idx + 1}</div>
-            <div>
-              <strong>${esc(s.name)}</strong> ${badgeIcons}
-              <div class="muted small"><span class="pill-soft ${gradePillClass(s.className)}" style="padding:1px 7px;font-size:0.7rem;">${esc(s.className)}</span> · <code>${esc(s.accountId)}</code></div>
-            </div>
-            <div style="text-align:right;">${metric}</div>
-          </div>`;
-      })
-      .join('');
+    $('#leaderboardTableWrap').innerHTML = buildRichLeaderboardHtml(sorted.slice(0, 10), cur, {
+      mode: ui.lbTab,
+      showAccountId: true
+    });
   }
 
   // ==================== 8. HỆ THỐNG GIÁO VIÊN & TẠO TÀI KHOẢN EXCEL ====================

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=202616" />
+  <link rel="stylesheet" href="css/styles.css?v=202617" />
 </head>
 <body>
   <!-- Header / Navigation -->
@@ -348,10 +348,23 @@
             </div>
             <div id="homePendingList"></div>
           </div>
-          <div class="card">
-            <div class="card-head">
-              <h3>🏅 Top 5 Bảng xếp hạng tuần</h3>
-              <button class="text-btn" data-goto="hoc-sinh" type="button">Xem Top 10 →</button>
+          <div class="card leaderboard-card-pro">
+            <div class="card-head lb-pro-head">
+              <div class="lb-pro-title-wrap">
+                <span class="lb-trophy-badge" aria-hidden="true">
+                  <svg viewBox="0 0 28 28" fill="none">
+                    <path d="M7 5h14v7a7 7 0 0 1-14 0V5Z" fill="#FDE68A" stroke="#B45309" stroke-width="2"/>
+                    <path d="M7 8H4.5a2 2 0 0 0 2 4H7M21 8h2.5a2 2 0 0 1-2 4H21" stroke="#B45309" stroke-width="1.8" stroke-linecap="round"/>
+                    <path d="M14 19v4M9.5 24h9" stroke="#9A3F2E" stroke-width="2.2" stroke-linecap="round"/>
+                    <path d="M14 7.5l1.1 2.2 2.4.4-1.7 1.7.4 2.4-2.2-1.1-2.2 1.1.4-2.4-1.7-1.7 2.4-.4L14 7.5Z" fill="#EA580C"/>
+                  </svg>
+                </span>
+                <div>
+                  <h3 style="margin:0;">Bảng Vàng Xếp Hạng Tuần</h3>
+                  <small class="muted">Top 5 học sinh dẫn đầu điểm tích lũy</small>
+                </div>
+              </div>
+              <button class="btn btn-outline btn-sm" data-goto="hoc-sinh" type="button">Xem Top 10 →</button>
             </div>
             <div id="homeMiniLeaderboard"></div>
           </div>
@@ -1219,11 +1232,11 @@
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
 
   <!-- Data & Application Scripts -->
-  <script src="js/data-theory.js?v=202616"></script>
-  <script src="js/data-questions.js?v=202616"></script>
-  <script src="js/data-atlas-charts.js?v=202616"></script>
-  <script src="js/data-school.js?v=202616"></script>
-  <script src="js/docx-parser.js?v=202616"></script>
-  <script src="js/app.js?v=202616"></script>
+  <script src="js/data-theory.js?v=202617"></script>
+  <script src="js/data-questions.js?v=202617"></script>
+  <script src="js/data-atlas-charts.js?v=202617"></script>
+  <script src="js/data-school.js?v=202617"></script>
+  <script src="js/docx-parser.js?v=202617"></script>
+  <script src="js/app.js?v=202617"></script>
 </body>
 </html>
