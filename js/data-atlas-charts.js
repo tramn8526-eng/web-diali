@@ -1,423 +1,545 @@
-// Kho Hình ảnh: Atlat số hóa (bản đồ vector sắc nét có zoom/pan/hotspot) & Dữ liệu 4 loại Biểu đồ tương tác
+// Kho Hình ảnh: Toàn bộ 31 trang ATLAT ĐỊA LÍ VIỆT NAM (GDPT 2018, chỉnh sửa năm 2025 — sau sáp nhập 34 tỉnh/TP & 6 vùng KT-XH)
+// + Bảng số liệu chuẩn 34 đơn vị hành chính (Niên giám thống kê 2024) + 4 Biểu đồ tương tác số liệu Atlat 2024
 
-// Đường viền bản đồ chữ S Việt Nam chuẩn tỉ lệ thẩm mỹ trên viewBox 0 0 560 660
-window.VN_MAP_SHAPES = {
-  mainland: 'M186,44 L224,38 L266,48 L296,74 L314,104 L288,128 L272,148 L256,164 L244,192 L248,224 L270,256 L296,282 L322,306 L342,334 L358,368 L362,404 L350,444 L328,476 L300,504 L268,524 L244,548 L224,578 L206,592 L192,576 L198,548 L218,520 L214,492 L242,474 L264,454 L284,424 L288,386 L274,344 L246,304 L218,266 L196,226 L174,186 L154,148 L138,118 L148,82 L166,58 Z',
-  // Phân vùng gần đúng phục vụ bản đồ chuyên đề
-  regions: {
-    tdmnbb: 'M148,82 L166,58 L186,44 L224,38 L266,48 L296,74 L314,104 L288,128 L252,130 L218,120 L182,134 L154,148 L138,118 Z',
-    dbsh: 'M218,120 L252,130 L288,128 L272,148 L256,164 L222,162 L206,142 Z',
-    btb: 'M182,134 L206,142 L222,162 L256,164 L244,192 L248,224 L270,256 L296,282 L262,292 L236,266 L210,224 L174,186 L154,148 Z',
-    dhntb: 'M296,282 L322,306 L342,334 L358,368 L362,404 L350,444 L328,476 L310,466 L318,424 L316,374 L302,334 L282,300 Z',
-    taynguyen: 'M262,292 L282,300 L302,334 L316,374 L318,424 L284,424 L274,344 L246,304 Z',
-    dnb: 'M284,424 L318,424 L310,466 L328,476 L300,504 L266,496 L254,468 Z',
-    dbscl: 'M214,492 L254,468 L266,496 L300,504 L268,524 L244,548 L224,578 L206,592 L192,576 L198,548 L218,520 Z'
-  },
-  hoangsa: { cx: 432, cy: 294, label: 'Quần đảo Hoàng Sa (Đà Nẵng)' },
-  truongsa: { cx: 452, cy: 492, label: 'Quần đảo Trường Sa (Khánh Hòa)' }
-};
+window.PROVINCES_2025 = [
+  // I. Trung du và miền núi phía Bắc (9 tỉnh)
+  { name: 'Cao Bằng', region: 'Trung du và miền núi phía Bắc', area: 6700.4, pop: 558.5 },
+  { name: 'Tuyên Quang', region: 'Trung du và miền núi phía Bắc', area: 13795.6, pop: 1731.7 },
+  { name: 'Lào Cai', region: 'Trung du và miền núi phía Bắc', area: 13257.0, pop: 1656.6 },
+  { name: 'Thái Nguyên', region: 'Trung du và miền núi phía Bắc', area: 8375.3, pop: 1694.5 },
+  { name: 'Lạng Sơn', region: 'Trung du và miền núi phía Bắc', area: 8310.2, pop: 814.0 },
+  { name: 'Phú Thọ', region: 'Trung du và miền núi phía Bắc', area: 9361.4, pop: 3663.7 },
+  { name: 'Điện Biên', region: 'Trung du và miền núi phía Bắc', area: 9539.9, pop: 656.7 },
+  { name: 'Lai Châu', region: 'Trung du và miền núi phía Bắc', area: 9068.7, pop: 495.5 },
+  { name: 'Sơn La', region: 'Trung du và miền núi phía Bắc', area: 14108.9, pop: 1330.6 },
+
+  // II. Đồng bằng sông Hồng (6 tỉnh, TP)
+  { name: 'Hà Nội', region: 'Đồng bằng sông Hồng', area: 3359.8, pop: 8717.6 },
+  { name: 'Bắc Ninh', region: 'Đồng bằng sông Hồng', area: 4718.6, pop: 3509.2 },
+  { name: 'Quảng Ninh', region: 'Đồng bằng sông Hồng', area: 6208.0, pop: 1396.5 },
+  { name: 'Hải Phòng', region: 'Đồng bằng sông Hồng', area: 3194.7, pop: 4102.7 },
+  { name: 'Hưng Yên', region: 'Đồng bằng sông Hồng', area: 2514.8, pop: 3208.5 },
+  { name: 'Ninh Bình', region: 'Đồng bằng sông Hồng', area: 3942.6, pop: 3818.7 },
+
+  // III. Bắc Trung Bộ (5 tỉnh, TP)
+  { name: 'Thanh Hoá', region: 'Bắc Trung Bộ', area: 11114.7, pop: 3764.2 },
+  { name: 'Nghệ An', region: 'Bắc Trung Bộ', area: 16486.5, pop: 3472.3 },
+  { name: 'Hà Tĩnh', region: 'Bắc Trung Bộ', area: 5994.5, pop: 1329.8 },
+  { name: 'Quảng Trị', region: 'Bắc Trung Bộ', area: 12700.0, pop: 1584.0 },
+  { name: 'Huế', region: 'Bắc Trung Bộ', area: 4947.1, pop: 1178.6 },
+
+  // IV. Duyên hải Nam Trung Bộ và Tây Nguyên (6 tỉnh, TP)
+  { name: 'Đà Nẵng', region: 'Duyên hải Nam Trung Bộ và Tây Nguyên', area: 11859.6, pop: 2819.9 },
+  { name: 'Quảng Ngãi', region: 'Duyên hải Nam Trung Bộ và Tây Nguyên', area: 14832.6, pop: 1861.7 },
+  { name: 'Khánh Hoà', region: 'Duyên hải Nam Trung Bộ và Tây Nguyên', area: 8555.9, pop: 1882.0 },
+  { name: 'Gia Lai', region: 'Duyên hải Nam Trung Bộ và Tây Nguyên', area: 21576.5, pop: 3153.4 },
+  { name: 'Đắk Lắk', region: 'Duyên hải Nam Trung Bộ và Tây Nguyên', area: 18096.4, pop: 2831.4 },
+  { name: 'Lâm Đồng', region: 'Duyên hải Nam Trung Bộ và Tây Nguyên', area: 24233.1, pop: 3324.4 },
+
+  // V. Đông Nam Bộ (3 tỉnh, TP)
+  { name: 'Tây Ninh', region: 'Đông Nam Bộ', area: 8536.5, pop: 2959.0 },
+  { name: 'Đồng Nai', region: 'Đông Nam Bộ', area: 12737.2, pop: 4427.7 },
+  { name: 'TP. Hồ Chí Minh', region: 'Đông Nam Bộ', area: 6772.6, pop: 13608.8 },
+
+  // VI. Đồng bằng sông Cửu Long (5 tỉnh, TP)
+  { name: 'Vĩnh Long', region: 'Đồng bằng sông Cửu Long', area: 6296.2, pop: 3367.5 },
+  { name: 'Đồng Tháp', region: 'Đồng bằng sông Cửu Long', area: 5938.7, pop: 3397.2 },
+  { name: 'An Giang', region: 'Đồng bằng sông Cửu Long', area: 9888.9, pop: 3679.3 },
+  { name: 'Cần Thơ', region: 'Đồng bằng sông Cửu Long', area: 6360.8, pop: 3207.0 },
+  { name: 'Cà Mau', region: 'Đồng bằng sông Cửu Long', area: 7942.4, pop: 2140.7 }
+];
 
 window.ATLAS_PAGES = [
   {
-    id: 'atlat-hanhchinh',
-    pageNo: 'Trang 4–5',
-    title: 'Hành chính Việt Nam',
-    category: 'Tự nhiên',
-    subtitle: '63 tỉnh/thành phố, 4 điểm cực lãnh thổ, Biển Đông & 2 quần đảo',
-    palette: {
-      tdmnbb: '#fde68a',
-      dbsh: '#fca5a5',
-      btb: '#bfdbfe',
-      dhntb: '#c4b5fd',
-      taynguyen: '#fdba74',
-      dnb: '#f9a8d4',
-      dbscl: '#86efac'
-    },
-    legend: [
-      { color: '#fca5a5', label: 'ĐB sông Hồng (Thủ đô Hà Nội)' },
-      { color: '#fde68a', label: 'Trung du & Miền núi Bắc Bộ' },
-      { color: '#bfdbfe', label: 'Bắc Trung Bộ' },
-      { color: '#86efac', label: 'ĐB sông Cửu Long' }
-    ],
+    id: 'atlat-04',
+    pageNo: 'Trang 4',
+    title: 'Hành chính (Miền Bắc & Miền Trung — 34 tỉnh/TP mới)',
+    category: 'Hành chính',
+    img: 'assets/atlat/trang-03.jpg',
+    subtitle: 'Địa giới hành chính mới sau sáp nhập 2025, Việt Nam trong Đông Nam Á & đặc khu Hoàng Sa',
+    showProvinceTable: true,
     hotspots: [
       {
-        id: 'hs-hc-1', x: 215, y: 48, label: 'Cực Bắc (Hà Giang)', color: '#dc2626',
-        info: 'Xã Lũng Cú, huyện Đồng Văn, tỉnh Hà Giang (23°23\'B) — điểm cực Bắc trên đất liền của Việt Nam.',
+        id: 'hs-04-1', xPct: 22.8, yPct: 12.5, label: 'Cực Bắc Lũng Cú (Tuyên Quang)', color: '#b83b3b',
+        info: 'Sau sáp nhập 2025 (Hà Giang hợp nhất vào Tuyên Quang), xã Lũng Cú — điểm cực Bắc trên đất liền của Việt Nam thuộc tỉnh Tuyên Quang.',
         quiz: {
-          q: 'Điểm cực Bắc trên đất liền của Việt Nam thuộc tỉnh nào?',
-          options: ['Hà Giang', 'Lào Cai', 'Cao Bằng', 'Lai Châu'],
+          q: 'Theo Atlat chỉnh sửa năm 2025 (sau sáp nhập), điểm cực Bắc Lũng Cú thuộc tỉnh nào?',
+          options: ['Tuyên Quang', 'Cao Bằng', 'Lào Cai', 'Thái Nguyên'],
           answer: 0
         }
       },
       {
-        id: 'hs-hc-2', x: 248, y: 138, label: 'Thủ đô Hà Nội', color: '#b91c1c',
-        info: 'Thủ đô Hà Nội — trung tâm chính trị, văn hóa, giáo dục lớn nhất cả nước, nằm ở trung tâm Đồng bằng sông Hồng.',
+        id: 'hs-04-2', xPct: 25.5, yPct: 27.5, label: 'Thủ đô Hà Nội', color: '#9a3f2e',
+        info: 'Thủ đô Hà Nội — diện tích 3.359,8 km², dân số 8.717,6 nghìn người (năm 2024), thuộc vùng Đồng bằng sông Hồng.',
         quiz: {
-          q: 'Hà Nội thuộc vùng kinh tế nào sau đây?',
-          options: ['Trung du MN Bắc Bộ', 'Đồng bằng sông Hồng', 'Bắc Trung Bộ', 'Đông Nam Bộ'],
+          q: 'Theo bảng số liệu trang 5 Atlat mới (năm 2024), dân số Hà Nội đạt khoảng bao nhiêu triệu người?',
+          options: ['6,5 triệu người', '8,7 triệu người', '11,2 triệu người', '13,6 triệu người'],
           answer: 1
         }
       },
       {
-        id: 'hs-hc-3', x: 318, y: 298, label: 'TP. Đà Nẵng', color: '#0f766e',
-        info: 'Đà Nẵng — thành phố trực thuộc Trung ương, trung tâm kinh tế miền Trung, huyện đảo Hoàng Sa thuộc TP. Đà Nẵng.',
+        id: 'hs-04-3', xPct: 37.5, yPct: 71.5, label: 'TP. Đà Nẵng & Đặc khu Hoàng Sa', color: '#255b8a',
+        info: 'TP. Đà Nẵng sau sáp nhập có diện tích 11.859,6 km², dân số 2.819,9 nghìn người; quản lý đặc khu Hoàng Sa trên Biển Đông.',
         quiz: {
-          q: 'Quần đảo Hoàng Sa trực thuộc tỉnh/thành phố nào của nước ta?',
-          options: ['Quảng Ngãi', 'Khánh Hòa', 'TP. Đà Nẵng', 'Thừa Thiên Huế'],
-          answer: 2
+          q: 'Quần đảo Hoàng Sa (đặc khu Hoàng Sa) trực thuộc tỉnh/thành phố nào?',
+          options: ['TP. Huế', 'TP. Đà Nẵng', 'Quảng Ngãi', 'Khánh Hoà'],
+          answer: 1
         }
       },
       {
-        id: 'hs-hc-4', x: 288, y: 472, label: 'TP. Hồ Chí Minh', color: '#b91c1c',
-        info: 'TP. Hồ Chí Minh — đầu tàu kinh tế, tài chính, thương mại lớn nhất Việt Nam, hạt nhân của vùng Đông Nam Bộ.',
+        id: 'hs-04-4', xPct: 37.8, yPct: 83.2, label: 'Quảng Ngãi (Cửa khẩu Bờ Y)', color: '#2f6f4e',
+        info: 'Sau sáp nhập Kon Tum vào Quảng Ngãi, tỉnh Quảng Ngãi (14.832,6 km²) có vị trí chiến lược nối Tây Nguyên với biển Đông và giáp cả Lào – Campuchia.',
         quiz: {
-          q: 'TP. Hồ Chí Minh là trung tâm hạt nhân của vùng nào?',
-          options: ['ĐB sông Cửu Long', 'Tây Nguyên', 'Đông Nam Bộ', 'Duyên hải Nam Trung Bộ'],
-          answer: 2
-        }
-      },
-      {
-        id: 'hs-hc-5', x: 205, y: 584, label: 'Cực Nam (Cà Mau)', color: '#dc2626',
-        info: 'Xã Đất Mũi, huyện Ngọc Hiển, tỉnh Cà Mau (8°34\'B) — điểm cực Nam trên đất liền của Tổ quốc.',
-        quiz: {
-          q: 'Điểm cực Nam trên đất liền Việt Nam nằm ở tỉnh nào?',
-          options: ['Kiên Giang', 'Bạc Liêu', 'Cà Mau', 'Sóc Trăng'],
+          q: 'Theo Atlat hành chính sau sáp nhập 2025, tỉnh nào có đường biên giới giáp cả Lào và Campuchia?',
+          options: ['Gia Lai', 'Đắk Lắk', 'Quảng Ngãi', 'Quảng Trị'],
           answer: 2
         }
       }
     ]
   },
   {
-    id: 'atlat-diahinh',
-    pageNo: 'Trang 6–7',
-    title: 'Hình thể & Địa hình Việt Nam',
-    category: 'Tự nhiên',
-    subtitle: '3/4 diện tích là đồi núi chủ yếu thấp, hướng Tây Bắc – Đông Nam & vòng cung',
-    palette: {
-      tdmnbb: '#b45309',
-      dbsh: '#4ade80',
-      btb: '#d97706',
-      dhntb: '#eab308',
-      taynguyen: '#9a3412',
-      dnb: '#a3e635',
-      dbscl: '#22c55e'
-    },
-    legend: [
-      { color: '#9a3412', label: 'Núi cao & Cao nguyên badan (>1.000 m)' },
-      { color: '#d97706', label: 'Đồi núi trung bình & thấp' },
-      { color: '#22c55e', label: 'Đồng bằng châu thổ & ven biển' }
-    ],
+    id: 'atlat-05',
+    pageNo: 'Trang 5',
+    title: 'Hành chính (Miền Nam & Bảng số liệu 34 tỉnh/TP 2024)',
+    category: 'Hành chính',
+    img: 'assets/atlat/trang-04.jpg',
+    subtitle: 'Nam Bộ, đặc khu Phú Quốc (An Giang), đặc khu Côn Đảo (TP.HCM), đặc khu Trường Sa & Bảng 34 tỉnh/TP',
+    showProvinceTable: true,
     hotspots: [
       {
-        id: 'hs-dh-1', x: 176, y: 86, label: 'Dãy Hoàng Liên Sơn', color: '#7c2d12',
-        info: 'Cao và đồ sộ nhất nước ta, hướng Tây Bắc – Đông Nam, có đỉnh Phan-xi-păng cao 3.143 m ("Nóc nhà Đông Dương").',
+        id: 'hs-05-1', xPct: 29.0, yPct: 19.5, label: 'TP. Hồ Chí Minh (13,6 triệu dân)', color: '#9a3f2e',
+        info: 'TP. Hồ Chí Minh sau sáp nhập có diện tích 6.772,6 km², dân số 13.608,8 nghìn người — đông dân nhất cả nước; quản lý cả đặc khu Côn Đảo.',
         quiz: {
-          q: 'Đỉnh núi cao nhất Việt Nam nằm trên dãy núi nào?',
-          options: ['Hoàng Liên Sơn', 'Trường Sơn Bắc', 'Bạch Mã', 'Đông Triều'],
-          answer: 0
-        }
-      },
-      {
-        id: 'hs-dh-2', x: 256, y: 244, label: 'Dãy Trường Sơn Bắc', color: '#9a3412',
-        info: 'Chạy theo hướng Tây Bắc – Đông Nam từ nam sông Cả tới dãy Bạch Mã, tạo bức chắn địa hình gây hiệu ứng gió Phơn.',
-        quiz: {
-          q: 'Hướng chính của dãy Trường Sơn Bắc là:',
-          options: ['Đông – Tây', 'Vòng cung', 'Tây Bắc – Đông Nam', 'Bắc – Nam'],
+          q: 'Theo Atlat mới 2025, đặc khu Côn Đảo (QĐ. Côn Sơn) trực thuộc tỉnh/thành phố nào?',
+          options: ['Cà Mau', 'Đồng Nai', 'TP. Hồ Chí Minh', 'Vĩnh Long'],
           answer: 2
         }
       },
       {
-        id: 'hs-dh-3', x: 294, y: 368, label: 'Cao nguyên Tây Nguyên', color: '#b45309',
-        info: 'Các cao nguyên badan xếp tầng rộng lớn (Kon Tum, Pleiku, Đắk Lắk, Mơ Nông, Lâm Viên) thích hợp cây công nghiệp lâu năm.',
+        id: 'hs-05-2', xPct: 15.2, yPct: 21.8, label: 'Đặc khu Phú Quốc (An Giang)', color: '#2f6f4e',
+        info: 'Đảo Phú Quốc — hòn đảo lớn nhất Việt Nam, hiện là đặc khu Phú Quốc trực thuộc tỉnh An Giang (9.888,9 km², 3.679,3 nghìn người).',
         quiz: {
-          q: 'Loại đất chủ đạo trên các cao nguyên xếp tầng Tây Nguyên là:',
-          options: ['Đất phù sa ngọt', 'Đất đỏ badan', 'Đất mặn', 'Đất cát biển'],
+          q: 'Theo Atlat hành chính chỉnh sửa 2025, đặc khu Phú Quốc trực thuộc tỉnh nào?',
+          options: ['Cà Mau', 'An Giang', 'Cần Thơ', 'Đồng Tháp'],
           answer: 1
         }
       },
       {
-        id: 'hs-dh-4', x: 232, y: 532, label: 'ĐB sông Cửu Long', color: '#15803d',
-        info: 'Đồng bằng châu thổ rộng lớn nhất cả nước (~40 nghìn km²), địa hình thấp, bằng phẳng, mạng lưới sông rạch chằng chịt.',
+        id: 'hs-05-3', xPct: 74.0, yPct: 26.0, label: 'Đặc khu Trường Sa (Khánh Hoà)', color: '#255b8a',
+        info: 'Quần đảo Trường Sa (đặc khu Trường Sa) trực thuộc tỉnh Khánh Hoà — tiền tiêu thiêng liêng bảo vệ chủ quyền Biển Đông.',
         quiz: {
-          q: 'Đồng bằng châu thổ có diện tích lớn nhất nước ta là:',
-          options: ['ĐB sông Hồng', 'ĐB sông Cửu Long', 'ĐB Thanh Hóa', 'ĐB Tuy Hòa'],
+          q: 'Đặc khu Trường Sa (Quần đảo Trường Sa) trực thuộc tỉnh nào?',
+          options: ['Lâm Đồng', 'Khánh Hoà', 'TP. Hồ Chí Minh', 'Đà Nẵng'],
           answer: 1
+        }
+      },
+      {
+        id: 'hs-05-4', xPct: 38.8, yPct: 8.8, label: 'Lâm Đồng (Diện tích lớn nhất)', color: '#b97a2e',
+        info: 'Sau sáp nhập 2025, tỉnh Lâm Đồng có diện tích 24.233,1 km² — trở thành tỉnh có diện tích lớn nhất cả nước!',
+        quiz: {
+          q: 'Theo bảng số liệu trang 5 Atlat 2025, tỉnh có diện tích lớn nhất Việt Nam là:',
+          options: ['Nghệ An', 'Gia Lai', 'Lâm Đồng', 'Đắk Lắk'],
+          answer: 2
         }
       }
     ]
   },
   {
-    id: 'atlat-khihau',
+    id: 'atlat-03',
+    pageNo: 'Trang 3',
+    title: 'Kí hiệu chung',
+    category: 'Hành chính',
+    img: 'assets/atlat/trang-02.jpg',
+    subtitle: 'Hệ thống phân tầng địa hình, khoáng sản, nông – công nghiệp, dịch vụ & kí hiệu hành chính mới',
+    hotspots: []
+  },
+  {
+    id: 'atlat-01',
+    pageNo: 'Bìa',
+    title: 'Bìa Atlat Địa lí Việt Nam (Chỉnh sửa 2025)',
+    category: 'Hành chính',
+    img: 'assets/atlat/trang-01.jpg',
+    subtitle: 'Atlat Địa lí Việt Nam theo Chương trình GDPT 2018, chỉnh sửa năm 2025',
+    hotspots: []
+  },
+  {
+    id: 'atlat-06',
+    pageNo: 'Trang 6',
+    title: 'Việt Nam nhìn từ vũ trụ',
+    category: 'Tự nhiên',
+    img: 'assets/atlat/trang-05.jpg',
+    subtitle: 'Ảnh vệ tinh toàn lãnh thổ Việt Nam, Biển Đông, dãy Hoàng Liên Sơn, Trường Sơn & 2 đồng bằng lớn',
+    hotspots: []
+  },
+  {
+    id: 'atlat-07',
+    pageNo: 'Trang 7',
+    title: 'Hình thể, Biển và Hải đảo',
+    category: 'Tự nhiên',
+    img: 'assets/atlat/trang-06.jpg',
+    subtitle: 'Địa hình đồi núi – đồng bằng, 24 điểm chuẩn đường cơ sở (A1–A24), dòng biển & biểu đồ khí hậu đảo',
+    hotspots: [
+      {
+        id: 'hs-07-1', xPct: 16.5, yPct: 14.5, label: 'Dãy Hoàng Liên Sơn', color: '#9a3f2e',
+        info: 'Dãy núi cao và đồ sộ nhất Việt Nam theo hướng Tây Bắc – Đông Nam, có đỉnh Phan-xi-păng 3.147 m (theo Atlat mới trang 3 & 14).',
+        quiz: {
+          q: 'Theo Atlat Địa lí Việt Nam chỉnh sửa 2025, đỉnh Phan-xi-păng nằm trên dãy núi nào?',
+          options: ['Hoàng Liên Sơn', 'Trường Sơn Bắc', 'Đông Triều', 'Bạch Mã'],
+          answer: 0
+        }
+      },
+      {
+        id: 'hs-07-2', xPct: 58.0, yPct: 33.0, label: 'Quần đảo Hoàng Sa', color: '#255b8a',
+        info: 'Quần đảo Hoàng Sa nằm giữa Biển Đông, có trạm khí tượng Hoàng Sa nhiệt độ TB năm 23,6°C, lượng mưa 2.769 mm.',
+        quiz: {
+          q: 'Theo bảng trang 7 Atlat, đường cơ sở ven bờ biển Việt Nam được xác định qua bao nhiêu điểm chuẩn?',
+          options: ['11 điểm (A1–A11)', '18 điểm', '24 điểm (A1–A24)', '34 điểm'],
+          answer: 2
+        }
+      }
+    ]
+  },
+  {
+    id: 'atlat-08',
+    pageNo: 'Trang 8',
+    title: 'Khí hậu',
+    category: 'Tự nhiên',
+    img: 'assets/atlat/trang-07.jpg',
+    subtitle: '2 miền khí hậu Bắc – Nam, 7 vùng khí hậu, hướng gió mùa, tần suất bão, bản đồ Nhiệt độ & Lượng mưa',
+    hotspots: [
+      {
+        id: 'hs-08-1', xPct: 24.5, yPct: 18.0, label: 'Miền khí hậu phía Bắc', color: '#255b8a',
+        info: 'Miền khí hậu phía Bắc (từ dãy Bạch Mã 16°B trở ra) chịu ảnh hưởng mạnh của gió mùa Đông Bắc, có mùa đông lạnh.',
+        quiz: {
+          q: 'Ranh giới phân chia Miền khí hậu phía Bắc và Miền khí hậu phía Nam trên trang 8 Atlat nằm ở khoảng vĩ độ nào?',
+          options: ['20°B', '16°B (dãy Bạch Mã)', '12°B', '8°B'],
+          answer: 1
+        }
+      },
+      {
+        id: 'hs-08-2', xPct: 36.0, yPct: 50.0, label: 'Miền khí hậu phía Nam', color: '#b97a2e',
+        info: 'Miền khí hậu phía Nam mang tính cận xích đạo gió mùa, nóng quanh năm, phân hóa hai mùa mưa – khô rõ rệt.',
+        quiz: {
+          q: 'Theo trang 8 Atlat, bão đổ bộ vào nước ta tập trung vào các tháng nào ở khu vực Trung Bộ (khoảng 16°B)?',
+          options: ['Tháng 1–2', 'Tháng 4–5', 'Tháng 9–10', 'Tháng 12'],
+          answer: 2
+        }
+      }
+    ]
+  },
+  {
+    id: 'atlat-09',
     pageNo: 'Trang 9',
-    title: 'Khí hậu Việt Nam',
+    title: 'Biến đổi khí hậu',
     category: 'Tự nhiên',
-    subtitle: '2 miền khí hậu Bắc – Nam, hướng gió mùa Đông Bắc & Tây Nam, vùng bão',
-    palette: {
-      tdmnbb: '#60a5fa',
-      dbsh: '#3b82f6',
-      btb: '#38bdf8',
-      dhntb: '#fb923c',
-      taynguyen: '#f59e0b',
-      dnb: '#f97316',
-      dbscl: '#ea580c'
-    },
-    legend: [
-      { color: '#3b82f6', label: 'Miền khí hậu phía Bắc (mùa đông lạnh)' },
-      { color: '#f97316', label: 'Miền khí hậu phía Nam (cận xích đạo)' },
-      { color: '#0284c7', label: 'Mũi tên gió mùa Đông Bắc / Tây Nam' }
-    ],
-    extraSvg: `
-      <g stroke="#0369a1" stroke-width="3" fill="none" stroke-linecap="round">
-        <path d="M320,66 L266,118" />
-        <path d="M266,118 L278,116 M266,118 L269,106" />
-        <text x="326" y="72" font-size="11" fill="#0c4a6e" font-weight="700" stroke="none">Gió mùa ĐB</text>
-      </g>
-      <g stroke="#b91c1c" stroke-width="3" fill="none" stroke-linecap="round">
-        <path d="M160,552 L222,494" />
-        <path d="M222,494 L210,496 M222,494 L219,506" />
-        <text x="92" y="566" font-size="11" fill="#991b1b" font-weight="700" stroke="none">Gió mùa TN</text>
-      </g>
-      <line x1="252" y1="286" x2="345" y2="286" stroke="#dc2626" stroke-width="2.5" stroke-dasharray="6,4" />
-      <text x="350" y="290" font-size="11" fill="#dc2626" font-weight="700">Dãy Bạch Mã (16°B)</text>
-    `,
-    hotspots: [
-      {
-        id: 'hs-kh-1', x: 256, y: 120, label: 'Vùng khí hậu Bắc Bộ', color: '#1d4ed8',
-        info: 'Chịu ảnh hưởng mạnh nhất của gió mùa Đông Bắc, có mùa đông lạnh 2–3 tháng, cuối mùa đông có mưa phùn ẩm ướt.',
-        quiz: {
-          q: 'Kiểu thời tiết đặc trưng vào nửa sau mùa đông ở vùng ven biển và ĐB Bắc Bộ là:',
-          options: ['Lạnh khô', 'Lạnh ẩm, có mưa phùn', 'Khô nóng do gió Phơn', 'Nắng nóng quanh năm'],
-          answer: 1
-        }
-      },
-      {
-        id: 'hs-kh-2', x: 288, y: 278, label: 'Huế – Đà Nẵng (Mưa Thu Đông)', color: '#0284c7',
-        info: 'Đỉnh mưa lệch hẳn về thu đông (tháng 9–12) do gió Đông Bắc gặp bức chắn dãy Trường Sơn kết hợp bão và dải hội tụ.',
-        quiz: {
-          q: 'Duyên hải miền Trung có mùa mưa cực đại vào thời gian nào?',
-          options: ['Mùa xuân', 'Đầu mùa hạ', 'Thu – Đông', 'Cuối mùa đông'],
-          answer: 2
-        }
-      },
-      {
-        id: 'hs-kh-3', x: 274, y: 492, label: 'Nam Bộ (Cận xích đạo)', color: '#c2410c',
-        info: 'Nóng quanh năm, nhiệt độ trung bình >25°C, biên độ nhiệt năm nhỏ, phân chia rõ 2 mùa: mùa mưa (T5–T10) và mùa khô (T11–T4).',
-        quiz: {
-          q: 'Đặc điểm nổi bật của khí hậu miền Nam nước ta là:',
-          options: ['Có mùa đông lạnh kéo dài', 'Nóng quanh năm, 2 mùa mưa – khô rõ rệt', 'Biên độ nhiệt năm rất lớn', 'Mưa nhiều nhất vào tháng 1–2'],
-          answer: 1
-        }
-      }
-    ]
+    img: 'assets/atlat/trang-08.jpg',
+    subtitle: 'Biến đổi nhiệt độ – lượng mưa 1958–2018, xu thế mực nước biển & nguy cơ ngập khi nước biển dâng 100 cm',
+    hotspots: []
   },
   {
-    id: 'atlat-vungkt',
+    id: 'atlat-10',
+    pageNo: 'Trang 10',
+    title: 'Hệ thống sông, hồ',
+    category: 'Tự nhiên',
+    img: 'assets/atlat/trang-09.jpg',
+    subtitle: 'Lưu vực 9 hệ thống sông lớn (Hồng, Thái Bình, Mã, Cả, Thu Bồn, Ba, Đồng Nai, Mê Công…) & lưu lượng nước',
+    hotspots: []
+  },
+  {
+    id: 'atlat-11',
+    pageNo: 'Trang 11',
+    title: 'Các nhóm và các loại đất chính',
+    category: 'Tự nhiên',
+    img: 'assets/atlat/trang-10.jpg',
+    subtitle: 'Nhóm đất feralit (đất đỏ badan, feralit đỏ vàng, đất mùn), nhóm đất phù sa (phù sa sông, phèn, mặn, xám)',
+    hotspots: []
+  },
+  {
+    id: 'atlat-12',
+    pageNo: 'Trang 12',
+    title: 'Thảm thực vật và Động vật',
+    category: 'Tự nhiên',
+    img: 'assets/atlat/trang-11.jpg',
+    subtitle: 'Vườn quốc gia, Khu dự trữ sinh quyển thế giới & số loài sinh vật Việt Nam đến năm 2024',
+    hotspots: []
+  },
+  {
+    id: 'atlat-13',
+    pageNo: 'Trang 13',
+    title: 'Khoáng sản',
+    category: 'Tự nhiên',
+    img: 'assets/atlat/trang-12.jpg',
+    subtitle: 'Phân bố khoáng sản năng lượng – kim loại – phi kim, bể dầu khí & trữ lượng đã phê duyệt năm 2024',
+    hotspots: []
+  },
+  {
+    id: 'atlat-14',
+    pageNo: 'Trang 14',
+    title: 'Miền địa lí tự nhiên (Bắc & Đông Bắc Bắc Bộ; Tây Bắc & Bắc Trung Bộ)',
+    category: 'Tự nhiên',
+    img: 'assets/atlat/trang-13.jpg',
+    subtitle: 'Chi tiết dãy Hoàng Liên Sơn, 4 cánh cung Đông Bắc, Trường Sơn Bắc và 2 lát cắt địa hình A–B, C–D',
+    hotspots: []
+  },
+  {
+    id: 'atlat-15',
+    pageNo: 'Trang 15',
+    title: 'Miền địa lí tự nhiên (Miền Nam Trung Bộ và Nam Bộ)',
+    category: 'Tự nhiên',
+    img: 'assets/atlat/trang-14.jpg',
+    subtitle: 'Trường Sơn Nam, các cao nguyên badan xếp tầng, ĐB sông Cửu Long và lát cắt địa hình A–B–C, D–E',
+    hotspots: []
+  },
+  {
+    id: 'atlat-16',
+    pageNo: 'Trang 16',
+    title: 'Dân tộc',
+    category: 'Dân cư – Kinh tế',
+    img: 'assets/atlat/trang-15.jpg',
+    subtitle: 'Phân bố 54 dân tộc Việt Nam theo 8 nhóm ngôn ngữ trên địa giới hành chính 34 tỉnh/TP mới',
+    hotspots: []
+  },
+  {
+    id: 'atlat-17',
     pageNo: 'Trang 17',
-    title: 'Các vùng kinh tế Việt Nam',
-    category: 'Vùng kinh tế',
-    subtitle: '6 vùng kinh tế – xã hội và các trung tâm kinh tế động lực',
-    palette: {
-      tdmnbb: '#a7f3d0',
-      dbsh: '#fde047',
-      btb: '#93c5fd',
-      dhntb: '#d8b4fe',
-      taynguyen: '#fdba74',
-      dnb: '#fb7185',
-      dbscl: '#4ade80'
-    },
-    legend: [
-      { color: '#fb7185', label: 'Đông Nam Bộ (Đầu tàu GDP cả nước)' },
-      { color: '#fde047', label: 'ĐB sông Hồng (CN công nghệ cao & Dịch vụ)' },
-      { color: '#4ade80', label: 'ĐB sông Cửu Long (Vựa lúa & Thủy sản)' }
-    ],
+    title: 'Dân số và Lao động (Năm 2024)',
+    category: 'Dân cư – Kinh tế',
+    img: 'assets/atlat/trang-16.jpg',
+    subtitle: 'Mật độ dân số 34 tỉnh/TP, tháp dân số 1999–2024 (101,3 triệu người) & cơ cấu lao động 2024 (51,9 triệu)',
     hotspots: [
       {
-        id: 'hs-vk-1', x: 258, y: 144, label: 'Tam giác HN – HP – QN', color: '#ca8a04',
-        info: 'Vùng kinh tế trọng điểm Bắc Bộ với 3 cực tăng trưởng Hà Nội – Hải Phòng – Quảng Ninh, phát triển công nghiệp điện tử, cảng biển và du lịch.',
+        id: 'hs-17-1', xPct: 76.0, yPct: 16.0, label: 'Biểu đồ Dân số 2024 (101,3 triệu)', color: '#9a3f2e',
+        info: 'Năm 2024, dân số Việt Nam đạt 101,3 triệu người (thành thị 39,0 triệu; nông thôn 62,3 triệu).',
         quiz: {
-          q: 'Cảng biển lớn nhất vùng Đồng bằng sông Hồng nằm ở thành phố nào?',
-          options: ['Nam Định', 'Hải Phòng', 'Thái Bình', 'Ninh Bình'],
-          answer: 1
+          q: 'Căn cứ Atlat trang 17, tổng số dân Việt Nam năm 2024 là bao nhiêu triệu người?',
+          options: ['86,0 triệu', '96,5 triệu', '101,3 triệu', '110,5 triệu'],
+          answer: 2
         }
       },
       {
-        id: 'hs-vk-2', x: 294, y: 468, label: 'Vùng Đông Nam Bộ', color: '#e11d48',
-        info: 'Tứ giác phát triển TP.HCM – Bình Dương – Đồng Nai – Bà Rịa–Vũng Tàu đóng góp tỉ trọng lớn nhất vào GDP và xuất khẩu cả nước.',
+        id: 'hs-17-2', xPct: 80.0, yPct: 60.0, label: 'Cơ cấu Lao động 2024', color: '#255b8a',
+        info: 'Năm 2024, lao động có việc làm đạt 51,9 triệu người: Dịch vụ 40,2%, Công nghiệp – xây dựng 33,4%, Nông – lâm – thủy sản 26,4%.',
         quiz: {
-          q: 'Vùng kinh tế đóng góp tỉ trọng GDP lớn nhất cả nước là:',
-          options: ['Đồng bằng sông Hồng', 'Đông Nam Bộ', 'Đồng bằng sông Cửu Long', 'Tây Nguyên'],
-          answer: 1
-        }
-      },
-      {
-        id: 'hs-vk-3', x: 238, y: 528, label: 'TP. Cần Thơ (ĐBSCL)', color: '#15803d',
-        info: 'Cần Thơ là đô thị trung tâm của vùng Đồng bằng sông Cửu Long — vùng sản xuất lúa gạo, trái cây và thủy sản số 1 Việt Nam.',
-        quiz: {
-          q: 'Trung tâm kinh tế lớn nhất vùng Đồng bằng sông Cửu Long là:',
-          options: ['Cà Mau', 'Cần Thơ', 'Bến Tre', 'Sóc Trăng'],
-          answer: 1
-        }
-      }
-    ]
-  },
-  {
-    id: 'atlat-congnghiep',
-    pageNo: 'Trang 21–22',
-    title: 'Công nghiệp & Năng lượng',
-    category: 'Công nghiệp',
-    subtitle: 'Các trung tâm công nghiệp lớn, thủy điện Tây Bắc, dầu khí thềm lục địa Nam',
-    palette: {
-      tdmnbb: '#cbd5e1',
-      dbsh: '#94a3b8',
-      btb: '#e2e8f0',
-      dhntb: '#cbd5e1',
-      taynguyen: '#e2e8f0',
-      dnb: '#64748b',
-      dbscl: '#e2e8f0'
-    },
-    legend: [
-      { color: '#0284c7', label: 'Thủy điện công suất lớn (Sơn La, Hòa Bình)' },
-      { color: '#dc2626', label: 'Trung tâm công nghiệp quy mô rất lớn' },
-      { color: '#d97706', label: 'Khai thác dầu khí & Năng lượng tái tạo' }
-    ],
-    hotspots: [
-      {
-        id: 'hs-cn-1', x: 184, y: 118, label: 'Thủy điện Sơn La – Hòa Bình', color: '#0284c7',
-        info: 'Hệ thống sông Đà sở hữu trữ năng thủy điện lớn nhất cả nước với nhà máy Sơn La (2.400 MW) và Hòa Bình (1.920 MW).',
-        quiz: {
-          q: 'Nhà máy thủy điện Sơn La và Hòa Bình được xây dựng trên dòng sông nào?',
-          options: ['Sông Hồng', 'Sông Đà', 'Sông Lô', 'Sông Đồng Nai'],
-          answer: 1
-        }
-      },
-      {
-        id: 'hs-cn-2', x: 288, y: 120, label: 'Bể than Quảng Ninh', color: '#1e293b',
-        info: 'Quảng Ninh tập trung trên 90% trữ lượng than antraxit cả nước, cung cấp nhiên liệu cho nhiều nhà máy nhiệt điện lớn.',
-        quiz: {
-          q: 'Tỉnh tập trung trữ lượng than antraxit lớn nhất nước ta là:',
-          options: ['Thái Nguyên', 'Quảng Ninh', 'Thanh Hóa', 'Hà Tĩnh'],
-          answer: 1
-        }
-      },
-      {
-        id: 'hs-cn-3', x: 318, y: 498, label: 'Dầu khí Bà Rịa – Vũng Tàu', color: '#d97706',
-        info: 'Thềm lục địa phía Nam (bể Cửu Long, Nam Côn Sơn) có các mỏ dầu khí lớn nhất nước ta (Bạch Hổ, Rạng Đông, Lan Tây...).',
-        quiz: {
-          q: 'Khu vực khai thác dầu khí lớn nhất nước ta nằm ở thềm lục địa vùng nào?',
-          options: ['Bắc Bộ', 'Bắc Trung Bộ', 'Đông Nam Bộ', 'Tây Bắc'],
+          q: 'Theo Atlat trang 17 (năm 2024), khu vực nào chiếm tỉ trọng lao động lớn nhất nước ta?',
+          options: ['Nông, lâm nghiệp và thuỷ sản (26,4%)', 'Công nghiệp và xây dựng (33,4%)', 'Dịch vụ (40,2%)', 'Bằng nhau'],
           answer: 2
         }
       }
     ]
   },
   {
-    id: 'atlat-nongnghiep',
-    pageNo: 'Trang 18–19',
-    title: 'Nông – Lâm – Thủy sản',
+    id: 'atlat-18',
+    pageNo: 'Trang 18',
+    title: 'Kinh tế chung (6 Vùng KT–XH & GDP 2024)',
+    category: 'Dân cư – Kinh tế',
+    img: 'assets/atlat/trang-17.jpg',
+    subtitle: 'Ranh giới 6 vùng kinh tế – xã hội (I → VI), GRDP bình quân đầu người & GDP năm 2024 (11,5 triệu tỉ đồng)',
+    hotspots: [
+      {
+        id: 'hs-18-1', xPct: 78.0, yPct: 26.0, label: 'GDP 2024 (11,5 triệu tỉ đồng)', color: '#2f6f4e',
+        info: 'Năm 2024, GDP theo giá hiện hành đạt 11,5 triệu tỉ đồng (tốc độ tăng 7,1%); Dịch vụ chiếm 42,4%, CN–XD 37,6%, NLTS 11,9%.',
+        quiz: {
+          q: 'Theo Atlat trang 18, cơ cấu GDP năm 2024 của khu vực Dịch vụ chiếm bao nhiêu %?',
+          options: ['11,9%', '37,6%', '42,4%', '8,1%'],
+          answer: 2
+        }
+      }
+    ]
+  },
+  {
+    id: 'atlat-19',
+    pageNo: 'Trang 19',
+    title: 'Nông nghiệp chung',
     category: 'Nông nghiệp',
-    subtitle: 'Phân bố vùng chuyên canh lúa gạo, cà phê, cao su, chè và thủy sản',
-    palette: {
-      tdmnbb: '#bbf7d0',
-      dbsh: '#86efac',
-      btb: '#dcfce7',
-      dhntb: '#fef08a',
-      taynguyen: '#fed7aa',
-      dnb: '#fde68a',
-      dbscl: '#22c55e'
-    },
-    legend: [
-      { color: '#22c55e', label: 'Vùng trọng điểm lúa & thủy sản (ĐBSCL)' },
-      { color: '#fed7aa', label: 'Vùng chuyên canh cà phê, hồ tiêu (Tây Nguyên)' },
-      { color: '#bbf7d0', label: 'Vùng chè lớn nhất (Trung du MN Bắc Bộ)' }
-    ],
+    img: 'assets/atlat/trang-18.jpg',
+    subtitle: 'Các vùng sản xuất nông – lâm – thủy sản & giá trị sản xuất năm 2024 (2.762,8 nghìn tỉ đồng)',
+    hotspots: []
+  },
+  {
+    id: 'atlat-20',
+    pageNo: 'Trang 20',
+    title: 'Nông nghiệp: Trồng trọt & Chăn nuôi',
+    category: 'Nông nghiệp',
+    img: 'assets/atlat/trang-19.jpg',
+    subtitle: 'Tỉ trọng trồng trọt – chăn nuôi 34 tỉnh/TP, diện tích cây hàng năm/lâu năm & đàn gia súc, gia cầm 2024',
+    hotspots: []
+  },
+  {
+    id: 'atlat-21',
+    pageNo: 'Trang 21',
+    title: 'Lâm nghiệp và Thuỷ sản',
+    category: 'Nông nghiệp',
+    img: 'assets/atlat/trang-20.jpg',
+    subtitle: 'Diện tích rừng 14,9 triệu ha & sản lượng thủy sản 9,7 triệu tấn (nuôi trồng 5,8 triệu tấn) năm 2024',
+    hotspots: []
+  },
+  {
+    id: 'atlat-22',
+    pageNo: 'Trang 22',
+    title: 'Công nghiệp chung',
+    category: 'Công nghiệp',
+    img: 'assets/atlat/trang-21.jpg',
+    subtitle: 'Khu công nghiệp, khu công nghệ cao 34 tỉnh/TP & giá trị SX công nghiệp 2024 (16.929,7 nghìn tỉ đồng)',
     hotspots: [
       {
-        id: 'hs-nn-1', x: 226, y: 88, label: 'Vùng chè Thái Nguyên – Phú Thọ', color: '#15803d',
-        info: 'Trung du và miền núi Bắc Bộ có khí hậu có mùa đông lạnh và đất feralit trên đồi núi thấp, là vùng trồng chè lớn nhất cả nước.',
+        id: 'hs-22-1', xPct: 78.0, yPct: 16.0, label: 'Công nghiệp chế biến, chế tạo (91,7%)', color: '#9a3f2e',
+        info: 'Năm 2024, giá trị sản xuất công nghiệp đạt 16.929,7 nghìn tỉ đồng; công nghiệp chế biến, chế tạo chiếm tới 91,7%!',
         quiz: {
-          q: 'Vùng có diện tích và sản lượng chè lớn nhất nước ta là:',
-          options: ['Trung du và miền núi Bắc Bộ', 'Đông Nam Bộ', 'ĐB sông Hồng', 'ĐB sông Cửu Long'],
-          answer: 0
-        }
-      },
-      {
-        id: 'hs-nn-2', x: 292, y: 374, label: 'Thủ phủ Cà phê Tây Nguyên', color: '#9a3412',
-        info: 'Tây Nguyên (nhất là Đắk Lắk, Lâm Đồng, Gia Lai) chiếm trên 80% diện tích cà phê cả nước.',
-        quiz: {
-          q: 'Cây công nghiệp lâu năm chiếm vị trí số 1 ở Tây Nguyên là:',
-          options: ['Chè', 'Cà phê', 'Dừa', 'Đay'],
+          q: 'Theo Atlat trang 22 (năm 2024), nhóm ngành nào chiếm tỉ trọng áp đảo (91,7%) giá trị sản xuất công nghiệp?',
+          options: ['Khai khoáng', 'Chế biến, chế tạo', 'Sản xuất và phân phối điện', 'Cung cấp nước'],
           answer: 1
-        }
-      },
-      {
-        id: 'hs-nn-3', x: 292, y: 454, label: 'Cao su & Điều Đông Nam Bộ', color: '#b45309',
-        info: 'Đông Nam Bộ (Bình Phước, Bình Dương, Đồng Nai, Tây Ninh) dẫn đầu cả nước về diện tích cao su và hạt điều.',
-        quiz: {
-          q: 'Vùng chuyên canh cây cao su lớn nhất Việt Nam là:',
-          options: ['ĐB sông Hồng', 'Bắc Trung Bộ', 'Đông Nam Bộ', 'Duyên hải Nam Trung Bộ'],
-          answer: 2
         }
       }
     ]
+  },
+  {
+    id: 'atlat-23',
+    pageNo: 'Trang 23',
+    title: 'Một số ngành công nghiệp (Năng lượng & Chế biến, chế tạo)',
+    category: 'Công nghiệp',
+    img: 'assets/atlat/trang-22.jpg',
+    subtitle: 'Nhà máy thủy điện, nhiệt điện, điện gió/mặt trời, đường dây 500 kV & sản lượng điện 2024 (293,1 tỉ kWh)',
+    hotspots: []
+  },
+  {
+    id: 'atlat-24',
+    pageNo: 'Trang 24',
+    title: 'Giao thông vận tải',
+    category: 'Dân cư – Kinh tế',
+    img: 'assets/atlat/trang-23.jpg',
+    subtitle: 'Đường cao tốc (CT.01…), quốc lộ, đường sắt, cảng hàng không, cảng biển & khối lượng hàng hóa 2024',
+    hotspots: []
+  },
+  {
+    id: 'atlat-25',
+    pageNo: 'Trang 25',
+    title: 'Bưu chính Viễn thông',
+    category: 'Dân cư – Kinh tế',
+    img: 'assets/atlat/trang-24.jpg',
+    subtitle: 'Thuê bao internet/100 dân, doanh thu viễn thông 2024 (358,4 nghìn tỉ) & mã vùng 34 tỉnh/TP mới',
+    hotspots: []
+  },
+  {
+    id: 'atlat-26',
+    pageNo: 'Trang 26',
+    title: 'Thương mại (Nội thương & Ngoại thương)',
+    category: 'Dân cư – Kinh tế',
+    img: 'assets/atlat/trang-25.jpg',
+    subtitle: 'Tổng mức bán lẻ 6.447,4 nghìn tỉ & Xuất nhập khẩu 2024: Xuất khẩu 405,9 tỉ USD, Nhập khẩu 381,0 tỉ USD',
+    hotspots: []
+  },
+  {
+    id: 'atlat-27',
+    pageNo: 'Trang 27',
+    title: 'Du lịch',
+    category: 'Dân cư – Kinh tế',
+    img: 'assets/atlat/trang-26.jpg',
+    subtitle: 'Di sản thế giới, khu du lịch quốc gia & 127,6 triệu lượt khách (tổng thu 840 nghìn tỉ đồng) năm 2024',
+    hotspots: []
+  },
+  {
+    id: 'atlat-28',
+    pageNo: 'Trang 28',
+    title: 'Vùng Trung du & MN phía Bắc · Vùng ĐB sông Hồng',
+    category: 'Vùng kinh tế',
+    img: 'assets/atlat/trang-27.jpg',
+    subtitle: 'Tự nhiên & Kinh tế 2 vùng phía Bắc (9 tỉnh TDMNPB: GRDP 966,5 nghìn tỉ · 6 tỉnh/TP ĐBSH: 3.474,1 nghìn tỉ)',
+    hotspots: []
+  },
+  {
+    id: 'atlat-29',
+    pageNo: 'Trang 29',
+    title: 'Vùng Bắc Trung Bộ',
+    category: 'Vùng kinh tế',
+    img: 'assets/atlat/trang-28.jpg',
+    subtitle: 'Tự nhiên & Kinh tế 5 tỉnh/TP mới (Thanh Hoá, Nghệ An, Hà Tĩnh, Quảng Trị, Huế) — GRDP 2024: 841,5 nghìn tỉ',
+    hotspots: []
+  },
+  {
+    id: 'atlat-30',
+    pageNo: 'Trang 30',
+    title: 'Vùng Duyên hải Nam Trung Bộ và Tây Nguyên',
+    category: 'Vùng kinh tế',
+    img: 'assets/atlat/trang-29.jpg',
+    subtitle: 'Vùng hợp nhất mới gồm 6 tỉnh/TP (Đà Nẵng, Quảng Ngãi, Khánh Hoà, Gia Lai, Đắk Lắk, Lâm Đồng) — GRDP: 1.408,1 nghìn tỉ',
+    hotspots: []
+  },
+  {
+    id: 'atlat-31',
+    pageNo: 'Trang 31',
+    title: 'Vùng Đông Nam Bộ · Vùng ĐB sông Cửu Long',
+    category: 'Vùng kinh tế',
+    img: 'assets/atlat/trang-30.jpg',
+    subtitle: 'Đông Nam Bộ (3 tỉnh/TP — GRDP 3.637,5 nghìn tỉ) & ĐB sông Cửu Long (5 tỉnh/TP — GRDP 1.220,7 nghìn tỉ)',
+    hotspots: []
+  },
+  {
+    id: 'atlat-32',
+    pageNo: 'Trang 32',
+    title: 'Kinh tế biển, đảo',
+    category: 'Vùng kinh tế',
+    img: 'assets/atlat/trang-31.jpg',
+    subtitle: 'Khu kinh tế ven biển, cảng biển, điện gió/mặt trời, dầu khí & sản lượng hải sản khai thác 2024 (3,7 triệu tấn)',
+    hotspots: []
   }
 ];
 
-// ==================== 4 DẠNG BIỂU ĐỒ TƯƠNG TÁC (CỘT · ĐƯỜNG · TRÒN · MIỀN) ====================
+// ==================== 4 DẠNG BIỂU ĐỒ TƯƠNG TÁC (SỐ LIỆU CHÍNH XÁC TỪ ATLAT MỚI 2025 — NĂM 2024) ====================
 window.GEO_CHARTS = [
   {
     id: 'chart-bar',
     type: 'bar',
     typeLabel: 'Biểu đồ Cột',
-    title: 'Sản lượng lúa phân theo một số vùng nước ta (năm 2023)',
-    subtitle: 'Đơn vị: triệu tấn · Di chuột vào từng cột để xem số liệu chính xác',
-    unit: 'triệu tấn',
-    labels: ['ĐB sông Cửu Long', 'ĐB sông Hồng', 'Bắc Trung Bộ', 'DH Nam Trung Bộ', 'TD & MN Bắc Bộ', 'Tây Nguyên'],
-    values: [24.2, 5.9, 3.8, 3.1, 3.4, 1.5],
-    colors: ['#0f766e', '#0d9488', '#14b8a6', '#2dd4bf', '#5eead4', '#99f6e4'],
-    analysis: 'Đồng bằng sông Cửu Long đứng đầu tuyệt đối với 24,2 triệu tấn (chiếm hơn 55% sản lượng lúa cả nước), gấp hơn 4 lần Đồng bằng sông Hồng (5,9 triệu tấn).'
+    title: 'Quy mô GRDP của 6 Vùng kinh tế – xã hội năm 2024 (Atlat trang 28–31)',
+    subtitle: 'Đơn vị: nghìn tỉ đồng (giá hiện hành) · Số liệu sau sáp nhập 34 tỉnh/TP & 6 vùng KT–XH',
+    unit: 'nghìn tỉ đồng',
+    labels: ['Đông Nam Bộ', 'ĐB sông Hồng', 'DH NTB & Tây Nguyên', 'ĐB sông Cửu Long', 'TD & MN phía Bắc', 'Bắc Trung Bộ'],
+    values: [3637.5, 3474.1, 1408.1, 1220.7, 966.5, 841.5],
+    analysis: 'Theo số liệu Atlat chỉnh sửa 2025 (năm 2024), Đông Nam Bộ dẫn đầu cả nước với 3.637,5 nghìn tỉ đồng, theo sát là Đồng bằng sông Hồng (3.474,1 nghìn tỉ đồng). Hai vùng này đóng góp hơn 61% tổng GRDP 6 vùng!'
   },
   {
     id: 'chart-line',
     type: 'line',
     typeLabel: 'Biểu đồ Đường',
-    title: 'Tốc độ tăng trưởng GDP và Kim ngạch xuất khẩu Việt Nam (2018 = 100%)',
-    subtitle: 'Đơn vị: % · Biểu đồ đường thích hợp thể hiện tốc độ tăng trưởng qua nhiều năm',
-    unit: '%',
-    labels: ['2018', '2019', '2020', '2021', '2022', '2023'],
+    title: 'Trị giá Xuất khẩu & Nhập khẩu hàng hoá Việt Nam (2010 – 2024, Atlat trang 26)',
+    subtitle: 'Đơn vị: tỉ USD · Di chuột hoặc chạm vào từng mốc năm để xem số liệu chính xác',
+    unit: 'tỉ USD',
+    labels: ['2010', '2015', '2020', '2024'],
     series: [
-      { name: 'Kim ngạch xuất khẩu (%)', color: '#0f766e', data: [100, 108.4, 115.9, 137.8, 152.4, 145.6] },
-      { name: 'GDP theo giá so sánh (%)', color: '#d97706', data: [100, 107.4, 110.5, 113.3, 122.5, 128.7] }
+      { name: 'Xuất khẩu (tỉ USD)', color: '#235d5b', data: [72.2, 162.0, 282.6, 405.9] },
+      { name: 'Nhập khẩu (tỉ USD)', color: '#b97a2e', data: [84.8, 165.8, 262.8, 381.0] }
     ],
-    analysis: 'Cả hai chỉ số đều tăng trưởng ấn tượng giai đoạn 2018–2023; trong đó kim ngạch xuất khẩu tăng nhanh hơn hẳn GDP (đạt 145,6% so với 128,7% năm 2023).'
+    analysis: 'Từ năm 2010 đến 2024, tổng kim ngạch xuất nhập khẩu tăng vọt hơn 5 lần. Đặc biệt từ năm 2020 đến 2024, Việt Nam chuyển sang xuất siêu bền vững (năm 2024 xuất siêu 24,9 tỉ USD: XK 405,9 tỉ USD so với NK 381,0 tỉ USD).'
   },
   {
     id: 'chart-pie',
     type: 'pie',
     typeLabel: 'Biểu đồ Tròn',
-    title: 'Cơ cấu GDP Việt Nam theo khu vực kinh tế năm 2023',
-    subtitle: 'Đơn vị: % · Biểu đồ tròn chuẩn thể hiện cơ cấu tại 1 mốc thời gian',
+    title: 'Cơ cấu GDP Việt Nam theo khu vực kinh tế năm 2024 (Atlat trang 18)',
+    subtitle: 'Đơn vị: % (giá hiện hành) · Tổng GDP năm 2024 đạt 11,5 triệu tỉ đồng',
     unit: '%',
     slices: [
-      { label: 'Dịch vụ', value: 42.5, color: '#0f766e' },
-      { label: 'Công nghiệp – Xây dựng', value: 37.1, color: '#f59e0b' },
-      { label: 'Nông – Lâm – Thủy sản', value: 11.9, color: '#16a34a' },
-      { label: 'Thuế SP trừ trợ cấp', value: 8.5, color: '#64748b' }
+      { label: 'Dịch vụ', value: 42.4, color: '#235d5b' },
+      { label: 'Công nghiệp và xây dựng', value: 37.6, color: '#255b8a' },
+      { label: 'Nông, lâm nghiệp và thuỷ sản', value: 11.9, color: '#2f6f4e' },
+      { label: 'Thuế SP trừ trợ cấp SP', value: 8.1, color: '#64748b' }
     ],
-    analysis: 'Khu vực Dịch vụ chiếm tỉ trọng cao nhất (42,5%), tiếp đến là Công nghiệp – Xây dựng (37,1%). Khu vực Nông – Lâm – Thủy sản chỉ còn 11,9%, phản ánh quá trình công nghiệp hóa rõ rệt.'
+    analysis: 'Theo Atlat trang 18 năm 2024, khu vực Dịch vụ chiếm tỉ trọng cao nhất (42,4%), tiếp theo là Công nghiệp và xây dựng (37,6%). Nông – lâm – thủy sản chỉ còn 11,9%, khẳng định cơ cấu kinh tế công nghiệp – dịch vụ hiện đại.'
   },
   {
     id: 'chart-area',
     type: 'area',
     typeLabel: 'Biểu đồ Miền',
-    title: 'Chuyển dịch cơ cấu lao động theo khu vực kinh tế (2010 – 2023)',
-    subtitle: 'Đơn vị: % (tổng = 100%) · Biểu đồ miền tối ưu khi thể hiện chuyển dịch cơ cấu ≥4 năm',
+    title: 'Chuyển dịch cơ cấu GDP Việt Nam theo khu vực kinh tế (2010 – 2024, Atlat trang 18)',
+    subtitle: 'Đơn vị: % (tổng = 100%) · Biểu đồ miền chuẩn số liệu Atlat trang 18',
     unit: '%',
-    labels: ['2010', '2014', '2018', '2021', '2023'],
+    labels: ['2010', '2015', '2020', '2024'],
     series: [
-      { name: 'Nông – Lâm – Thủy sản', color: '#22c55e', data: [49.5, 46.3, 37.7, 29.1, 26.9] },
-      { name: 'Công nghiệp – Xây dựng', color: '#f59e0b', data: [21.0, 21.4, 26.7, 33.1, 33.9] },
-      { name: 'Dịch vụ', color: '#0f766e', data: [29.5, 32.3, 35.6, 37.8, 39.2] }
+      { name: 'Nông, lâm nghiệp và thuỷ sản', color: '#2f6f4e', data: [15.4, 14.5, 12.7, 11.9] },
+      { name: 'Công nghiệp và xây dựng', color: '#9a3f2e', data: [33.0, 34.3, 36.7, 37.6] },
+      { name: 'Dịch vụ', color: '#b97a2e', data: [40.6, 42.2, 41.8, 42.4] },
+      { name: 'Thuế SP trừ trợ cấp', color: '#255b8a', data: [11.0, 9.0, 8.8, 8.1] }
     ],
-    analysis: 'Từ 2010 đến 2023, tỉ trọng lao động Nông – Lâm – Thủy sản giảm mạnh 22,6% (từ 49,5% xuống 26,9%), trong khi Công nghiệp – Xây dựng (+12,9%) và Dịch vụ (+9,7%) tăng nhanh.'
+    analysis: 'Giai đoạn 2010–2024, tỉ trọng Nông – lâm – thủy sản giảm liên tục từ 15,4% xuống 11,9%; Công nghiệp – xây dựng tăng vững chắc từ 33,0% lên 37,6%; Dịch vụ luôn giữ tỉ trọng cao nhất (40,6% → 42,4%).'
   }
 ];

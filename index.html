@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=202605" />
+  <link rel="stylesheet" href="css/styles.css?v=202606" />
 </head>
 <body>
   <!-- Header / Navigation -->
@@ -182,8 +182,8 @@
                 <span>Câu hỏi 3 dạng bài</span>
               </div>
               <div class="metric-item">
-                <strong>6 trang</strong>
-                <span>Atlat &amp; Biểu đồ</span>
+                <strong>31 trang</strong>
+                <span>Atlat 2025 &amp; Biểu đồ</span>
               </div>
             </div>
           </div>
@@ -532,40 +532,58 @@
           </div>
         </div>
 
-        <!-- Subview A: Interactive Digital Atlas -->
+        <!-- Subview A: Interactive Digital Atlas (31 Official Pages - 2025 Post-Merger Edition) -->
         <div class="media-subview active" id="subview-atlas">
           <div class="atlas-layout">
             <aside class="atlas-sidebar card">
-              <input type="search" id="atlasSearch" class="text-input" placeholder="Tìm trang (Hành chính, Khí hậu...)" />
+              <div style="margin-bottom:8px;">
+                <span class="pill-soft grade-pill-10">Atlat chuẩn 2025 · 34 tỉnh/TP · 6 vùng KT–XH</span>
+              </div>
+              <input type="search" id="atlasSearch" class="text-input" placeholder="Tìm trang (Trang 4, Khí hậu, Sông...)" />
+              <div class="atlas-cat-pills" id="atlasCatPills">
+                <button class="cat-mini active" data-acat="all" type="button">Tất cả (31)</button>
+                <button class="cat-mini" data-acat="Hành chính" type="button">Hành chính</button>
+                <button class="cat-mini" data-acat="Tự nhiên" type="button">Tự nhiên</button>
+                <button class="cat-mini" data-acat="Dân cư – Kinh tế" type="button">Dân cư – KT</button>
+                <button class="cat-mini" data-acat="Nông nghiệp" type="button">Nông nghiệp</button>
+                <button class="cat-mini" data-acat="Công nghiệp" type="button">Công nghiệp</button>
+                <button class="cat-mini" data-acat="Vùng kinh tế" type="button">6 Vùng KT</button>
+              </div>
               <div class="atlas-page-list" id="atlasPageList"></div>
               <div class="atlas-mode-box">
+                <label class="toggle-row" style="margin-bottom:8px;">
+                  <input type="checkbox" id="atlasShowHotspotsToggle" checked />
+                  <span>Hiển thị điểm <strong>Hotspot</strong> trên bản đồ</span>
+                </label>
                 <label class="toggle-row">
                   <input type="checkbox" id="atlasQuizModeToggle" />
                   <span>🎯 Bật chế độ <strong>Bài tập đọc Atlat (Hotspot)</strong></span>
                 </label>
-                <p class="muted small">Chạm trực tiếp vào các điểm đánh số trên bản đồ để xem chú giải hoặc trả lời câu hỏi.</p>
               </div>
             </aside>
 
             <div class="atlas-stage-wrap card">
               <div class="atlas-toolbar">
                 <div>
-                  <strong id="atlasCurrentTitle">Trang 4–5: Hành chính Việt Nam</strong>
-                  <span class="muted small" id="atlasCurrentSub" style="display:block;">Kéo thả bằng ngón tay/chuột · Dùng nút + / − để thu phóng</span>
+                  <strong id="atlasCurrentTitle">Trang 4: Hành chính (34 tỉnh/TP sau sáp nhập)</strong>
+                  <span class="muted small" id="atlasCurrentSub" style="display:block;">Kéo thả bằng ngón tay/chuột · Phóng to tới 300% để đọc rõ từng địa danh</span>
                 </div>
                 <div class="zoom-controls">
+                  <button class="btn btn-outline btn-sm" id="atlasPrevBtn" type="button" title="Trang trước">◀</button>
+                  <button class="btn btn-outline btn-sm" id="atlasNextBtn" type="button" title="Trang sau">▶</button>
                   <button class="btn btn-outline btn-sm" id="atlasZoomOut" type="button" title="Thu nhỏ">−</button>
                   <span class="zoom-level" id="atlasZoomLabel">100%</span>
                   <button class="btn btn-outline btn-sm" id="atlasZoomIn" type="button" title="Phóng to">+</button>
-                  <button class="btn btn-outline btn-sm" id="atlasZoomReset" type="button">Đặt lại</button>
+                  <button class="btn btn-outline btn-sm" id="atlasZoomReset" type="button">100%</button>
                 </div>
               </div>
               <div class="atlas-viewport" id="atlasViewport">
                 <div class="atlas-canvas" id="atlasCanvas"></div>
               </div>
               <div class="atlas-hotspot-card" id="atlasHotspotCard">
-                <p class="muted">👆 Chạm vào một điểm Hotspot trên bản đồ Atlat để xem chú giải chi tiết hoặc làm câu hỏi thực hành.</p>
+                <p class="muted">👆 Chạm vào các điểm đánh số trên trang Atlat để xem giải thích số liệu sau sáp nhập 2025 hoặc bật chế độ Bài tập Hotspot.</p>
               </div>
+              <div id="atlasProvinceLookupWrap"></div>
             </div>
           </div>
         </div>
@@ -596,11 +614,13 @@
         <!-- Subview C: Thematic Map Gallery -->
         <div class="media-subview" id="subview-gallery">
           <div class="gallery-filters" id="galleryFilters">
-            <button class="tab-pill active" data-gcat="all" type="button">Tất cả</button>
-            <button class="tab-pill" data-gcat="Vùng kinh tế" type="button">Vùng kinh tế</button>
-            <button class="tab-pill" data-gcat="Công nghiệp" type="button">Công nghiệp</button>
-            <button class="tab-pill" data-gcat="Nông nghiệp" type="button">Nông nghiệp</button>
+            <button class="tab-pill active" data-gcat="all" type="button">Tất cả (31 trang)</button>
+            <button class="tab-pill" data-gcat="Hành chính" type="button">Hành chính 2025</button>
             <button class="tab-pill" data-gcat="Tự nhiên" type="button">Tự nhiên</button>
+            <button class="tab-pill" data-gcat="Dân cư – Kinh tế" type="button">Dân cư – Kinh tế</button>
+            <button class="tab-pill" data-gcat="Nông nghiệp" type="button">Nông nghiệp</button>
+            <button class="tab-pill" data-gcat="Công nghiệp" type="button">Công nghiệp</button>
+            <button class="tab-pill" data-gcat="Vùng kinh tế" type="button">6 Vùng KT–XH</button>
           </div>
           <div class="gallery-grid" id="thematicGalleryGrid"></div>
         </div>
@@ -1116,11 +1136,11 @@
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
 
   <!-- Data & Application Scripts -->
-  <script src="js/data-theory.js?v=202605"></script>
-  <script src="js/data-questions.js?v=202605"></script>
-  <script src="js/data-atlas-charts.js?v=202605"></script>
-  <script src="js/data-school.js?v=202605"></script>
-  <script src="js/docx-parser.js?v=202605"></script>
-  <script src="js/app.js?v=202605"></script>
+  <script src="js/data-theory.js?v=202606"></script>
+  <script src="js/data-questions.js?v=202606"></script>
+  <script src="js/data-atlas-charts.js?v=202606"></script>
+  <script src="js/data-school.js?v=202606"></script>
+  <script src="js/docx-parser.js?v=202606"></script>
+  <script src="js/app.js?v=202606"></script>
 </body>
 </html>

@@ -43,11 +43,14 @@
 
     mediaSub: 'atlas',
     atlasSearch: '',
+    atlasCat: 'all',
+    atlasShowHotspots: true,
     activeAtlasId: ATLAS[0] ? ATLAS[0].id : null,
     atlasQuizMode: false,
     atlasZoom: 1,
     atlasPanX: 0,
     atlasPanY: 0,
+    provinceQuery: '',
     atlasVisitedCharts: new Set(),
     activeChartId: CHARTS[0] ? CHARTS[0].id : null,
     galleryCat: 'all',
@@ -1315,115 +1318,123 @@
     toast(`Đúng ${right}/${list.length} câu Trả lời ngắn!`, 'success');
   }
 
-  // ==================== 6. KHO HÌNH ẢNH (ATLAT & BIỂU ĐỒ) ====================
-  function buildAtlasSvg(page, compact = false) {
-    const p = page.palette;
-    const hotspotsSvg = compact
-      ? ''
-      : page.hotspots
-          .map(
-            (h, i) => `
-            <g class="hotspot-pin" data-hotspot="${esc(h.id)}">
-              <circle class="hotspot-pulse" cx="${h.x}" cy="${h.y}" r="12" fill="${h.color}" opacity="0.32"/>
-              <circle cx="${h.x}" cy="${h.y}" r="9" fill="${h.color}" stroke="#ffffff" stroke-width="2.5"/>
-              <text x="${h.x}" y="${h.y + 3.5}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#fff">${i + 1}</text>
-              <rect x="${h.x + 12}" y="${h.y - 10}" width="${Math.max(82, h.label.length * 6.2)}" height="20" rx="6" fill="rgba(30,41,59,0.86)"/>
-              <text x="${h.x + 18}" y="${h.y + 3.5}" font-size="10.5" font-weight="600" fill="#ffffff">${esc(h.label)}</text>
-            </g>`
-          )
-          .join('');
-
-    const legendSvg = compact
-      ? ''
-      : `
-        <g transform="translate(16, 486)">
-          <rect width="208" height="${28 + page.legend.length * 22}" rx="10" fill="rgba(255,255,255,0.92)" stroke="#cbd5e1"/>
-          <text x="12" y="19" font-size="11" font-weight="800" fill="#1e293b">CHÚ GIẢI · ${esc(page.pageNo)}</text>
-          ${page.legend
-            .map(
-              (lg, i) => `
-              <rect x="12" y="${28 + i * 21}" width="14" height="12" rx="3" fill="${lg.color}" stroke="#64748b" stroke-width="0.6"/>
-              <text x="32" y="${38 + i * 21}" font-size="10" fill="#334155">${esc(lg.label)}</text>`
-            )
-            .join('')}
-        </g>`;
-
-    return `
-      <svg viewBox="0 0 560 640" xmlns="http://www.w3.org/2000/svg">
-        <g stroke="#255b8a" stroke-opacity="0.14" stroke-width="1" stroke-dasharray="4,4">
-          <line x1="0" y1="120" x2="560" y2="120"/><line x1="0" y1="260" x2="560" y2="260"/>
-          <line x1="0" y1="400" x2="560" y2="400"/><line x1="0" y1="540" x2="560" y2="540"/>
-          <line x1="160" y1="0" x2="160" y2="640"/><line x1="300" y1="0" x2="300" y2="640"/>
-          <line x1="440" y1="0" x2="440" y2="640"/>
-        </g>
-        <text x="415" y="180" font-size="17" font-weight="800" fill="#255b8a" opacity="0.4" letter-spacing="4">BIỂN ĐÔNG</text>
-        <g stroke="#334155" stroke-width="1.2" stroke-linejoin="round">
-          <path d="${VN.regions.tdmnbb}" fill="${p.tdmnbb}"/>
-          <path d="${VN.regions.dbsh}" fill="${p.dbsh}"/>
-          <path d="${VN.regions.btb}" fill="${p.btb}"/>
-          <path d="${VN.regions.dhntb}" fill="${p.dhntb}"/>
-          <path d="${VN.regions.taynguyen}" fill="${p.taynguyen}"/>
-          <path d="${VN.regions.dnb}" fill="${p.dnb}"/>
-          <path d="${VN.regions.dbscl}" fill="${p.dbscl}"/>
-        </g>
-        <path d="${VN.mainland}" fill="none" stroke="#1e293b" stroke-width="2.1" stroke-linejoin="round"/>
-        <g>
-          <circle cx="${VN.hoangsa.cx}" cy="${VN.hoangsa.cy}" r="18" fill="none" stroke="#255b8a" stroke-dasharray="3,3"/>
-          <circle cx="${VN.hoangsa.cx - 4}" cy="${VN.hoangsa.cy - 2}" r="2.5" fill="#9a3f2e"/>
-          <circle cx="${VN.hoangsa.cx + 5}" cy="${VN.hoangsa.cy + 3}" r="2" fill="#9a3f2e"/>
-          <text x="${VN.hoangsa.cx}" y="${VN.hoangsa.cy + 32}" text-anchor="middle" font-size="10" font-weight="700" fill="#1e3a5f">QĐ. Hoàng Sa</text>
-          <text x="${VN.hoangsa.cx}" y="${VN.hoangsa.cy + 43}" text-anchor="middle" font-size="9" fill="#255b8a">(TP. Đà Nẵng)</text>
-          <circle cx="${VN.truongsa.cx}" cy="${VN.truongsa.cy}" r="22" fill="none" stroke="#255b8a" stroke-dasharray="3,3"/>
-          <circle cx="${VN.truongsa.cx - 5}" cy="${VN.truongsa.cy - 4}" r="2.5" fill="#9a3f2e"/>
-          <circle cx="${VN.truongsa.cx + 6}" cy="${VN.truongsa.cy + 2}" r="2.5" fill="#9a3f2e"/>
-          <circle cx="${VN.truongsa.cx - 1}" cy="${VN.truongsa.cy + 7}" r="2" fill="#9a3f2e"/>
-          <text x="${VN.truongsa.cx}" y="${VN.truongsa.cy + 36}" text-anchor="middle" font-size="10" font-weight="700" fill="#1e3a5f">QĐ. Trường Sa</text>
-          <text x="${VN.truongsa.cx}" y="${VN.truongsa.cy + 47}" text-anchor="middle" font-size="9" fill="#255b8a">(Tỉnh Khánh Hòa)</text>
-        </g>
-        ${page.extraSvg || ''}
-        ${hotspotsSvg}
-        ${legendSvg}
-        ${
-          compact
-            ? ''
-            : `<g transform="translate(510, 44)">
-                <circle cx="0" cy="0" r="18" fill="rgba(255,255,255,0.88)" stroke="#94a3b8"/>
-                <polygon points="0,-13 5,4 0,0 -5,4" fill="#9a3f2e"/>
-                <text x="0" y="13" text-anchor="middle" font-size="9" font-weight="800" fill="#1e293b">B</text>
-              </g>`
-        }
-      </svg>`;
-  }
-
+  // ==================== 6. KHO HÌNH ẢNH (ATLAT 31 TRANG 2025 & BIỂU ĐỒ) ====================
   function applyAtlasTransform() {
     const canvas = $('#atlasCanvas');
     canvas.style.transform = `translate(${ui.atlasPanX}px, ${ui.atlasPanY}px) scale(${ui.atlasZoom})`;
     $('#atlasZoomLabel').textContent = Math.round(ui.atlasZoom * 100) + '%';
   }
 
+  function renderProvinceLookup(show) {
+    const wrap = $('#atlasProvinceLookupWrap');
+    if (!wrap) return;
+    if (!show || !Array.isArray(window.PROVINCES_2025)) {
+      wrap.innerHTML = '';
+      return;
+    }
+    const q = stripAccents(ui.provinceQuery || '');
+    const list = window.PROVINCES_2025.filter(
+      (p) => !q || stripAccents(p.name + ' ' + p.region).includes(q)
+    );
+    wrap.innerHTML = `
+      <div class="province-lookup-card">
+        <div class="card-head wrap-head" style="margin-bottom:10px;">
+          <div>
+            <h4 style="margin:0;">📋 Tra cứu nhanh 34 tỉnh/thành phố &amp; 6 vùng KT–XH (Niên giám 2024 — Trang 5 Atlat)</h4>
+            <span class="muted small">Tổng 34 đơn vị hành chính sau sáp nhập · Tự tính mật độ dân số</span>
+          </div>
+          <input type="search" id="provinceLookupInput" class="text-input" value="${esc(ui.provinceQuery)}" placeholder="Tìm tỉnh, TP hoặc vùng..." style="width:230px;min-height:36px;" />
+        </div>
+        <div class="table-responsive" style="max-height:260px;overflow-y:auto;">
+          <table class="data-table">
+            <thead>
+              <tr><th>TT</th><th>Tỉnh / Thành phố</th><th>Vùng KT–XH (6 vùng mới)</th><th>Diện tích (km²)</th><th>Dân số (nghìn)</th><th>Mật độ (ng/km²)</th></tr>
+            </thead>
+            <tbody>
+              ${list
+                .map((p, i) => {
+                  const density = Math.round((p.pop * 1000) / p.area);
+                  return `<tr><td>${i + 1}</td><td><strong>${esc(p.name)}</strong></td><td>${esc(p.region)}</td><td>${p.area.toLocaleString('vi-VN')}</td><td>${p.pop.toLocaleString('vi-VN')}</td><td><strong>${density.toLocaleString('vi-VN')}</strong></td></tr>`;
+                })
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>`;
+
+    const inp = $('#provinceLookupInput');
+    if (inp) {
+      inp.addEventListener('input', (e) => {
+        ui.provinceQuery = e.target.value;
+        const pos = e.target.selectionStart;
+        renderProvinceLookup(true);
+        const reInp = $('#provinceLookupInput');
+        if (reInp) {
+          reInp.focus();
+          reInp.setSelectionRange(pos, pos);
+        }
+      });
+    }
+  }
+
   function renderAtlas() {
+    $$('#atlasCatPills .cat-mini').forEach((b) => b.classList.toggle('active', b.dataset.acat === ui.atlasCat));
+
     const q = stripAccents(ui.atlasSearch);
-    const pages = ATLAS.filter((p) => !q || stripAccents(p.pageNo + ' ' + p.title + ' ' + p.subtitle).includes(q));
+    const pages = ATLAS.filter((p) => {
+      if (ui.atlasCat !== 'all' && p.category !== ui.atlasCat) return false;
+      if (!q) return true;
+      return stripAccents(p.pageNo + ' ' + p.title + ' ' + p.subtitle + ' ' + p.category).includes(q);
+    });
     if (pages.length && !pages.some((p) => p.id === ui.activeAtlasId)) {
       ui.activeAtlasId = pages[0].id;
     }
 
     const listEl = $('#atlasPageList');
-    listEl.innerHTML = pages
-      .map(
-        (p) => `
-        <button class="lesson-item ${p.id === ui.activeAtlasId ? 'active' : ''}" data-atlas-id="${esc(p.id)}" type="button">
-          <strong>${esc(p.pageNo)}: ${esc(p.title)}</strong>
-          <small>${esc(p.hotspots.length)} điểm Hotspot</small>
-        </button>`
-      )
-      .join('');
+    if (!pages.length) {
+      listEl.innerHTML = '<p class="muted small">Không tìm thấy trang Atlat phù hợp.</p>';
+    } else {
+      listEl.innerHTML = pages
+        .map(
+          (p) => `
+          <button class="lesson-item ${p.id === ui.activeAtlasId ? 'active' : ''}" data-atlas-id="${esc(p.id)}" type="button">
+            <strong>${esc(p.pageNo)}: ${esc(p.title)}</strong>
+            <small>${esc(p.category)}${p.hotspots && p.hotspots.length ? ` · 🎯 ${p.hotspots.length} Hotspot` : ''}</small>
+          </button>`
+        )
+        .join('');
+    }
 
     const curPage = ATLAS.find((p) => p.id === ui.activeAtlasId) || ATLAS[0];
     $('#atlasCurrentTitle').textContent = `${curPage.pageNo}: ${curPage.title}`;
     $('#atlasCurrentSub').textContent = curPage.subtitle;
-    $('#atlasCanvas').innerHTML = buildAtlasSvg(curPage, false);
+
+    const pinsHtml =
+      ui.atlasShowHotspots && curPage.hotspots && curPage.hotspots.length
+        ? curPage.hotspots
+            .map(
+              (h, i) => `
+              <button class="atlas-html-pin hotspot-pin" data-hotspot="${esc(h.id)}" style="left:${h.xPct}%;top:${h.yPct}%;" type="button">
+                <span class="atlas-pin-dot" style="background:${h.color};color:${h.color};"><span style="color:#fff;">${i + 1}</span></span>
+                <span class="atlas-pin-tag">${esc(h.label)}</span>
+              </button>`
+            )
+            .join('')
+        : '';
+
+    $('#atlasCanvas').innerHTML = `
+      <div class="atlas-img-frame">
+        <img src="${esc(curPage.img)}?v=202606" alt="${esc(curPage.pageNo + ' - ' + curPage.title)}" class="atlas-page-img" draggable="false" />
+        ${pinsHtml}
+      </div>`;
     applyAtlasTransform();
+
+    const hsCard = $('#atlasHotspotCard');
+    if (!curPage.hotspots || !curPage.hotspots.length) {
+      hsCard.innerHTML = `<p class="muted small" style="margin:0;">📖 <strong>${esc(curPage.pageNo)} — ${esc(curPage.title)}:</strong> Phóng to (+ / cuộn chuột) và kéo thả để đọc rõ từng chi tiết, kí hiệu và biểu đồ số liệu năm 2024–2025 trên trang Atlat chuẩn.</p>`;
+    }
+
+    renderProvinceLookup(Boolean(curPage.showProvinceTable));
 
     $$('[data-atlas-id]', listEl).forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1431,7 +1442,7 @@
         ui.atlasZoom = 1;
         ui.atlasPanX = 0;
         ui.atlasPanY = 0;
-        $('#atlasHotspotCard').innerHTML = '<p class="muted">👆 Chạm vào một điểm Hotspot đánh số trên bản đồ để xem chú giải hoặc trả lời câu hỏi đọc Atlat.</p>';
+        $('#atlasHotspotCard').innerHTML = '<p class="muted small" style="margin:0;">👆 Chạm vào các điểm Hotspot đánh số trên trang Atlat để xem giải thích hoặc làm câu hỏi thực hành.</p>';
         renderAtlas();
       });
     });
@@ -1439,7 +1450,7 @@
     $$('.hotspot-pin', $('#atlasCanvas')).forEach((pin) => {
       pin.addEventListener('click', (e) => {
         e.stopPropagation();
-        const hs = curPage.hotspots.find((h) => h.id === pin.dataset.hotspot);
+        const hs = (curPage.hotspots || []).find((h) => h.id === pin.dataset.hotspot);
         if (hs) renderHotspotDetail(hs);
       });
     });
@@ -1551,15 +1562,17 @@
     const calmColors = ['#235d5b', '#255b8a', '#2f6f4e', '#9a3f2e', '#b97a2e', '#64748b'];
 
     if (chart.type === 'bar') {
-      const W = 640, H = 340, padL = 54, padB = 64, padT = 26, padR = 20;
+      const W = 640, H = 340, padL = 62, padB = 64, padT = 26, padR = 20;
       const plotW = W - padL - padR, plotH = H - padT - padB;
-      const maxVal = Math.ceil(Math.max(...chart.values) / 5) * 5;
+      const rawMax = Math.max(...chart.values);
+      const niceStep = rawMax > 1000 ? 500 : rawMax > 100 ? 50 : 5;
+      const maxVal = Math.ceil(rawMax / niceStep) * niceStep;
       const stepX = plotW / chart.labels.length;
       const barW = Math.min(54, stepX * 0.58);
 
       let grid = '';
       for (let g = 0; g <= 5; g++) {
-        const v = (maxVal / 5) * g;
+        const v = Math.round((maxVal / 5) * g);
         const y = padT + plotH - (v / maxVal) * plotH;
         grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#e2e8e4" stroke-dasharray="3,3"/>
                  <text x="${padL - 8}" y="${y + 4}" text-anchor="end" font-size="11" fill="#64748b">${v}</text>`;
@@ -1572,26 +1585,29 @@
           const x = padL + i * stepX + (stepX - barW) / 2;
           const y = padT + plotH - bh;
           return `
-            <g class="chart-hover-target" data-tip="<strong>${esc(lb)}</strong><br/>Sản lượng: <b>${val} ${esc(chart.unit)}</b>">
+            <g class="chart-hover-target" data-tip="<strong>${esc(lb)}</strong><br/>Giá trị: <b>${val.toLocaleString('vi-VN')} ${esc(chart.unit)}</b>">
               <rect x="${x}" y="${y}" width="${barW}" height="${bh}" rx="6" fill="${calmColors[i % calmColors.length]}" style="cursor:pointer;"/>
-              <text x="${x + barW / 2}" y="${y - 7}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1e293b">${val}</text>
-              <text x="${x + barW / 2}" y="${padT + plotH + 18}" text-anchor="middle" font-size="10.5" fill="#475569">${esc(lb.length > 14 ? lb.slice(0, 13) + '…' : lb)}</text>
+              <text x="${x + barW / 2}" y="${y - 7}" text-anchor="middle" font-size="11" font-weight="700" fill="#1e293b">${val}</text>
+              <text x="${x + barW / 2}" y="${padT + plotH + 18}" text-anchor="middle" font-size="10" fill="#475569">${esc(lb.length > 15 ? lb.slice(0, 14) + '…' : lb)}</text>
             </g>`;
         })
         .join('');
       svg = `<svg viewBox="0 0 ${W} ${H}">${grid}<line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#64748b" stroke-width="1.5"/>${bars}</svg>`;
     } else if (chart.type === 'line') {
-      const W = 640, H = 340, padL = 54, padB = 52, padT = 36, padR = 26;
+      const W = 640, H = 340, padL = 58, padB = 52, padT = 36, padR = 26;
       const plotW = W - padL - padR, plotH = H - padT - padB;
-      const minVal = 90, maxVal = 160;
+      const allVals = chart.series.flatMap((s) => s.data);
+      const minVal = 0;
+      const maxVal = Math.ceil(Math.max(...allVals) / 50) * 50;
       const xFor = (i) => padL + (i / (chart.labels.length - 1)) * plotW;
       const yFor = (v) => padT + plotH - ((v - minVal) / (maxVal - minVal)) * plotH;
 
       let grid = '';
-      for (let v = 100; v <= 160; v += 15) {
+      for (let g = 0; g <= 5; g++) {
+        const v = Math.round((maxVal / 5) * g);
         const y = yFor(v);
         grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#e2e8e4" stroke-dasharray="3,3"/>
-                 <text x="${padL - 8}" y="${y + 4}" text-anchor="end" font-size="11" fill="#64748b">${v}%</text>`;
+                 <text x="${padL - 8}" y="${y + 4}" text-anchor="end" font-size="11" fill="#64748b">${v}</text>`;
       }
       const xLabels = chart.labels
         .map((lb, i) => `<text x="${xFor(i)}" y="${padT + plotH + 22}" text-anchor="middle" font-size="11.5" fill="#475569">${esc(lb)}</text>`)
@@ -1605,7 +1621,7 @@
             .map(
               (v, i) => `
               <circle class="chart-hover-target" cx="${xFor(i)}" cy="${yFor(v)}" r="6.5" fill="${col}" stroke="#fff" stroke-width="2" style="cursor:pointer;"
-                data-tip="<strong>${esc(s.name)}</strong><br/>Năm ${esc(chart.labels[i])}: <b>${v}%</b>"/>`
+                data-tip="<strong>${esc(s.name)}</strong><br/>Năm ${esc(chart.labels[i])}: <b>${v} ${esc(chart.unit)}</b>"/>`
             )
             .join('');
           return `<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>${dots}`;
@@ -1656,7 +1672,7 @@
       const plotW = W - padL - padR, plotH = H - padT - padB;
       const xFor = (i) => padL + (i / (chart.labels.length - 1)) * plotW;
       const yFor = (v) => padT + plotH - (v / 100) * plotH;
-      const areaColors = ['#2f6f4e', '#b97a2e', '#255b8a'];
+      const areaColors = ['#2f6f4e', '#9a3f2e', '#b97a2e', '#255b8a'];
 
       const n = chart.labels.length;
       let lower = new Array(n).fill(0);
@@ -1688,7 +1704,7 @@
         .join('');
       const legend = chart.series
         .map(
-          (s, i) => `<rect x="${padL + i * 195}" y="8" width="14" height="10" rx="3" fill="${areaColors[i % areaColors.length]}"/><text x="${padL + 20 + i * 195}" y="17" font-size="11" font-weight="600" fill="#334155">${esc(s.name)}</text>`
+          (s, i) => `<rect x="${padL + (i % 2) * 285}" y="${4 + Math.floor(i / 2) * 16}" width="12" height="9" rx="3" fill="${areaColors[i % areaColors.length]}"/><text x="${padL + 17 + (i % 2) * 285}" y="${12 + Math.floor(i / 2) * 16}" font-size="10.5" font-weight="600" fill="#334155">${esc(s.name)}</text>`
         )
         .join('');
       svg = `<svg viewBox="0 0 ${W} ${H}">${legend}${yTicks}${polys}${xLabels}</svg>`;
@@ -1728,12 +1744,12 @@
       .map(
         (p) => `
         <article class="gallery-card">
-          <div class="gallery-thumb">${buildAtlasSvg(p, true)}</div>
+          <div class="gallery-thumb"><img src="${esc(p.img)}?v=202606" alt="${esc(p.title)}" loading="lazy" /></div>
           <div class="gallery-body">
             <span class="pill-soft" style="align-self:flex-start;">${esc(p.category)} · ${esc(p.pageNo)}</span>
-            <h3 style="margin:4px 0 0;font-size:0.98rem;">${esc(p.title)}</h3>
+            <h3 style="margin:4px 0 0;font-size:0.96rem;">${esc(p.title)}</h3>
             <p class="muted small" style="margin:0 0 10px;flex:1;">${esc(p.subtitle)}</p>
-            <button class="btn btn-primary btn-sm" data-open-atlas="${esc(p.id)}" type="button">🔍 Phóng to &amp; Hotspot</button>
+            <button class="btn btn-primary btn-sm" data-open-atlas="${esc(p.id)}" type="button">🔍 Mở trang Atlat</button>
           </div>
         </article>`
       )
@@ -2697,18 +2713,48 @@
       renderShortAnswer();
     });
 
-    // Media & Atlas (Mouse + Touch Pan for Mobile)
+    // Media & Atlas (31 official pages, category filter, Prev/Next, Zoom up to 300%, Mouse + Touch Pan)
     $$('#mediaSubTabs .tab-pill').forEach((b) => b.addEventListener('click', () => switchMediaSub(b.dataset.sub)));
+    $$('#atlasCatPills .cat-mini').forEach((b) => {
+      b.addEventListener('click', () => {
+        ui.atlasCat = b.dataset.acat;
+        ui.atlasZoom = 1;
+        ui.atlasPanX = 0;
+        ui.atlasPanY = 0;
+        renderAtlas();
+      });
+    });
     $('#atlasSearch').addEventListener('input', (e) => {
       ui.atlasSearch = e.target.value;
       renderAtlas();
     });
+    $('#atlasShowHotspotsToggle')?.addEventListener('change', (e) => {
+      ui.atlasShowHotspots = e.target.checked;
+      renderAtlas();
+    });
     $('#atlasQuizModeToggle').addEventListener('change', (e) => {
       ui.atlasQuizMode = e.target.checked;
+      if (ui.atlasQuizMode && !ui.atlasShowHotspots) {
+        ui.atlasShowHotspots = true;
+        if ($('#atlasShowHotspotsToggle')) $('#atlasShowHotspotsToggle').checked = true;
+        renderAtlas();
+      }
       toast(ui.atlasQuizMode ? '🎯 Đã bật chế độ Bài tập Hotspot!' : 'Đã chuyển về chế độ xem chú giải.');
     });
+    const stepAtlasPage = (dir) => {
+      const idx = ATLAS.findIndex((p) => p.id === ui.activeAtlasId);
+      if (idx < 0) return;
+      const next = (idx + dir + ATLAS.length) % ATLAS.length;
+      ui.activeAtlasId = ATLAS[next].id;
+      ui.atlasZoom = 1;
+      ui.atlasPanX = 0;
+      ui.atlasPanY = 0;
+      renderAtlas();
+    };
+    $('#atlasPrevBtn')?.addEventListener('click', () => stepAtlasPage(-1));
+    $('#atlasNextBtn')?.addEventListener('click', () => stepAtlasPage(1));
     $('#atlasZoomIn').addEventListener('click', () => {
-      ui.atlasZoom = Math.min(2.6, Number((ui.atlasZoom + 0.25).toFixed(2)));
+      ui.atlasZoom = Math.min(3.0, Number((ui.atlasZoom + 0.25).toFixed(2)));
       applyAtlasTransform();
     });
     $('#atlasZoomOut').addEventListener('click', () => {

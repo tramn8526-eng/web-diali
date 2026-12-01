@@ -7,10 +7,10 @@ window.MCQ_QUESTIONS = [
     topic: 'Vị trí địa lí & Phạm vi lãnh thổ',
     lessonId: 'd12-vitri',
     level: 'Nhận biết',
-    stem: 'Điểm cực Bắc trên đất liền của nước ta thuộc tỉnh nào sau đây?',
-    options: ['Hà Giang', 'Cao Bằng', 'Lào Cai', 'Điện Biên'],
+    stem: 'Theo Atlat Địa lí Việt Nam (chỉnh sửa năm 2025, sau sáp nhập 34 tỉnh/TP), điểm cực Bắc trên đất liền (Lũng Cú) của nước ta thuộc tỉnh nào sau đây?',
+    options: ['Tuyên Quang', 'Cao Bằng', 'Lào Cai', 'Điện Biên'],
     answer: 0,
-    explanation: 'Điểm cực Bắc trên đất liền Việt Nam nằm ở vĩ độ 23°23\'B tại xã Lũng Cú, huyện Đồng Văn, tỉnh Hà Giang.'
+    explanation: 'Sau sáp nhập năm 2025 (Hà Giang hợp nhất vào Tuyên Quang), điểm cực Bắc trên đất liền tại xã Lũng Cú thuộc tỉnh Tuyên Quang (Atlat trang 4).'
   },
   {
     id: 'mcq-2',
@@ -313,17 +313,17 @@ window.SHORT_ANSWER_QUESTIONS = [
     category: 'Tính toán',
     topic: 'Dân cư, Lao động & Đô thị hóa',
     lessonId: 'd12-dancu',
-    stem: 'Năm 2023, dân số Việt Nam khoảng 100,3 triệu người và diện tích tự nhiên là 331,3 nghìn km². Hãy tính mật độ dân số trung bình của nước ta (làm tròn đến hàng đơn vị, đơn vị: người/km²).',
-    placeholder: 'VD: 303 hoặc 303 người/km2',
+    stem: 'Năm 2024 (Atlat trang 5 & 17), dân số Việt Nam đạt 101,3 triệu người trên diện tích tự nhiên khoảng 331,3 nghìn km². Hãy tính mật độ dân số trung bình của nước ta (làm tròn đến hàng đơn vị, đơn vị: người/km²).',
+    placeholder: 'VD: 306',
     unit: 'người/km²',
-    numericAnswer: 303,
+    numericAnswer: 306,
     tolerance: 1,
-    acceptedText: ['303', '303 nguoi/km2', '303 người/km²'],
+    acceptedText: ['306'],
     steps: [
       'Công thức: Mật độ dân số = Dân số / Diện tích.',
-      'Đổi đồng nhất đơn vị: 100,3 triệu người = 100.300 nghìn người; diện tích = 331,3 nghìn km².',
-      'Thay số: 100.300 / 331,3 ≈ 302,75 người/km².',
-      'Làm tròn đến hàng đơn vị: 303 người/km².'
+      'Đổi đồng nhất đơn vị: 101,3 triệu người = 101.300 nghìn người; diện tích = 331,3 nghìn km².',
+      'Thay số: 101.300 / 331,3 ≈ 305,76 người/km².',
+      'Làm tròn đến hàng đơn vị (tối đa 4 kí tự): 306 người/km².'
     ]
   },
   {
@@ -404,16 +404,16 @@ window.SHORT_ANSWER_QUESTIONS = [
     category: 'Đặc điểm vùng',
     topic: 'Thiên nhiên nhiệt đới ẩm gió mùa',
     lessonId: 'd12-thiennhien',
-    stem: 'Căn cứ Atlat Địa lí Việt Nam trang Địa hình, đỉnh Phan-xi-păng (dãy Hoàng Liên Sơn) có độ cao bao nhiêu mét? (Điền tối đa 4 kí tự)',
-    placeholder: 'VD: 3143',
+    stem: 'Căn cứ Atlat Địa lí Việt Nam chỉnh sửa 2025 (trang 3 & 14), đỉnh Phan-xi-păng (dãy Hoàng Liên Sơn) có độ cao bao nhiêu mét? (Điền tối đa 4 kí tự)',
+    placeholder: 'VD: 3147',
     unit: 'm',
-    numericAnswer: 3143,
-    tolerance: 0.5,
-    acceptedText: ['3143'],
+    numericAnswer: 3147,
+    tolerance: 4,
+    acceptedText: ['3147', '3143'],
     steps: [
-      'Mở Atlat trang 6–7 (Hình thể) hoặc trang 13 (Các miền tự nhiên).',
-      'Quan sát dãy Hoàng Liên Sơn ở vùng núi Tây Bắc: đỉnh Phan-xi-păng cao 3143 m.',
-      'Đáp số điền phiếu (4 kí tự): 3143.'
+      'Mở Atlat chỉnh sửa 2025 trang 3 (Kí hiệu chung) hoặc trang 14 (Miền địa lí tự nhiên).',
+      'Đỉnh Phan-xi-păng (dãy Hoàng Liên Sơn) ghi nhận độ cao mới là 3.147 m.',
+      'Đáp số điền phiếu (4 kí tự): 3147.'
     ]
   }
 ];

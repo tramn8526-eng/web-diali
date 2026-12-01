@@ -13,8 +13,8 @@ window.THEORY_DATA = [
         heading: '1. Vị trí địa lí chiến lược',
         bullets: [
           'Nằm ở rìa phía đông bán đảo Đông Dương, gần trung tâm khu vực Đông Nam Á.',
-          'Hệ tọa độ trên đất liền: Cực Bắc 23°23\'B (Hà Giang), Cực Nam 8°34\'B (Cà Mau), Cực Tây 102°09\'Đ (Điện Biên), Cực Đông 109°24\'Đ (Khánh Hòa).',
-          'Nằm hoàn toàn trong vùng nội chí tuyến bán cầu Bắc, thuộc múi giờ số 7, tiếp giáp Biển Đông rộng lớn.'
+          'Hệ tọa độ trên đất liền: Cực Bắc 23°23\'B (Lũng Cú, Tuyên Quang — sau sáp nhập 2025), Cực Nam 8°34\'B (Cà Mau), Cực Tây 102°09\'Đ (Điện Biên), Cực Đông 109°24\'Đ (Khánh Hoà).',
+          'Từ năm 2025, nước ta gồm 34 tỉnh, thành phố trực thuộc Trung ương (6 thành phố: Hà Nội, Hải Phòng, Huế, Đà Nẵng, TP. Hồ Chí Minh, Cần Thơ và 28 tỉnh) chia thành 6 vùng kinh tế – xã hội.'
         ]
       },
       {
@@ -34,7 +34,7 @@ window.THEORY_DATA = [
       }
     ],
     keywords: ['Nội chí tuyến', 'Múi giờ số 7', 'Bờ biển 3.260 km', '5 bộ phận vùng biển', '200 hải lí', 'Cầu nối Đông Nam Á'],
-    memoryTip: 'Mẹo nhớ 4 điểm cực: "Bắc Hà (Hà Giang) – Nam Cà (Cà Mau) – Tây Điện (Điện Biên) – Đông Khánh (Khánh Hòa)". Nhớ 5 vùng biển từ trong ra ngoài: "Nội → Lãnh → Tiếp → Đặc → Thềm" (Nội thủy, Lãnh hải, Tiếp giáp, Đặc quyền KT, Thềm lục địa).',
+    memoryTip: 'Mẹo nhớ 4 điểm cực (sau sáp nhập 2025): "Bắc Tuyên (Lũng Cú, Tuyên Quang) – Nam Cà (Cà Mau) – Tây Điện (Điện Biên) – Đông Khánh (Khánh Hoà)". Nhớ 5 vùng biển từ trong ra ngoài: "Nội → Lãnh → Tiếp → Đặc → Thềm".',
     mindmap: {
       root: 'Vị trí & Lãnh thổ VN',
       branches: [
@@ -102,7 +102,7 @@ window.THEORY_DATA = [
       {
         heading: '1. Dân số và phân bố dân cư',
         bullets: [
-          'Dân số đông (vượt mốc 100 triệu người, đứng thứ 3 Đông Nam Á), nhiều thành phần dân tộc (54 dân tộc).',
+          'Dân số đông (đạt 101,3 triệu người năm 2024 theo Atlat trang 17, gồm 39,0 triệu thành thị và 62,3 triệu nông thôn), có 54 dân tộc.',,
           'Đang ở thời kì cơ cấu dân số vàng nhưng tốc độ già hóa dân số nhanh; tỉ lệ gia tăng tự nhiên giảm.',
           'Phân bố chưa hợp lí: Tập trung dày đặc ở đồng bằng (nhất là Đồng bằng sông Hồng), thưa thớt ở trung du và miền núi.'
         ]
@@ -152,7 +152,7 @@ window.THEORY_DATA = [
         bullets: [
           'Nông nghiệp: Lúa gạo tập trung ở ĐB sông Cửu Long (>50% sản lượng cả nước); cây công nghiệp lâu năm tập trung ở Tây Nguyên (cà phê, hồ tiêu) và Đông Nam Bộ (cao su, điều).',
           'Công nghiệp: Chế biến – chế tạo (điện tử, dệt may, chế biến thực phẩm) và năng lượng (thủy điện, nhiệt điện, điện mặt trời – gió) phát triển mạnh.',
-          'Các vùng nổi bật: Đông Nam Bộ (dẫn đầu GDP & công nghiệp), ĐB sông Hồng (trung tâm chính trị – giáo dục – CN công nghệ cao), ĐB sông Cửu Long (vựa lúa, trái cây, thủy sản lớn nhất).'
+          'Các vùng nổi bật (6 vùng KT–XH mới): Đông Nam Bộ (3 tỉnh/TP, dẫn đầu GRDP 3.637,5 nghìn tỉ đồng), ĐB sông Hồng (6 tỉnh/TP, GRDP 3.474,1 nghìn tỉ đồng), Duyên hải Nam Trung Bộ & Tây Nguyên (6 tỉnh/TP hợp nhất), ĐB sông Cửu Long (5 tỉnh/TP, vựa lúa – thủy sản số 1).'
         ]
       }
     ],
