@@ -304,6 +304,7 @@ window.SchoolStore = (function () {
       assignments,
       customLessons: [],
       customExams: [],
+      examViolations: [],
       dailyActivity: {},
       highlights: {},
       notes: {},
@@ -606,6 +607,110 @@ window.SchoolStore = (function () {
     save();
   }
 
+  function recordExamViolation({ sessionId, examTitle, reason }) {
+    if (!Array.isArray(state.examViolations)) state.examViolations = [];
+    const st = getCurrentStudent();
+    const now = new Date();
+    const timeStr = [now.getHours(), now.getMinutes(), now.getSeconds()]
+      .map((n) => String(n).padStart(2, '0'))
+      .join(':');
+    const today = getToday();
+
+    let rec = state.examViolations.find((v) => v.sessionId === sessionId && v.studentId === st.id);
+    if (!rec) {
+      rec = {
+        id: 'vio-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+        sessionId: sessionId || 'sess-' + Date.now(),
+        studentId: st.id,
+        studentName: st.name,
+        accountId: st.accountId,
+        className: st.className,
+        examTitle: examTitle || 'Đề thi thử Địa lí (35 phút)',
+        date: today,
+        lastTime: timeStr,
+        count: 0,
+        events: [],
+        examScore: null,
+        deductedPoints: 0,
+        finalScore: null,
+        status: 'pending' // 'pending' | 'penalized' | 'dismissed'
+      };
+      state.examViolations.unshift(rec);
+    }
+
+    rec.count += 1;
+    rec.lastTime = timeStr;
+    rec.events.push({ time: timeStr, reason: reason || 'Mở tab khác / Rời màn hình làm bài' });
+
+    // Đẩy thông báo đỏ khẩn cấp về bảng thông báo của Giáo viên
+    state.notificationsRead = false;
+    state.customNotifications = (state.customNotifications || []).filter(
+      (n) => n.violationId !== rec.id
+    );
+    state.customNotifications.unshift({
+      id: 'n-vio-' + Date.now(),
+      violationId: rec.id,
+      title: `🚨 PHẠM QUY THI (${rec.count} lần): ${st.name} (${st.className})`,
+      meta: `${rec.examTitle} · Lúc ${timeStr} · Lý do: ${reason || 'Chuyển tab / tra cứu ngoài'}`,
+      level: 'overdue',
+      actionRoute: 'giao-vien'
+    });
+    save();
+    return rec;
+  }
+
+  function attachScoreToViolation(violationId, rawScore) {
+    if (!violationId || !Array.isArray(state.examViolations)) return null;
+    const rec = state.examViolations.find((v) => v.id === violationId);
+    if (!rec) return null;
+    rec.examScore = Number(rawScore);
+    if (rec.status === 'penalized') {
+      rec.finalScore = Math.max(0, Number((rec.examScore - rec.deductedPoints).toFixed(2)));
+    }
+    save();
+    return rec;
+  }
+
+  function applyViolationPenalty(violationId, deductAmount) {
+    if (!Array.isArray(state.examViolations)) return null;
+    const rec = state.examViolations.find((v) => v.id === violationId);
+    if (!rec) return null;
+    const deduct = Math.max(0, Number(deductAmount) || 0);
+    const prevDeduct = rec.status === 'penalized' ? rec.deductedPoints : 0;
+    const diff = deduct - prevDeduct;
+
+    rec.deductedPoints = deduct;
+    rec.status = 'penalized';
+    if (rec.examScore !== null && rec.examScore !== undefined) {
+      rec.finalScore = Math.max(0, Number((rec.examScore - deduct).toFixed(2)));
+    }
+
+    // Trừ điểm trực tiếp vào hồ sơ học sinh (Điểm tuần, Điểm tháng & Điểm TB)
+    const student = state.students.find((s) => s.id === rec.studentId);
+    if (student && diff !== 0) {
+      const bxhPenalty = Math.round(diff * 4); // VD: trừ 1đ bài thi -> trừ 4đ BXH
+      student.weeklyPoints = Math.max(0, student.weeklyPoints - bxhPenalty);
+      student.monthlyPoints = Math.max(0, student.monthlyPoints - bxhPenalty);
+      student.avgScore = Math.max(0, Number((student.avgScore - diff * 0.25).toFixed(1)));
+    }
+    save();
+    return rec;
+  }
+
+  function dismissViolation(violationId) {
+    if (!Array.isArray(state.examViolations)) return;
+    const rec = state.examViolations.find((v) => v.id === violationId);
+    if (rec) {
+      rec.status = 'dismissed';
+      save();
+    }
+  }
+
+  function deleteViolation(violationId) {
+    state.examViolations = (state.examViolations || []).filter((v) => v.id !== violationId);
+    save();
+  }
+
   function createAssignment({ title, className, type, deadline, channels }) {
     const as = {
       id: 'as-' + Date.now(),
@@ -672,6 +777,11 @@ window.SchoolStore = (function () {
     deleteCustomLesson,
     addCustomExam,
     deleteCustomExam,
+    recordExamViolation,
+    attachScoreToViolation,
+    applyViolationPenalty,
+    dismissViolation,
+    deleteViolation,
     createAssignment,
     resetDemo,
     importState

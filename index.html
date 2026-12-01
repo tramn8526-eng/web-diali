@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=202612" />
+  <link rel="stylesheet" href="css/styles.css?v=202613" />
 </head>
 <body>
   <!-- Header / Navigation -->
@@ -394,7 +394,7 @@
           <div>
             <span class="eyebrow">📝 2.2 · TRẮC NGHIỆM 4 LỰA CHỌN &amp; ĐỀ THI THỬ</span>
             <h1>Ngân hàng Trắc nghiệm &amp; Đề thi thử TN THPT</h1>
-            <p>Phân loại theo 3 mức độ Nhận biết – Thông hiểu – Vận dụng. Chế độ Luyện tập hoặc Thi thử tính giờ.</p>
+            <p>Phân loại theo 3 mức độ Nhận biết – Thông hiểu – Vận dụng. Chế độ <strong>Thi thử 35 phút/đề</strong> có <strong>giám sát chống chuyển tab</strong> — tự động báo đỏ phạm quy và gửi về Giáo viên.</p>
           </div>
         </div>
 
@@ -437,7 +437,7 @@
           </div>
           <div class="control-actions">
             <button class="btn btn-primary" id="startMcqBtn" type="button">▶ Bắt đầu làm bài</button>
-            <button class="btn btn-outline" id="startMockExamBtn" type="button">🎯 Làm Đề thi thử TN THPT trọn bộ (3 phần)</button>
+            <button class="btn btn-outline" id="startMockExamBtn" type="button">🎯 Làm Đề thi thử TN THPT trọn bộ (35 phút)</button>
           </div>
         </div>
 
@@ -702,6 +702,7 @@
           <button class="tab-pill" data-tsub="accounts" type="button">🔑 Tạo tài khoản nhiều lớp</button>
           <button class="tab-pill" data-tsub="assign" type="button">📤 Giao bài</button>
           <button class="tab-pill" data-tsub="missing" type="button">⚠️ Chưa làm bài</button>
+          <button class="tab-pill tab-pill-danger" data-tsub="violations" type="button">🚨 Vi phạm thi (<span id="teacherViolationTabCount">0</span>)</button>
           <button class="tab-pill" data-tsub="reports" type="button">📊 Báo cáo</button>
         </div>
 
@@ -1040,6 +1041,22 @@
           </div>
         </div>
 
+        <!-- Subtab 3b: Exam Anti-Cheat Violations & Point Deduction -->
+        <div class="teacher-subview" id="tsub-violations">
+          <div class="card">
+            <div class="card-head wrap-head">
+              <div>
+                <h3 style="color:#b91c1c;">🚨 Giám sát thi 35 phút &amp; Báo cáo học sinh phạm quy</h3>
+                <p class="muted small">Tự động ghi nhận khi học sinh mở tab khác, chuyển cửa sổ hoặc rời màn hình làm bài để tra cứu tài liệu bên ngoài. Cô có thể xem mốc thời gian vi phạm và trừ điểm trực tiếp.</p>
+              </div>
+              <div class="btn-row">
+                <button class="btn btn-outline btn-sm" id="exportViolationsExcelBtn" type="button">📥 Xuất Excel DS phạm quy</button>
+              </div>
+            </div>
+            <div id="teacherViolationsTableWrap"></div>
+          </div>
+        </div>
+
         <!-- Subtab 4: Reports & Charts -->
         <div class="teacher-subview" id="tsub-reports">
           <div class="teacher-two-col">
@@ -1117,6 +1134,29 @@
     </div>
   </div>
 
+  <!-- Exam Violation Red Alert Modal -->
+  <div class="modal-backdrop hidden" id="violationAlertModal" role="alertdialog" aria-modal="true">
+    <div class="modal-card violation-modal-card">
+      <div class="violation-modal-head">
+        <div class="violation-siren-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+            <line x1="12" y1="9" x2="12" y2="13"/>
+            <line x1="12" y1="17" x2="12.01" y2="17"/>
+          </svg>
+        </div>
+        <div>
+          <h3>🚨 CẢNH BÁO ĐỎ — PHẠM QUY LÀM BÀI THI!</h3>
+          <span id="violationModalSub">Hệ thống giám sát phát hiện em vừa rời khỏi trang thi</span>
+        </div>
+      </div>
+      <div class="violation-modal-body" id="violationModalBody"></div>
+      <div class="violation-modal-foot">
+        <button class="btn btn-danger-solid" id="closeViolationModalBtn" type="button">Tôi đã hiểu — Quay lại làm bài ngay</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Footer -->
   <footer class="site-footer">
     <div class="container footer-inner">
@@ -1139,11 +1179,11 @@
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
 
   <!-- Data & Application Scripts -->
-  <script src="js/data-theory.js?v=202611"></script>
-  <script src="js/data-questions.js?v=202611"></script>
-  <script src="js/data-atlas-charts.js?v=202611"></script>
-  <script src="js/data-school.js?v=202611"></script>
-  <script src="js/docx-parser.js?v=202611"></script>
-  <script src="js/app.js?v=202611"></script>
+  <script src="js/data-theory.js?v=202613"></script>
+  <script src="js/data-questions.js?v=202613"></script>
+  <script src="js/data-atlas-charts.js?v=202613"></script>
+  <script src="js/data-school.js?v=202613"></script>
+  <script src="js/docx-parser.js?v=202613"></script>
+  <script src="js/app.js?v=202613"></script>
 </body>
 </html>

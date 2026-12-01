@@ -3631,3 +3631,198 @@ code {
     width: 100%;
   }
 }
+
+/* ==================== GIÁM SÁT THI 35 PHÚT & BÁO ĐỎ PHẠM QUY ==================== */
+.exam-bar.is-violation {
+  background: linear-gradient(135deg, #991b1b 0%, #dc2626 100%);
+  border: 2px solid #fca5a5;
+  box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.22);
+  animation: violationPulse 1.8s ease-in-out infinite;
+}
+
+@keyframes violationPulse {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.22); }
+  50% { box-shadow: 0 0 0 8px rgba(220, 38, 38, 0.08); }
+}
+
+.exam-monitor-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(34, 197, 94, 0.22);
+  color: #bbf7d0;
+  border: 1px solid rgba(134, 239, 172, 0.4);
+}
+
+.exam-monitor-pill.danger {
+  background: #ffffff;
+  color: #b91c1c;
+  border-color: #fecaca;
+  font-weight: 800;
+}
+
+.violation-alert-banner {
+  background: linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%);
+  border: 2px solid #ef4444;
+  border-left: 7px solid #b91c1c;
+  border-radius: 14px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  color: #7f1d1d;
+  box-shadow: 0 8px 20px rgba(220, 38, 38, 0.14);
+}
+
+.violation-alert-banner strong.vio-head {
+  display: block;
+  font-size: 0.96rem;
+  color: #b91c1c;
+  margin-bottom: 4px;
+}
+
+.violation-alert-banner p {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.violation-log-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.violation-log-chip {
+  font-size: 0.74rem;
+  font-weight: 700;
+  font-family: var(--font-mono);
+  background: #ffffff;
+  color: #b91c1c;
+  border: 1px solid #fca5a5;
+  padding: 3px 8px;
+  border-radius: 8px;
+}
+
+.violation-modal-card {
+  border: 2.5px solid #dc2626;
+  padding: 0;
+  overflow: hidden;
+  max-width: 500px;
+}
+
+.violation-modal-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 20px;
+  background: linear-gradient(135deg, #b91c1c 0%, #dc2626 100%);
+  color: #ffffff;
+}
+
+.violation-modal-head h3 {
+  margin: 0 0 2px;
+  font-size: 1.04rem;
+  color: #ffffff;
+}
+
+.violation-modal-head span {
+  font-size: 0.82rem;
+  opacity: 0.92;
+}
+
+.violation-siren-ico {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.2);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.violation-siren-ico svg {
+  width: 26px;
+  height: 26px;
+}
+
+.violation-modal-body {
+  padding: 18px 20px;
+  font-size: 0.9rem;
+  color: var(--ink);
+  line-height: 1.55;
+}
+
+.violation-modal-foot {
+  padding: 12px 20px 18px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.btn-danger-solid {
+  background: #dc2626;
+  color: #ffffff;
+  border: 1px solid #b91c1c;
+  font-weight: 700;
+}
+
+.btn-danger-solid:hover {
+  background: #b91c1c;
+}
+
+.tab-pill-danger {
+  border-color: #fecaca;
+  color: #b91c1c;
+  background: #fef2f2;
+}
+
+.tab-pill-danger.active {
+  background: #dc2626;
+  border-color: #b91c1c;
+  color: #ffffff;
+}
+
+.vio-deduct-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.vio-deduct-select {
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #b91c1c;
+  background: #fff5f5;
+}
+
+.vio-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.vio-status-pill.pending   { background: #fee2e2; color: #b91c1c; border: 1px solid #fca5a5; }
+.vio-status-pill.penalized { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
+.vio-status-pill.dismissed { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
+
+.score-violation-stamp {
+  margin-top: 10px;
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: rgba(220, 38, 38, 0.22);
+  border: 1.5px solid #fca5a5;
+  color: #fff;
+  font-size: 0.84rem;
+  font-weight: 700;
+}

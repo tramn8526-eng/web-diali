@@ -29,6 +29,11 @@
     mcqTimeLeft: 0,
     isFullMock: false,
     activeCustomExam: null, // đề 18-4-6 do giáo viên tải lên từ file Word
+    examSessionId: null,
+    examViolationCount: 0,
+    examViolationEvents: [],
+    examViolationRecordId: null,
+    lastViolationTs: 0,
     mockTfList: [],
     mockSaList: [],
     mockTfAnswers: {},
@@ -153,6 +158,10 @@
   function navigate(route) {
     const valid = ['home', 'ly-thuyet', 'trac-nghiem', 'dung-sai', 'tra-loi-ngan', 'kho-hinh-anh', 'hoc-sinh', 'giao-vien'];
     if (!valid.includes(route)) route = 'home';
+    // Nếu học sinh đang trong chế độ thi thử 35 phút mà mở mục khác (VD: Lý thuyết, Atlat) -> báo đỏ phạm quy
+    if (ui.route === 'trac-nghiem' && route !== 'trac-nghiem' && isExamMonitoringActive()) {
+      triggerExamViolation('Rời phòng thi sang mục khác để tra cứu tài liệu');
+    }
     ui.route = route;
     if (window.location.hash !== '#' + route) {
       history.replaceState(null, '', '#' + route);
@@ -236,8 +245,14 @@
       });
     }
 
-    st.customNotifications.slice(0, 5).forEach((n) => {
-      items.push({ title: n.title, meta: n.meta, level: n.level || '', actionRoute: 'hoc-sinh' });
+    st.customNotifications.slice(0, 6).forEach((n) => {
+      items.push({
+        title: n.title,
+        meta: n.meta,
+        level: n.level || '',
+        actionRoute: n.actionRoute || 'hoc-sinh',
+        isViolation: Boolean(n.violationId)
+      });
     });
 
     return items;
@@ -259,7 +274,7 @@
     list.innerHTML = items
       .map(
         (it) => `
-        <div class="notif-item ${esc(it.level)}" data-goto="${esc(it.actionRoute || '')}" style="cursor:pointer;">
+        <div class="notif-item ${esc(it.level)}" data-goto="${esc(it.actionRoute || '')}" ${it.isViolation ? 'data-open-violations="1"' : ''} style="cursor:pointer;">
           <strong>${esc(it.title)}</strong>
           <span class="muted small">${esc(it.meta)}</span>
         </div>`
@@ -1394,8 +1409,103 @@
     });
   }
 
+  const EXAM_DURATION_SEC = 35 * 60; // 35 phút cho mỗi đề thi
+
+  function isExamMonitoringActive() {
+    return (
+      ui.route === 'trac-nghiem' &&
+      ui.mcqMode === 'exam' &&
+      !ui.mcqSubmitted &&
+      ui.mcqList.length > 0 &&
+      Boolean(ui.mcqTimerId)
+    );
+  }
+
+  function resetExamViolationState() {
+    ui.examSessionId = 'exam-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+    ui.examViolationCount = 0;
+    ui.examViolationEvents = [];
+    ui.examViolationRecordId = null;
+    ui.lastViolationTs = 0;
+  }
+
+  function getActiveExamTitle() {
+    if (ui.activeCustomExam) return ui.activeCustomExam.title;
+    if (ui.isFullMock) return 'Đề thi thử TN THPT chuẩn 18–4–6 (35 phút)';
+    const g = $('#mcqGradeFilter')?.value || '12';
+    return `Đề thi thử Trắc nghiệm Địa lí ${g === 'all' ? 'THPT' : g} (35 phút)`;
+  }
+
+  function showViolationModal(rec, reason) {
+    const modal = $('#violationAlertModal');
+    const body = $('#violationModalBody');
+    const sub = $('#violationModalSub');
+    if (!modal || !body) return;
+    sub.textContent = `Vi phạm lần thứ ${rec.count} · Lúc ${rec.lastTime}`;
+    body.innerHTML = `
+      <p style="margin:0 0 10px;">
+        Hệ thống phát hiện tài khoản <strong>${esc(rec.studentName)}</strong> (<span class="pill-soft ${gradePillClass(rec.className)}">${esc(rec.className)}</span> · ID: <code>${esc(rec.accountId)}</code>) vừa có hành vi:
+      </p>
+      <div style="background:#fef2f2;border:1.5px solid #fca5a5;border-radius:10px;padding:10px 12px;color:#991b1b;font-weight:700;margin-bottom:10px;">
+        ⚠️ ${esc(reason)}
+      </div>
+      <p style="margin:0;color:#475569;font-size:0.86rem;">
+        Biên bản phạm quy (<strong>${rec.count} lần</strong>) đã được <strong>gửi trực tiếp về tài khoản Giáo viên (Cô Trâm)</strong> kèm thời điểm chi tiết để xem xét <strong>trừ điểm bài thi</strong>. Vui lòng giữ nguyên màn hình làm bài cho đến khi nộp!
+      </p>
+    `;
+    modal.classList.remove('hidden');
+  }
+
+  function updateViolationBannerInDom() {
+    const bar = $('.exam-bar', $('#mcqWorkspace'));
+    if (bar && ui.examViolationCount > 0) {
+      bar.classList.add('is-violation');
+      const pill = $('#examMonitorPill');
+      if (pill) {
+        pill.className = 'exam-monitor-pill danger';
+        pill.textContent = `🚨 PHẠM QUY: ${ui.examViolationCount} lần`;
+      }
+    }
+    const bannerWrap = $('#examViolationBannerSlot');
+    if (bannerWrap && ui.examViolationCount > 0) {
+      bannerWrap.innerHTML = `
+        <div class="violation-alert-banner">
+          <strong class="vio-head">🚨 BÁO ĐỎ PHẠM QUY: Em đã rời màn hình thi / mở tab khác ${ui.examViolationCount} lần!</strong>
+          <p>Hành vi tra cứu bên ngoài khi đang làm bài đã bị ghi nhận và <strong>gửi báo cáo về Giáo viên (Cô Trâm) để trừ điểm</strong>.</p>
+          <div class="violation-log-chips">
+            ${ui.examViolationEvents
+              .map((ev, i) => `<span class="violation-log-chip">Lần ${i + 1} · ${esc(ev.time)} (${esc(ev.reason)})</span>`)
+              .join('')}
+          </div>
+        </div>`;
+    }
+  }
+
+  function triggerExamViolation(reason) {
+    if (!isExamMonitoringActive()) return;
+    const now = Date.now();
+    // Chống ghi đúp khi sự kiện visibilitychange và blur cùng nổ 1 lúc
+    if (now - ui.lastViolationTs < 1500) return;
+    ui.lastViolationTs = now;
+
+    const rec = Store.recordExamViolation({
+      sessionId: ui.examSessionId,
+      examTitle: getActiveExamTitle(),
+      reason
+    });
+    ui.examViolationCount = rec.count;
+    ui.examViolationEvents = [...rec.events];
+    ui.examViolationRecordId = rec.id;
+
+    updateViolationBannerInDom();
+    renderNotifications();
+    showViolationModal(rec, reason);
+    toast(`🚨 BÁO ĐỎ PHẠM QUY (${rec.count} lần)! Đã gửi báo cáo về Giáo viên để trừ điểm.`, 'warn');
+  }
+
   function startCustomWordExam(exam) {
     stopMcqTimer();
+    resetExamViolationState();
     ui.isFullMock = true;
     ui.activeCustomExam = exam;
     ui.mcqMode = 'exam';
@@ -1409,7 +1519,7 @@
     ui.mcqList = exam.part1 || [];
     ui.mockTfList = exam.part2 || [];
     ui.mockSaList = exam.part3 || [];
-    ui.mcqTimeLeft = 50 * 60; // 50 phút chuẩn TN THPT
+    ui.mcqTimeLeft = EXAM_DURATION_SEC; // 35 phút mỗi đề
     ui.mcqTimerId = setInterval(() => {
       ui.mcqTimeLeft--;
       const tEl = $('#examTimerLabel');
@@ -1421,6 +1531,7 @@
 
   function startMcqSession(fullMock) {
     stopMcqTimer();
+    resetExamViolationState();
     ui.activeCustomExam = null;
     ui.isFullMock = Boolean(fullMock || $('#mcqGradeFilter').value === 'mock');
     ui.mcqAnswers = {};
@@ -1435,7 +1546,7 @@
       ui.mcqList = MCQ.slice(0, 18); // 18 câu × 0.25đ = 4.5đ
       ui.mockTfList = TF.slice(0, 4); // 4 câu × 1.0đ = 4.0đ
       ui.mockSaList = SA.slice(0, 6); // 6 câu × 0.25đ = 1.5đ
-      ui.mcqTimeLeft = 50 * 60;
+      ui.mcqTimeLeft = EXAM_DURATION_SEC; // 35 phút mỗi đề
       ui.mcqTimerId = setInterval(() => {
         ui.mcqTimeLeft--;
         const tEl = $('#examTimerLabel');
@@ -1453,7 +1564,7 @@
         return true;
       });
       if (ui.mcqMode === 'exam' && ui.mcqList.length) {
-        ui.mcqTimeLeft = Math.max(5, ui.mcqList.length) * 60;
+        ui.mcqTimeLeft = EXAM_DURATION_SEC; // 35 phút mỗi đề
         ui.mcqTimerId = setInterval(() => {
           ui.mcqTimeLeft--;
           const tEl = $('#examTimerLabel');
@@ -1515,7 +1626,15 @@
     }
 
     const res = Store.recordPracticeResult(scoreOn10, elapsedSec, 'trac-nghiem');
-    toast(`Đã chấm bài: ${scoreOn10}/10 điểm (+${res.earned}đ BXH${res.completedOnTime ? ', +2đ đúng hạn!' : ''})`, 'success');
+    if (ui.examViolationRecordId) {
+      Store.attachScoreToViolation(ui.examViolationRecordId, scoreOn10);
+    }
+    toast(
+      ui.examViolationCount > 0
+        ? `Đã nộp bài: ${scoreOn10}/10đ (🚨 Có ${ui.examViolationCount} lần phạm quy — đã gửi về Giáo viên)`
+        : `Đã chấm bài: ${scoreOn10}/10 điểm (+${res.earned}đ BXH${res.completedOnTime ? ', +2đ đúng hạn!' : ''})`,
+      ui.examViolationCount > 0 ? 'warn' : 'success'
+    );
     renderHeader();
     renderMcqWorkspace(scoreOn10, elapsedSec);
     renderMcqAnalytics();
@@ -1536,18 +1655,31 @@
     let html = '';
 
     if (ui.mcqMode === 'exam' && !ui.mcqSubmitted) {
-      const mockTitle = ui.activeCustomExam ? `📝 ${esc(ui.activeCustomExam.title)}` : '🎯 ĐỀ THI THỬ TN THPT CHUẨN 18–4–6';
+      const mockTitle = ui.activeCustomExam ? `📝 ${esc(ui.activeCustomExam.title)}` : '🎯 ĐỀ THI THỬ TN THPT CHUẨN 18–4–6 (35 PHÚT)';
+      const hasVio = ui.examViolationCount > 0;
       html += `
-        <div class="exam-bar">
+        <div class="exam-bar ${hasVio ? 'is-violation' : ''}">
           <div>
-            <strong>${ui.isFullMock ? mockTitle : '⏱ CHẾ ĐỘ THI THỬ TRẮC NGHIỆM'}</strong>
-            <div class="small" style="opacity:0.84;">${ui.isFullMock ? `Phần 1: ${ui.mcqList.length} TN (4,5đ) · Phần 2: ${(ui.mockTfList || TF).length} Đúng/Sai (4,0đ) · Phần 3: ${(ui.mockSaList || SA).length} Trả lời ngắn (1,5đ)` : `Số câu: ${ui.mcqList.length} câu`}</div>
+            <strong>${ui.isFullMock ? mockTitle : '⏱ CHẾ ĐỘ THI THỬ TRẮC NGHIỆM (35 PHÚT)'}</strong>
+            <div class="small" style="opacity:0.88;">${ui.isFullMock ? `Phần 1: ${ui.mcqList.length} TN (4,5đ) · Phần 2: ${(ui.mockTfList || TF).length} Đúng/Sai (4,0đ) · Phần 3: ${(ui.mockSaList || SA).length} Trả lời ngắn (1,5đ)` : `Số câu: ${ui.mcqList.length} câu · Không mở tab khác khi đang làm bài`}</div>
           </div>
-          <div style="display:flex;align-items:center;gap:8px;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="exam-monitor-pill ${hasVio ? 'danger' : ''}" id="examMonitorPill">${hasVio ? `🚨 PHẠM QUY: ${ui.examViolationCount} lần` : '🛡️ Đang giám sát thi'}</span>
             <span class="timer-pill" id="examTimerLabel">${formatTime(ui.mcqTimeLeft)}</span>
             <button class="btn btn-warm btn-sm" id="submitExamBtn" type="button">✔ Nộp bài</button>
           </div>
-        </div>`;
+        </div>
+        <div id="examViolationBannerSlot">${
+          hasVio
+            ? `<div class="violation-alert-banner">
+                <strong class="vio-head">🚨 BÁO ĐỎ PHẠM QUY: Em đã rời màn hình thi / mở tab khác ${ui.examViolationCount} lần!</strong>
+                <p>Hành vi tra cứu bên ngoài khi đang làm bài đã bị ghi nhận và <strong>gửi báo cáo về Giáo viên (Cô Trâm) để trừ điểm</strong>.</p>
+                <div class="violation-log-chips">
+                  ${ui.examViolationEvents.map((ev, i) => `<span class="violation-log-chip">Lần ${i + 1} · ${esc(ev.time)} (${esc(ev.reason)})</span>`).join('')}
+                </div>
+              </div>`
+            : ''
+        }</div>`;
     }
 
     if (ui.mcqSubmitted && finalScore !== null) {
@@ -1558,6 +1690,11 @@
             <div class="small" style="opacity:0.85;">KẾT QUẢ CHẤM TỰ ĐỘNG</div>
             <div class="score-big">${finalScore} / 10 điểm</div>
             <div class="small">Phần 1 đúng ${correctCount}/${ui.mcqList.length} câu · Thời gian: ${formatTime(elapsedSec)}</div>
+            ${
+              ui.examViolationCount > 0
+                ? `<div class="score-violation-stamp">🚨 GHI NHẬN PHẠM QUY: Rời trang thi ${ui.examViolationCount} lần — Đã gửi biên bản về Giáo viên (Cô Trâm) để trừ điểm!</div>`
+                : ''
+            }
           </div>
           <button class="btn btn-warm" id="retryMcqBtn" type="button">↺ Làm lại đề này</button>
         </div>`;
@@ -2857,12 +2994,21 @@
     const checkedTodayCount = st.students.filter((s) => s.attendanceDates.includes(today)).length;
     const missingRows = getMissingRows();
 
+    const violations = st.examViolations || [];
+    const pendingVioCount = violations.filter((v) => v.status === 'pending').length;
+    const vioTabBadge = $('#teacherViolationTabCount');
+    if (vioTabBadge) vioTabBadge.textContent = pendingVioCount || violations.length;
+
     $('#teacherKpiGrid').innerHTML = `
       <div class="kpi-card"><small>Tổng số học sinh</small><strong>${st.students.length}</strong><span class="muted small">${classes.length} lớp đang quản lý</span></div>
       <div class="kpi-card"><small>Điểm danh hôm nay</small><strong>${checkedTodayCount}/${st.students.length}</strong><span class="muted small">${Math.round((checkedTodayCount / Math.max(1, st.students.length)) * 100)}% chuyên cần</span></div>
-      <div class="kpi-card"><small>Bài tập đã giao</small><strong>${st.assignments.length}</strong><span class="muted small">Tự động theo dõi</span></div>
-      <div class="kpi-card"><small>Chưa hoàn thành</small><strong style="color:var(--danger);">${missingRows.length}</strong><span class="muted small">Sẵn sàng nhắc nhở</span></div>
+      <div class="kpi-card"><small>Chưa hoàn thành</small><strong style="color:var(--warning);">${missingRows.length}</strong><span class="muted small">${st.assignments.length} bài đã giao</span></div>
+      <div class="kpi-card" style="${pendingVioCount ? 'border-color:#fca5a5;background:#fef2f2;cursor:pointer;' : ''}" id="kpiViolationsCard"><small>🚨 Phạm quy thi 35p</small><strong style="color:${violations.length ? '#dc2626' : 'var(--success)'};">${violations.length}</strong><span class="muted small">${pendingVioCount ? `${pendingVioCount} trường hợp chờ trừ điểm` : 'Chưa có vi phạm chờ xử lí'}</span></div>
     `;
+    $('#kpiViolationsCard')?.addEventListener('click', () => {
+      ui.teacherSub = 'violations';
+      renderTeacher();
+    });
 
     $$('#teacherSubTabs .tab-pill').forEach((b) => b.classList.toggle('active', b.dataset.tsub === ui.teacherSub));
     $$('.teacher-subview').forEach((v) => v.classList.toggle('active', v.id === 'tsub-' + ui.teacherSub));
@@ -3142,6 +3288,119 @@
       });
     }
 
+    // Sub 3b: Exam Anti-Cheat Violations table & point deduction
+    const vWrap = $('#teacherViolationsTableWrap');
+    if (vWrap) {
+      if (!violations.length) {
+        vWrap.innerHTML =
+          '<p class="muted small">🛡️ Chưa có học sinh nào vi phạm quy chế chuyển tab khi làm đề thi 35 phút.</p>';
+      } else {
+        vWrap.innerHTML = `
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Học sinh</th>
+                  <th>Đề thi (35 phút)</th>
+                  <th>Số lần &amp; Nhật ký phạm quy</th>
+                  <th>Điểm bài thi</th>
+                  <th>Trạng thái</th>
+                  <th>Xử lí trừ điểm</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${violations
+                  .map((v) => {
+                    const statusBadge =
+                      v.status === 'penalized'
+                        ? `<span class="vio-status-pill penalized">Đã trừ -${v.deductedPoints}đ</span>`
+                        : v.status === 'dismissed'
+                        ? `<span class="vio-status-pill dismissed">Đã bỏ qua</span>`
+                        : `<span class="vio-status-pill pending">🚨 Chờ xử lí</span>`;
+                    const scoreCell =
+                      v.examScore !== null && v.examScore !== undefined
+                        ? v.status === 'penalized'
+                          ? `<div><span style="text-decoration:line-through;color:var(--muted);">${v.examScore}đ</span> → <strong style="color:#dc2626;">${v.finalScore}đ</strong></div>`
+                          : `<strong>${v.examScore}đ</strong>`
+                        : '<span class="muted small">Đang làm bài...</span>';
+                    const defaultDeduct = v.deductedPoints || (v.count >= 3 ? 2 : 1);
+                    return `
+                      <tr>
+                        <td>
+                          <strong>${esc(v.studentName)}</strong>
+                          <div class="muted small"><span class="pill-soft ${gradePillClass(v.className)}" style="padding:1px 6px;font-size:0.7rem;">${esc(v.className)}</span> · <code>${esc(v.accountId)}</code></div>
+                        </td>
+                        <td style="white-space:normal;min-width:165px;">
+                          <strong>${esc(v.examTitle)}</strong>
+                          <div class="muted small">${formatDateVN(v.date)} · Gần nhất ${esc(v.lastTime)}</div>
+                        </td>
+                        <td style="white-space:normal;min-width:200px;">
+                          <span class="pill-danger" style="font-weight:800;">🚨 ${v.count} lần rời trang thi</span>
+                          <div class="violation-log-chips" style="margin-top:5px;">
+                            ${(v.events || [])
+                              .slice(-3)
+                              .map((ev) => `<span class="violation-log-chip">${esc(ev.time)} · ${esc(ev.reason)}</span>`)
+                              .join('')}
+                          </div>
+                        </td>
+                        <td>${scoreCell}</td>
+                        <td>${statusBadge}</td>
+                        <td>
+                          <div class="vio-deduct-row">
+                            <select class="vio-deduct-select" data-deduct-sel="${esc(v.id)}" aria-label="Chọn mức trừ điểm">
+                              <option value="0.5" ${defaultDeduct === 0.5 ? 'selected' : ''}>-0.5đ</option>
+                              <option value="1" ${defaultDeduct === 1 ? 'selected' : ''}>-1.0đ</option>
+                              <option value="2" ${defaultDeduct === 2 ? 'selected' : ''}>-2.0đ</option>
+                              <option value="5" ${defaultDeduct === 5 ? 'selected' : ''}>-5.0đ</option>
+                              <option value="10" ${defaultDeduct === 10 ? 'selected' : ''}>0đ (Hủy bài)</option>
+                            </select>
+                            <button class="btn btn-danger-solid btn-sm" data-apply-deduct="${esc(v.id)}" type="button">⚡ Trừ điểm</button>
+                            ${
+                              v.status === 'pending'
+                                ? `<button class="btn btn-outline btn-sm" data-dismiss-vio="${esc(v.id)}" type="button">Bỏ qua</button>`
+                                : `<button class="btn btn-danger-outline btn-sm" data-del-vio="${esc(v.id)}" type="button">Xóa</button>`
+                            }
+                          </div>
+                        </td>
+                      </tr>`;
+                  })
+                  .join('')}
+              </tbody>
+            </table>
+          </div>`;
+
+        $$('[data-apply-deduct]', vWrap).forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const vid = btn.dataset.applyDeduct;
+            const sel = vWrap.querySelector(`[data-deduct-sel="${vid}"]`);
+            const amount = Number(sel?.value || 1);
+            const updated = Store.applyViolationPenalty(vid, amount);
+            if (updated) {
+              toast(`⚡ Đã trừ -${amount}đ đối với ${updated.studentName} (${updated.className}) và cập nhật BXH!`, 'warn');
+              renderHeader();
+              renderTeacher();
+            }
+          });
+        });
+
+        $$('[data-dismiss-vio]', vWrap).forEach((btn) => {
+          btn.addEventListener('click', () => {
+            Store.dismissViolation(btn.dataset.dismissVio);
+            toast('Đã đánh dấu bỏ qua cảnh báo vi phạm này.');
+            renderTeacher();
+          });
+        });
+
+        $$('[data-del-vio]', vWrap).forEach((btn) => {
+          btn.addEventListener('click', () => {
+            Store.deleteViolation(btn.dataset.delVio);
+            toast('Đã xóa bản ghi vi phạm.');
+            renderTeacher();
+          });
+        });
+      }
+    }
+
     // Sub 4: Reports charts
     $('#teacherClassProgressChart').innerHTML = classes
       .map((cl) => {
@@ -3266,6 +3525,25 @@
     exportExcelFile(`DS_Chua_lam_bai_${today}.xls`, `DANH SÁCH HỌC SINH CHƯA HOÀN THÀNH (${formatDateVN(today)})`, headers, rows);
   }
 
+  function exportViolationsExcel() {
+    const today = Store.getToday();
+    const list = Store.getState().examViolations || [];
+    const headers = ['ID', 'Họ và tên', 'Lớp', 'Đề thi', 'Ngày', 'Số lần phạm quy', 'Điểm gốc', 'Điểm bị trừ', 'Điểm sau trừ', 'Trạng thái'];
+    const rows = list.map((v) => [
+      v.accountId,
+      v.studentName,
+      v.className,
+      v.examTitle,
+      formatDateVN(v.date),
+      v.count + ' lần',
+      v.examScore ?? 'Chưa nộp',
+      v.deductedPoints ? '-' + v.deductedPoints : '0',
+      v.finalScore ?? (v.examScore ?? '—'),
+      v.status === 'penalized' ? 'Đã trừ điểm' : v.status === 'dismissed' ? 'Bỏ qua' : 'Chờ xử lí'
+    ]);
+    exportExcelFile(`DS_Pham_quy_thi_${today}.xls`, `BIÊN BẢN HỌC SINH PHẠM QUY KHI THI (${formatDateVN(today)})`, headers, rows);
+  }
+
   // ==================== MASTER VIEW RENDERER ====================
   function renderCurrentView() {
     if (ui.route === 'home') renderHome();
@@ -3298,6 +3576,9 @@
       const gotoBtn = e.target.closest('[data-goto]');
       if (gotoBtn && gotoBtn.dataset.goto) {
         $('#notifPanel').classList.add('hidden');
+        if (gotoBtn.dataset.openViolations === '1') {
+          ui.teacherSub = 'violations';
+        }
         navigate(gotoBtn.dataset.goto);
         return;
       }
@@ -3841,6 +4122,22 @@
     $('#exportExcelBtn').addEventListener('click', exportFullReportExcel);
     $('#reportExportFullExcel').addEventListener('click', exportFullReportExcel);
     $('#exportMissingExcelBtn').addEventListener('click', exportMissingExcel);
+    $('#exportViolationsExcelBtn')?.addEventListener('click', exportViolationsExcel);
+
+    // Giám sát chống gian lận khi làm bài thi 35 phút: bắt sự kiện chuyển tab / rời cửa sổ trình duyệt
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && isExamMonitoringActive()) {
+        triggerExamViolation('Mở tab khác / thu nhỏ trình duyệt khi đang thi');
+      }
+    });
+    window.addEventListener('blur', () => {
+      if (isExamMonitoringActive()) {
+        triggerExamViolation('Rời màn hình thi / mở cửa sổ hoặc ứng dụng bên ngoài');
+      }
+    });
+    $('#closeViolationModalBtn')?.addEventListener('click', () => {
+      $('#violationAlertModal')?.classList.add('hidden');
+    });
 
     $('#exportJsonBtn').addEventListener('click', () => {
       const blob = new Blob([JSON.stringify(Store.getState(), null, 2)], { type: 'application/json' });
