@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=202604" />
+  <link rel="stylesheet" href="css/styles.css?v=202605" />
 </head>
 <body>
   <!-- Header / Navigation -->
@@ -125,11 +125,19 @@
       <div class="hero-section">
         <!-- Hình bản đồ Việt Nam in chìm chính xác hình dạng (Đất liền, Phú Quốc, Hoàng Sa, Trường Sa) -->
         <div class="hero-vn-watermark" aria-hidden="true">
-          <img src="assets/vietnam-map.svg?v=202604" alt="" class="hero-vn-map-img" />
+          <img src="assets/vietnam-map.svg?v=202605" alt="" class="hero-vn-map-img" />
         </div>
         <div class="container hero-grid">
           <div class="hero-copy">
-            <span class="pill-badge">🗺️ Hệ thống học &amp; ôn thi Địa lí THPT · 2026–2027</span>
+            <span class="pill-badge">
+              <svg class="btn-ico" viewBox="0 0 24 24" fill="none">
+                <circle cx="12" cy="12" r="9.5" fill="#d4f2e2" stroke="#1b6b47" stroke-width="1.8"/>
+                <ellipse cx="12" cy="12" rx="4.2" ry="9.3" stroke="#1b6b47" stroke-width="1.5"/>
+                <path d="M3 12h18M4.8 7.8h14.4M4.8 16.2h14.4" stroke="#1b6b47" stroke-width="1.4"/>
+                <circle cx="16.5" cy="7.5" r="2.2" fill="#d98a3c"/>
+              </svg>
+              Hệ thống học &amp; ôn thi Địa lí THPT · 2026–2027
+            </span>
             <h1>Chinh phục Địa lí THPT <span class="text-accent">dễ nhìn &amp; chuẩn ma trận Bộ GD</span></h1>
             <p class="hero-lead">
               Tối ưu cho điện thoại và máy tính với 3 bảng màu riêng cho từng khối: <strong>Khối 10</strong>, <strong>Khối 11</strong> và <strong>Khối 12</strong> — đầy đủ Lý thuyết, 3 dạng câu hỏi TN THPT, Atlat số hóa và quản lý lớp học.
@@ -140,9 +148,29 @@
               <button class="grade-chip g12" data-jump-grade="12" type="button"><span class="g-dot"></span>Khối 12 · Đất đỏ trọng tâm</button>
             </div>
             <div class="hero-cta">
-              <button class="btn btn-primary-light btn-lg" data-goto="ly-thuyet" type="button">📘 Học Lý thuyết</button>
-              <button class="btn btn-warm btn-lg" id="heroStartMockBtn" type="button">🎯 Thi thử TN THPT</button>
-              <button class="btn btn-ghost-light btn-lg" data-goto="kho-hinh-anh" type="button">🗺️ Mở Atlat số hóa</button>
+              <button class="btn btn-primary-light btn-lg" data-goto="ly-thuyet" type="button">
+                <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H10a3 3 0 0 1 3 3v14.5a2 2 0 0 0-2-2H4.5A2.5 2.5 0 0 1 2 16V5.5Z"/>
+                  <path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H14a3 3 0 0 0-3 3v14.5a2 2 0 0 1 2-2h6.5A2.5 2.5 0 0 0 22 16V5.5Z"/>
+                </svg>
+                Học Lý thuyết
+              </button>
+              <button class="btn btn-warm btn-lg" id="heroStartMockBtn" type="button">
+                <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="9"/>
+                  <circle cx="12" cy="12" r="5"/>
+                  <circle cx="12" cy="12" r="1.5" fill="currentColor"/>
+                </svg>
+                Thi thử TN THPT
+              </button>
+              <button class="btn btn-ghost-light btn-lg" data-goto="kho-hinh-anh" type="button">
+                <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/>
+                  <line x1="9" y1="3" x2="9" y2="18"/>
+                  <line x1="15" y1="6" x2="15" y2="21"/>
+                </svg>
+                Mở Atlat số hóa
+              </button>
             </div>
             <div class="hero-metrics">
               <div class="metric-item">
@@ -162,7 +190,17 @@
 
           <!-- Banner Vinh danh Học sinh xuất sắc tuần này -->
           <aside class="honor-banner" id="homeHonorBanner">
-            <div class="honor-ribbon">🏆 HỌC SINH XUẤT SẮC TUẦN NÀY</div>
+            <div class="honor-ribbon">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/>
+                <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/>
+                <path d="M4 22h16"/>
+                <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/>
+                <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/>
+                <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>
+              </svg>
+              HỌC SINH XUẤT SẮC TUẦN NÀY
+            </div>
             <div class="honor-body" id="honorBannerBody"></div>
           </aside>
         </div>
@@ -172,55 +210,126 @@
         <!-- Quick Student Status Strip -->
         <div class="quick-status-strip" id="homeQuickStatus"></div>
 
-        <!-- 7 Core Modules Grid -->
+        <!-- 7 Core Modules Grid (Bespoke Duotone Illustrated SVG Icons) -->
         <div class="section-heading">
           <div>
             <h2>Hệ sinh thái học tập toàn diện</h2>
-            <p>Thiết kế gọn gàng, dịu mắt trên cả điện thoại lẫn máy tính.</p>
+            <p>Thiết kế hiện đại, trực quan và dịu mắt trên cả điện thoại lẫn máy tính.</p>
           </div>
         </div>
         <div class="module-grid">
           <article class="module-card" data-goto="ly-thuyet">
-            <div class="module-icon tone-12">📘</div>
+            <div class="module-icon tone-12" aria-hidden="true">
+              <svg viewBox="0 0 36 36" fill="none">
+                <rect x="4" y="6" width="13" height="22" rx="3" fill="#e8b8ab" stroke="#9a3f2e" stroke-width="1.8"/>
+                <rect x="19" y="6" width="13" height="22" rx="3" fill="#ffffff" stroke="#9a3f2e" stroke-width="1.8"/>
+                <path d="M17 9c0-1.5 2-1.5 2 0v19c0-1.5-2-1.5-2 0V9Z" fill="#9a3f2e"/>
+                <path d="M22.5 12h6M22.5 16h6M22.5 20h4" stroke="#9a3f2e" stroke-width="1.7" stroke-linecap="round"/>
+                <path d="M9 6v8l2-1.6L13 14V6" fill="#d98a3c" stroke="#9a3f2e" stroke-width="1.4" stroke-linejoin="round"/>
+                <circle cx="29" cy="27" r="4.2" fill="#f3c677" stroke="#9a3f2e" stroke-width="1.5"/>
+                <path d="M29 25v4M27 27h4" stroke="#9a3f2e" stroke-width="1.5" stroke-linecap="round"/>
+              </svg>
+            </div>
             <h3>Lý thuyết 10 · 11 · 12</h3>
-            <p>Màu chủ đạo riêng cho từng khối, hỗ trợ Highlight ghi chú, sơ đồ tư duy, từ khóa vàng, mẹo nhớ nhanh &amp; bài giảng 3–5 phút.</p>
+            <p>Màu chủ đạo riêng cho từng khối, hỗ trợ Highlight ghi chú, sơ đồ tư duy nhiều màu, từ khóa vàng &amp; mẹo nhớ nhanh.</p>
             <span class="module-link">Khám phá chuyên đề →</span>
           </article>
+
           <article class="module-card" data-goto="trac-nghiem">
-            <div class="module-icon tone-11">📝</div>
+            <div class="module-icon tone-11" aria-hidden="true">
+              <svg viewBox="0 0 36 36" fill="none">
+                <rect x="6" y="4" width="20" height="26" rx="4" fill="#ffffff" stroke="#255b8a" stroke-width="1.8"/>
+                <rect x="10" y="9" width="12" height="2.4" rx="1.2" fill="#9cc1e2"/>
+                <circle cx="11.5" cy="16" r="1.8" fill="#255b8a"/>
+                <path d="M15.5 16h7" stroke="#255b8a" stroke-width="1.8" stroke-linecap="round"/>
+                <circle cx="11.5" cy="21.5" r="1.8" fill="#9cc1e2"/>
+                <path d="M15.5 21.5h5" stroke="#9cc1e2" stroke-width="1.8" stroke-linecap="round"/>
+                <circle cx="26" cy="25.5" r="6.5" fill="#2a7a4b" stroke="#ffffff" stroke-width="2"/>
+                <path d="M23.2 25.5l1.9 2 3.8-4" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
             <h3>Trắc nghiệm 4 lựa chọn</h3>
-            <p>Ngân hàng Nhận biết – Thông hiểu – Vận dụng, Luyện tập / Thi thử TN THPT, giải thích chi tiết &amp; gợi ý ôn tập.</p>
+            <p>Ngân hàng Nhận biết – Thông hiểu – Vận dụng, Luyện tập / Thi thử TN THPT chuẩn 18–4–6 &amp; gợi ý ôn tập.</p>
             <span class="module-link">Làm bài ngay →</span>
           </article>
+
           <article class="module-card" data-goto="dung-sai">
-            <div class="module-icon tone-10">⚖️</div>
+            <div class="module-icon tone-10" aria-hidden="true">
+              <svg viewBox="0 0 36 36" fill="none">
+                <rect x="4" y="7" width="28" height="10" rx="5" fill="#ffffff" stroke="#2f6f4e" stroke-width="1.8"/>
+                <circle cx="27" cy="12" r="3.6" fill="#2a7a4b"/>
+                <path d="M9 12h11" stroke="#2f6f4e" stroke-width="1.8" stroke-linecap="round"/>
+                <rect x="4" y="20" width="28" height="10" rx="5" fill="#fdf1f1" stroke="#b83b3b" stroke-width="1.8"/>
+                <circle cx="9.5" cy="25" r="3.6" fill="#b83b3b"/>
+                <path d="M16 25h11" stroke="#b83b3b" stroke-width="1.8" stroke-linecap="round"/>
+              </svg>
+            </div>
             <h3>Câu hỏi Đúng / Sai</h3>
             <p>4 nhận định a, b, c, d mỗi câu. Chấm chuẩn thang Bộ GD: 0.1đ → 0.25đ → 0.5đ → 1.0đ với toggle trực quan.</p>
             <span class="module-link">Luyện Đúng / Sai →</span>
           </article>
+
           <article class="module-card" data-goto="tra-loi-ngan">
-            <div class="module-icon tone-neutral">🧮</div>
+            <div class="module-icon tone-warm" aria-hidden="true">
+              <svg viewBox="0 0 36 36" fill="none">
+                <rect x="4" y="9" width="28" height="18" rx="4" fill="#ffffff" stroke="#b97a2e" stroke-width="1.8"/>
+                <rect x="7" y="13" width="4.8" height="10" rx="1.4" fill="#fbf0da" stroke="#b97a2e" stroke-width="1.3"/>
+                <rect x="13.2" y="13" width="4.8" height="10" rx="1.4" fill="#fbf0da" stroke="#b97a2e" stroke-width="1.3"/>
+                <rect x="19.4" y="13" width="4.8" height="10" rx="1.4" fill="#fbf0da" stroke="#b97a2e" stroke-width="1.3"/>
+                <rect x="25.6" y="13" width="4.4" height="10" rx="1.4" fill="#f3d49b" stroke="#b97a2e" stroke-width="1.3"/>
+                <text x="9.4" y="20.5" text-anchor="middle" font-size="7" font-weight="800" fill="#8c5616">1</text>
+                <text x="15.6" y="20.5" text-anchor="middle" font-size="7" font-weight="800" fill="#8c5616">,</text>
+                <text x="21.8" y="20.5" text-anchor="middle" font-size="7" font-weight="800" fill="#8c5616">2</text>
+                <path d="M26 5l4 4" stroke="#b97a2e" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+            </div>
             <h3>Bài tập Trả lời ngắn</h3>
-            <p>Tính mật độ, tỉ trọng, tốc độ tăng trưởng, đọc Atlat. Nhận diện linh hoạt 12,5 / 12.5 / 12,5% kèm lời giải từng bước.</p>
+            <p>Tính mật độ, tỉ trọng, tốc độ tăng trưởng chuẩn 4 ô phiếu thi (tối đa 4 kí tự), nhận cả <code>1,2</code> lẫn <code>1.2</code>.</p>
             <span class="module-link">Thử sức tính toán →</span>
           </article>
+
           <article class="module-card" data-goto="kho-hinh-anh">
-            <div class="module-icon tone-11">🗺️</div>
+            <div class="module-icon tone-neutral" aria-hidden="true">
+              <svg viewBox="0 0 36 36" fill="none">
+                <path d="M4 9l8.5-3.5 11 4L32 6v20l-8.5 3.5-11-4L4 29V9Z" fill="#ffffff" stroke="#235d5b" stroke-width="1.8" stroke-linejoin="round"/>
+                <path d="M12.5 5.5v20M23.5 9.5v20" stroke="#235d5b" stroke-width="1.6" stroke-dasharray="2.5 2"/>
+                <path d="M12.5 5.5l11 4v20l-11-4v-20Z" fill="#cdebe7" fill-opacity="0.7"/>
+                <circle cx="18" cy="16" r="4.5" fill="#d98a3c" stroke="#ffffff" stroke-width="1.6"/>
+                <circle cx="18" cy="16" r="1.5" fill="#ffffff"/>
+              </svg>
+            </div>
             <h3>Kho Atlat &amp; Biểu đồ</h3>
             <p>Atlat số hóa phóng to, kéo thả bằng ngón tay hoặc chuột, bài tập Hotspot và 4 dạng biểu đồ tương tác.</p>
             <span class="module-link">Mở kho hình ảnh →</span>
           </article>
+
           <article class="module-card" data-goto="hoc-sinh">
-            <div class="module-icon tone-10">🔥</div>
+            <div class="module-icon tone-violet" aria-hidden="true">
+              <svg viewBox="0 0 36 36" fill="none">
+                <path d="M18 5l3.7 7.4 8.2 1.2-5.9 5.8 1.4 8.2L18 23.8l-7.4 3.8 1.4-8.2-5.9-5.8 8.2-1.2L18 5Z" fill="#f3cf7a" stroke="#5b4b8a" stroke-width="1.8" stroke-linejoin="round"/>
+                <circle cx="18" cy="17.5" r="3.4" fill="#ffffff" stroke="#5b4b8a" stroke-width="1.5"/>
+                <path d="M12 30h12" stroke="#5b4b8a" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+            </div>
             <h3>Hệ thống Học sinh</h3>
             <p>Đăng nhập bằng ID riêng, điểm danh tích streak, bảng xếp hạng theo bài/tuần/tháng, huy hiệu động &amp; bài chưa làm.</p>
             <span class="module-link">Xem hồ sơ &amp; BXH →</span>
           </article>
+
           <article class="module-card module-card-wide" data-goto="giao-vien">
-            <div class="module-icon tone-neutral">👩‍🏫</div>
+            <div class="module-icon tone-neutral" aria-hidden="true">
+              <svg viewBox="0 0 36 36" fill="none">
+                <rect x="4" y="6" width="28" height="19" rx="3.5" fill="#ffffff" stroke="#235d5b" stroke-width="1.8"/>
+                <path d="M18 25v6M12 31h12" stroke="#235d5b" stroke-width="1.8" stroke-linecap="round"/>
+                <rect x="8.5" y="15" width="4" height="6" rx="1" fill="#2f6f4e"/>
+                <rect x="15.5" y="11.5" width="4" height="9.5" rx="1" fill="#255b8a"/>
+                <rect x="22.5" y="13.5" width="4" height="7.5" rx="1" fill="#d98a3c"/>
+                <circle cx="29" cy="9" r="3.5" fill="#9a3f2e" stroke="#ffffff" stroke-width="1.5"/>
+              </svg>
+            </div>
             <div>
-              <h3>Không gian Giáo viên — Tạo tài khoản Excel, Giao bài &amp; Báo cáo</h3>
-              <p>Nhập file Excel (STT | Họ và tên | Lớp) tự động sinh ID <code>27xxxx</code> &amp; mật khẩu mặc định, giao bài kèm nhắc nhở tự động và xuất báo cáo Excel.</p>
+              <h3>Không gian Giáo viên — Lớp học, Upload Word &amp; Tạo tài khoản Excel</h3>
+              <p>Quản lý từng lớp, nhập Excel sinh ID <code>27xxxx</code>, upload bài Lý thuyết (Sơ đồ tư duy) &amp; Đề Word 18–4–6 gạch chân đáp án, giao bài và xuất Excel.</p>
             </div>
             <span class="module-link">Vào quản trị →</span>
           </article>
@@ -937,22 +1046,37 @@
     </section>
   </main>
 
-  <!-- Mobile Bottom Navigation Bar (Thumb-friendly for students on phones) -->
+  <!-- Mobile Bottom Navigation Bar (Clean Vector Icons for Phones) -->
   <nav class="mobile-bottom-nav" id="mobileBottomNav" aria-label="Điều hướng nhanh điện thoại">
     <button class="mb-item active" data-route="home" type="button">
-      <span class="mb-icon">🏠</span><span>Trang chủ</span>
+      <span class="mb-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5V20a1.5 1.5 0 0 1-1.5 1.5H4.5A1.5 1.5 0 0 1 3 20v-9.5Z"/><path d="M9 21.5V13h6v8.5"/></svg>
+      </span>
+      <span>Trang chủ</span>
     </button>
     <button class="mb-item" data-route="ly-thuyet" type="button">
-      <span class="mb-icon">📘</span><span>Lý thuyết</span>
+      <span class="mb-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H10a3 3 0 0 1 3 3v14.5a2 2 0 0 0-2-2H4.5A2.5 2.5 0 0 1 2 16V5.5Z"/><path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H14a3 3 0 0 0-3 3v14.5a2 2 0 0 1 2-2h6.5A2.5 2.5 0 0 0 22 16V5.5Z"/></svg>
+      </span>
+      <span>Lý thuyết</span>
     </button>
     <button class="mb-item" data-route="trac-nghiem" type="button">
-      <span class="mb-icon">📝</span><span>Luyện thi</span>
+      <span class="mb-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8.5 9.5l1.5 1.5 3-3"/><path d="M8.5 15h7"/></svg>
+      </span>
+      <span>Luyện thi</span>
     </button>
     <button class="mb-item" data-route="kho-hinh-anh" type="button">
-      <span class="mb-icon">🗺️</span><span>Atlat</span>
+      <span class="mb-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>
+      </span>
+      <span>Atlat</span>
     </button>
     <button class="mb-item" data-route="hoc-sinh" type="button">
-      <span class="mb-icon">🎓</span><span>Học sinh</span>
+      <span class="mb-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></svg>
+      </span>
+      <span>Học sinh</span>
     </button>
   </nav>
 
@@ -992,11 +1116,11 @@
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
 
   <!-- Data & Application Scripts -->
-  <script src="js/data-theory.js?v=202604"></script>
-  <script src="js/data-questions.js?v=202604"></script>
-  <script src="js/data-atlas-charts.js?v=202604"></script>
-  <script src="js/data-school.js?v=202604"></script>
-  <script src="js/docx-parser.js?v=202604"></script>
-  <script src="js/app.js?v=202604"></script>
+  <script src="js/data-theory.js?v=202605"></script>
+  <script src="js/data-questions.js?v=202605"></script>
+  <script src="js/data-atlas-charts.js?v=202605"></script>
+  <script src="js/data-school.js?v=202605"></script>
+  <script src="js/docx-parser.js?v=202605"></script>
+  <script src="js/app.js?v=202605"></script>
 </body>
 </html>

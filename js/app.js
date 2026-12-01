@@ -272,7 +272,7 @@
     const checkedToday = cur.attendanceDates.includes(today);
     const pending = Store.getPendingAssignmentsFor(cur);
 
-    $('#heroStatLessons').textContent = THEORY.length + ' bài';
+    $('#heroStatLessons').textContent = getAllTheoryLessons().length + ' bài';
     $('#heroStatQuestions').textContent = (MCQ.length + TF.length * 4 + SA.length) + '+';
 
     const topWeek = [...st.students].sort((a, b) => b.weeklyPoints - a.weeklyPoints)[0];
@@ -285,8 +285,8 @@
       <div class="honor-student-row">
         <div class="honor-avatar">${esc(initials(topWeek.name))}</div>
         <div>
-          <strong style="font-size:1.08rem;display:block;">${esc(topWeek.name)}</strong>
-          <span style="font-size:0.83rem;opacity:0.88;">Lớp ${esc(topWeek.className)} · Quán quân BXH Tuần</span>
+          <strong style="font-size:1.08rem;display:block;color:#113625;">${esc(topWeek.name)}</strong>
+          <span style="font-size:0.83rem;color:#466958;">Lớp ${esc(topWeek.className)} · Quán quân BXH Tuần</span>
         </div>
       </div>
       <div class="honor-stats">
@@ -297,35 +297,50 @@
       <div class="badges-grid" style="margin-bottom:12px;">
         ${topBadges.map((b) => `<span class="dynamic-badge ${b.style}" style="padding:5px 9px;font-size:0.75rem;">${b.icon} ${esc(b.name)}</span>`).join('')}
       </div>
-      <button class="btn btn-warm btn-sm" style="width:100%;" data-goto="hoc-sinh" type="button">🏆 Xem Bảng xếp hạng Top 10</button>
+      <button class="btn btn-primary btn-sm" style="width:100%;" data-goto="hoc-sinh" type="button">
+        <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+        Xem Bảng xếp hạng Top 10
+      </button>
     `;
 
     $('#homeQuickStatus').innerHTML = `
       <div class="status-tile">
-        <div>
-          <small>Chuyên cần hôm nay</small>
-          <strong>${checkedToday ? '✅ Đã điểm danh' : '⏳ Chưa điểm danh'}</strong>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span class="status-icon-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><path d="M8.5 14l2.2 2.2 4.8-4.8"/></svg></span>
+          <div>
+            <small>Chuyên cần hôm nay</small>
+            <strong>${checkedToday ? 'Đã điểm danh' : 'Chưa điểm danh'}</strong>
+          </div>
         </div>
         ${checkedToday ? `<span class="pill-soft">+${cur.attendancePoints}đ</span>` : `<button class="btn btn-primary btn-sm" id="homeCheckinBtn" type="button">Điểm danh</button>`}
       </div>
       <div class="status-tile">
-        <div>
-          <small>Chuỗi chuyên cần</small>
-          <strong>🔥 ${streak} ngày</strong>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span class="status-icon-pill" style="background:#fdf3e1;color:#b97a2e;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2c.5 4-2.5 6-2.5 9.5a4.5 4.5 0 0 0 9 0c0-2.5-1.5-4.5-2.5-6-1 2-2.5 2-2.5 0 0-1.5-.5-2.5-1.5-3.5Z"/><path d="M8.5 14.5A3.5 3.5 0 0 0 12 18"/></svg></span>
+          <div>
+            <small>Chuỗi chuyên cần</small>
+            <strong>${streak} ngày</strong>
+          </div>
         </div>
         <span class="pill-soft">Mốc 7 ngày +5đ</span>
       </div>
       <div class="status-tile">
-        <div>
-          <small>Điểm tích lũy tuần</small>
-          <strong>⭐ ${cur.weeklyPoints} đ</strong>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span class="status-icon-pill" style="background:#eef4fa;color:#255b8a;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.1 8.3 22 9.3 17 14.1 18.2 21 12 17.7 5.8 21 7 14.1 2 9.3 8.9 8.3 12 2"/></svg></span>
+          <div>
+            <small>Điểm tích lũy tuần</small>
+            <strong>${cur.weeklyPoints} điểm</strong>
+          </div>
         </div>
         <span class="pill-soft">${cur.completedCount} bài</span>
       </div>
       <div class="status-tile">
-        <div>
-          <small>Bài chưa hoàn thành</small>
-          <strong style="color:${pending.length ? 'var(--danger)' : 'var(--success)'};">${pending.length} bài</strong>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span class="status-icon-pill" style="background:${pending.length ? '#fdeeee' : '#ebf7ef'};color:${pending.length ? 'var(--danger)' : 'var(--success)'};"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg></span>
+          <div>
+            <small>Bài chưa hoàn thành</small>
+            <strong style="color:${pending.length ? 'var(--danger)' : 'var(--success)'};">${pending.length} bài</strong>
+          </div>
         </div>
         <button class="btn btn-outline btn-sm" data-goto="hoc-sinh" type="button">Xem</button>
       </div>
