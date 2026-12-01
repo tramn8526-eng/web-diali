@@ -1423,11 +1423,37 @@
         : '';
 
     $('#atlasCanvas').innerHTML = `
-      <div class="atlas-img-frame">
-        <img src="${esc(curPage.img)}?v=202606" alt="${esc(curPage.pageNo + ' - ' + curPage.title)}" class="atlas-page-img" draggable="false" />
+      <div class="atlas-img-frame" id="atlasImgFrame">
+        <img src="${esc(curPage.img)}?v=202607" alt="${esc(curPage.pageNo + ' - ' + curPage.title)}" class="atlas-page-img" id="atlasMainImg" draggable="false" />
         ${pinsHtml}
       </div>`;
     applyAtlasTransform();
+
+    // Tự động tìm đường dẫn dự phòng nếu người dùng tải thư mục atlat/ lên sai cấp trên GitHub
+    const mainImg = $('#atlasMainImg');
+    if (mainImg) {
+      const fileName = curPage.img.split('/').pop();
+      const fallbacks = [
+        `atlat/${fileName}?v=202607`,
+        `assets/${fileName}?v=202607`,
+        `${fileName}?v=202607`
+      ];
+      let fbIdx = 0;
+      mainImg.addEventListener('error', () => {
+        if (fbIdx < fallbacks.length) {
+          mainImg.src = fallbacks[fbIdx++];
+        } else {
+          const frame = $('#atlasImgFrame');
+          if (frame) {
+            frame.innerHTML = `
+              <div style="padding:24px;max-width:440px;text-align:center;">
+                <strong style="color:var(--danger);display:block;margin-bottom:6px;">Chưa tải được ảnh ${esc(curPage.pageNo)} (${esc(fileName)})</strong>
+                <p class="muted small" style="margin:0;">Trên GitHub, bạn cần tải đủ thư mục <code>assets/atlat/</code> (31 ảnh, tổng chỉ 8,9 MB) vào đúng thư mục <code>assets</code> của repository nhé!</p>
+              </div>`;
+          }
+        }
+      });
+    }
 
     const hsCard = $('#atlasHotspotCard');
     if (!curPage.hotspots || !curPage.hotspots.length) {
@@ -1744,7 +1770,7 @@
       .map(
         (p) => `
         <article class="gallery-card">
-          <div class="gallery-thumb"><img src="${esc(p.img)}?v=202606" alt="${esc(p.title)}" loading="lazy" /></div>
+          <div class="gallery-thumb"><img src="${esc(p.img)}?v=202607" alt="${esc(p.title)}" loading="lazy" /></div>
           <div class="gallery-body">
             <span class="pill-soft" style="align-self:flex-start;">${esc(p.category)} · ${esc(p.pageNo)}</span>
             <h3 style="margin:4px 0 0;font-size:0.96rem;">${esc(p.title)}</h3>
