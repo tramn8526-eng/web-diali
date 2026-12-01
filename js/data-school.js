@@ -1,6 +1,6 @@
-// Hệ thống dữ liệu Học sinh, Điểm danh chuyên cần, BXH, Huy hiệu động & Giáo viên (lưu cục bộ localStorage cho GitHub Pages)
+// Hệ thống dữ liệu Học sinh, Tài khoản ID (27xxxx) & Mật khẩu mặc định, Điểm danh, BXH & Giáo viên
 window.SchoolStore = (function () {
-  const STORAGE_KEY = 'diali_thpt_state_v1';
+  const STORAGE_KEY = 'diali_thpt_state_v2';
 
   function isoDateOffset(daysOffset) {
     const d = new Date();
@@ -20,6 +20,145 @@ window.SchoolStore = (function () {
     return arr;
   }
 
+  function stripVN(str) {
+    return String(str || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/Đ/g, 'D')
+      .trim();
+  }
+
+  function extractGradeFromClass(className) {
+    const m = String(className || '').trim().match(/^(\d{2})/);
+    return m ? m[1] : '12';
+  }
+
+  function normalizeClassName(className) {
+    return String(className || '')
+      .trim()
+      .replace(/\s+/g, '')
+      .toUpperCase();
+  }
+
+  /**
+   * Sinh ID & mật khẩu mặc định theo quy ước:
+   * VD: Phạm Minh Tuấn, lớp 12a17, STT 01, năm học 2026-2027 (27)
+   * -> ID: 27121701 (27 + 12 + 17 + 01)
+   * -> Mật khẩu: pmt123@ (chữ cái đầu từng tiếng viết thường không dấu + 123@)
+   */
+  function generateStudentCredentials(fullName, className, stt, yearPrefix = '27') {
+    const yr = String(yearPrefix || '27').replace(/\D/g, '').slice(-2).padStart(2, '0');
+    const cleanClass = String(className || '12A1').trim().replace(/\s+/g, '');
+
+    // Tách khối (2 số đầu) và số lớp (các số sau chữ cái, vd 12a17 -> 17, 12A1 -> 01)
+    let grade = '12';
+    let classNum = '01';
+    const match = cleanClass.match(/^(\d{2})[a-zA-Z]*(\d+)?/);
+    if (match) {
+      grade = match[1];
+      classNum = String(match[2] ? parseInt(match[2], 10) : 1).padStart(2, '0').slice(-2);
+    }
+
+    const sttNum = Math.max(1, parseInt(String(stt || '1').replace(/\D/g, ''), 10) || 1);
+    const sttStr = String(sttNum).padStart(2, '0');
+    const accountId = `${yr}${grade}${classNum}${sttStr}`;
+
+    // Mật khẩu mặc định: chữ cái đầu mỗi tiếng của họ tên (không dấu, thường) + 123@
+    const words = stripVN(fullName)
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+    const initialsLower = words.map((w) => w[0]).join('') || 'hs';
+    const password = `${initialsLower}123@`;
+
+    return {
+      accountId,
+      password,
+      stt: sttStr,
+      grade,
+      className: normalizeClassName(cleanClass)
+    };
+  }
+
+  /**
+   * Đọc mảng dòng (từ SheetJS hoặc dán từ Excel) có cấu trúc: | STT | HỌ VÀ TÊN | LỚP |
+   * Nếu truyền forcedClassName (khi upload riêng cho 1 lớp trong Tab Lớp), file chỉ cần 2 cột STT | HỌ VÀ TÊN cũng tự nhận!
+   */
+  function parseExcelRows(rows2D, yearPrefix = '27', forcedClassName = '') {
+    const results = [];
+    let autoStt = 1;
+    const forced = forcedClassName ? normalizeClassName(forcedClassName) : '';
+
+    rows2D.forEach((rawRow) => {
+      if (!Array.isArray(rawRow)) return;
+      const cells = rawRow.map((c) => String(c ?? '').trim());
+      if (cells.every((c) => !c)) return;
+
+      const joinedNorm = stripVN(cells.join(' ')).toLowerCase();
+      if (joinedNorm.includes('ho va ten') || (joinedNorm.includes('stt') && (joinedNorm.includes('lop') || joinedNorm.includes('ho')))) {
+        return;
+      }
+
+      let stt = '';
+      let fullName = '';
+      let className = '';
+
+      if (cells.length >= 3 && cells[1] && (cells[2] || forced)) {
+        stt = cells[0];
+        fullName = cells[1];
+        className = forced || cells[2];
+      } else if (cells.length === 2) {
+        if (forced) {
+          stt = cells[0];
+          fullName = cells[1];
+          className = forced;
+        } else {
+          stt = String(autoStt);
+          fullName = cells[0];
+          className = cells[1];
+        }
+      } else if (cells.length === 1 && forced) {
+        stt = String(autoStt);
+        fullName = cells[0];
+        className = forced;
+      } else {
+        return;
+      }
+
+      if (!fullName || !className) return;
+      if (!/\d/.test(stt)) stt = String(autoStt);
+      autoStt++;
+
+      const creds = generateStudentCredentials(fullName, className, stt, yearPrefix);
+      results.push({
+        stt: creds.stt,
+        name: fullName.replace(/\s+/g, ' ').trim(),
+        className: creds.className,
+        grade: creds.grade,
+        accountId: creds.accountId,
+        password: creds.password
+      });
+    });
+
+    return results;
+  }
+
+  function parsePastedText(text, yearPrefix = '27', forcedClassName = '') {
+    const lines = String(text || '').split(/\r?\n/);
+    const rows2D = lines
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        if (line.includes('\t')) return line.split('\t');
+        if (line.includes('|')) return line.split('|').filter((x) => x.trim() !== '');
+        if (line.includes(';')) return line.split(';');
+        if (line.includes(',')) return line.split(',');
+        return [line];
+      });
+    return parseExcelRows(rows2D, yearPrefix, forcedClassName);
+  }
+
   const BADGE_CATALOG = [
     { id: 'atlat', name: 'Chiến binh Atlat', icon: '🗺️', style: '', desc: 'Hoàn thành câu hỏi đọc Atlat Hotspot' },
     { id: 'chart', name: 'Vua biểu đồ', icon: '📊', style: 'gold', desc: 'Khám phá & phân tích đủ các dạng biểu đồ' },
@@ -29,128 +168,93 @@ window.SchoolStore = (function () {
     { id: 'tfmaster', name: 'Bậc thầy Đúng/Sai', icon: '⚖️', style: '', desc: 'Đạt điểm tối đa câu hỏi Đúng/Sai 4 ý' }
   ];
 
+  function makeSeedStudent(id, stt, name, className, extra) {
+    const creds = generateStudentCredentials(name, className, stt, '27');
+    return Object.assign(
+      {
+        id,
+        stt: creds.stt,
+        accountId: creds.accountId,
+        password: creds.password,
+        name,
+        className: creds.className,
+        grade: creds.grade,
+        attendanceDates: [],
+        attendancePoints: 0,
+        weeklyPoints: 0,
+        monthlyPoints: 0,
+        completedCount: 0,
+        bestLessonScore: 0,
+        bestLessonTimeSec: 0,
+        avgScore: 0,
+        badges: []
+      },
+      extra
+    );
+  }
+
   function createDefaultState() {
     const students = [
-      {
-        id: 'hs-1', name: 'Nguyễn Minh Anh', className: '12A1',
-        attendanceDates: makeRecentDates(6, false), // 6 ngày liên tiếp -> điểm danh hôm nay sẽ đạt mốc 7 ngày (+5đ thưởng)!
-        attendancePoints: 24,
-        weeklyPoints: 96,
-        monthlyPoints: 342,
-        completedCount: 14,
-        bestLessonScore: 9.5,
-        bestLessonTimeSec: 142,
-        avgScore: 9.1,
+      makeSeedStudent('hs-1', 1, 'Nguyễn Minh Anh', '12A1', {
+        attendanceDates: makeRecentDates(6, false),
+        attendancePoints: 24, weeklyPoints: 96, monthlyPoints: 342, completedCount: 14,
+        bestLessonScore: 9.5, bestLessonTimeSec: 142, avgScore: 9.1,
         badges: ['atlat', 'chart', 'speed']
-      },
-      {
-        id: 'hs-2', name: 'Trần Hoàng Nam', className: '12A1',
+      }),
+      makeSeedStudent('hs-2', 2, 'Trần Hoàng Nam', '12A1', {
         attendanceDates: makeRecentDates(30, true),
-        attendancePoints: 58,
-        weeklyPoints: 112,
-        monthlyPoints: 418,
-        completedCount: 18,
-        bestLessonScore: 10.0,
-        bestLessonTimeSec: 128,
-        avgScore: 9.4,
+        attendancePoints: 58, weeklyPoints: 112, monthlyPoints: 418, completedCount: 18,
+        bestLessonScore: 10.0, bestLessonTimeSec: 128, avgScore: 9.4,
         badges: ['streak30', 'atlat', 'chart', 'speed', 'tfmaster']
-      },
-      {
-        id: 'hs-3', name: 'Lê Thảo Vy', className: '12A1',
+      }),
+      makeSeedStudent('hs-3', 3, 'Lê Thảo Vy', '12A1', {
         attendanceDates: makeRecentDates(12, true),
-        attendancePoints: 34,
-        weeklyPoints: 104,
-        monthlyPoints: 376,
-        completedCount: 16,
-        bestLessonScore: 9.5,
-        bestLessonTimeSec: 135,
-        avgScore: 8.9,
+        attendancePoints: 34, weeklyPoints: 104, monthlyPoints: 376, completedCount: 16,
+        bestLessonScore: 9.5, bestLessonTimeSec: 135, avgScore: 8.9,
         badges: ['streak7', 'atlat', 'tfmaster']
-      },
-      {
-        id: 'hs-4', name: 'Phạm Quốc Bảo', className: '12A2',
+      }),
+      makeSeedStudent('hs-4', 1, 'Phạm Minh Tuấn', '12A17', {
         attendanceDates: makeRecentDates(8, true),
-        attendancePoints: 26,
-        weeklyPoints: 89,
-        monthlyPoints: 315,
-        completedCount: 13,
-        bestLessonScore: 9.0,
-        bestLessonTimeSec: 160,
-        avgScore: 8.4,
+        attendancePoints: 26, weeklyPoints: 92, monthlyPoints: 325, completedCount: 14,
+        bestLessonScore: 9.25, bestLessonTimeSec: 150, avgScore: 8.7,
         badges: ['streak7', 'chart']
-      },
-      {
-        id: 'hs-5', name: 'Võ Ngọc Hân', className: '12A2',
+      }),
+      makeSeedStudent('hs-5', 2, 'Võ Ngọc Hân', '12A17', {
         attendanceDates: makeRecentDates(5, false),
-        attendancePoints: 18,
-        weeklyPoints: 81,
-        monthlyPoints: 288,
-        completedCount: 11,
-        bestLessonScore: 8.75,
-        bestLessonTimeSec: 175,
-        avgScore: 8.2,
+        attendancePoints: 18, weeklyPoints: 81, monthlyPoints: 288, completedCount: 11,
+        bestLessonScore: 8.75, bestLessonTimeSec: 175, avgScore: 8.2,
         badges: ['atlat']
-      },
-      {
-        id: 'hs-6', name: 'Đặng Gia Huy', className: '11A1',
+      }),
+      makeSeedStudent('hs-6', 1, 'Đặng Gia Huy', '11A1', {
         attendanceDates: makeRecentDates(9, true),
-        attendancePoints: 29,
-        weeklyPoints: 85,
-        monthlyPoints: 294,
-        completedCount: 12,
-        bestLessonScore: 8.5,
-        bestLessonTimeSec: 184,
-        avgScore: 8.0,
+        attendancePoints: 29, weeklyPoints: 85, monthlyPoints: 294, completedCount: 12,
+        bestLessonScore: 8.5, bestLessonTimeSec: 184, avgScore: 8.0,
         badges: ['streak7', 'speed']
-      },
-      {
-        id: 'hs-7', name: 'Bùi Khánh Linh', className: '11A1',
+      }),
+      makeSeedStudent('hs-7', 2, 'Bùi Khánh Linh', '11A1', {
         attendanceDates: makeRecentDates(4, true),
-        attendancePoints: 16,
-        weeklyPoints: 74,
-        monthlyPoints: 252,
-        completedCount: 10,
-        bestLessonScore: 8.5,
-        bestLessonTimeSec: 196,
-        avgScore: 7.8,
+        attendancePoints: 16, weeklyPoints: 74, monthlyPoints: 252, completedCount: 10,
+        bestLessonScore: 8.5, bestLessonTimeSec: 196, avgScore: 7.8,
         badges: ['chart']
-      },
-      {
-        id: 'hs-8', name: 'Hoàng Đức Thịnh', className: '12A1',
+      }),
+      makeSeedStudent('hs-8', 4, 'Hoàng Đức Thịnh', '12A1', {
         attendanceDates: makeRecentDates(2, false),
-        attendancePoints: 9,
-        weeklyPoints: 58,
-        monthlyPoints: 195,
-        completedCount: 7,
-        bestLessonScore: 7.5,
-        bestLessonTimeSec: 225,
-        avgScore: 6.9,
+        attendancePoints: 9, weeklyPoints: 58, monthlyPoints: 195, completedCount: 7,
+        bestLessonScore: 7.5, bestLessonTimeSec: 225, avgScore: 6.9,
         badges: []
-      },
-      {
-        id: 'hs-9', name: 'Ngô Phương Nhi', className: '10A1',
+      }),
+      makeSeedStudent('hs-9', 1, 'Ngô Phương Nhi', '10A1', {
         attendanceDates: makeRecentDates(7, true),
-        attendancePoints: 22,
-        weeklyPoints: 79,
-        monthlyPoints: 268,
-        completedCount: 11,
-        bestLessonScore: 8.75,
-        bestLessonTimeSec: 170,
-        avgScore: 8.3,
+        attendancePoints: 22, weeklyPoints: 79, monthlyPoints: 268, completedCount: 11,
+        bestLessonScore: 8.75, bestLessonTimeSec: 170, avgScore: 8.3,
         badges: ['streak7']
-      },
-      {
-        id: 'hs-10', name: 'Đỗ Tuấn Kiệt', className: '10A1',
+      }),
+      makeSeedStudent('hs-10', 2, 'Đỗ Tuấn Kiệt', '10A1', {
         attendanceDates: makeRecentDates(1, false),
-        attendancePoints: 7,
-        weeklyPoints: 49,
-        monthlyPoints: 164,
-        completedCount: 6,
-        bestLessonScore: 7.0,
-        bestLessonTimeSec: 240,
-        avgScore: 6.5,
+        attendancePoints: 7, weeklyPoints: 49, monthlyPoints: 164, completedCount: 6,
+        bestLessonScore: 7.0, bestLessonTimeSec: 240, avgScore: 6.5,
         badges: []
-      }
+      })
     ];
 
     const assignments = [
@@ -159,7 +263,7 @@ window.SchoolStore = (function () {
         title: 'Trắc nghiệm Địa 12: Thiên nhiên nhiệt đới ẩm gió mùa',
         className: '12A1',
         type: 'trac-nghiem',
-        deadline: isoDateOffset(1), // ngày mai (nhắc trước 24h)
+        deadline: isoDateOffset(1),
         channels: ['Web', 'Zalo OA'],
         completedBy: ['hs-2', 'hs-3']
       },
@@ -177,14 +281,14 @@ window.SchoolStore = (function () {
         title: 'Bài tập Trả lời ngắn: Tính mật độ dân số & Tỉ trọng lúa',
         className: '12A1',
         type: 'tra-loi-ngan',
-        deadline: isoDateOffset(-1), // quá hạn 1 ngày
+        deadline: isoDateOffset(-1),
         channels: ['Web', 'Zalo OA', 'SMS'],
         completedBy: ['hs-2', 'hs-3']
       },
       {
         id: 'as-4',
         title: 'Thực hành đọc Atlat Hotspot: Hành chính & Vùng kinh tế',
-        className: '12A2',
+        className: '12A17',
         type: 'kho-hinh-anh',
         deadline: isoDateOffset(3),
         channels: ['Web'],
@@ -195,11 +299,14 @@ window.SchoolStore = (function () {
     return {
       role: 'student',
       currentStudentId: 'hs-1',
+      classes: ['12A1', '12A17', '11A1', '10A1'],
       students,
       assignments,
-      highlights: {}, // { lessonId: [bulletIndex, ...] }
-      notes: {},      // { lessonId: "ghi chú..." }
-      topicStats: {   // thống kê trắc nghiệm cá nhân
+      customLessons: [],
+      customExams: [],
+      highlights: {},
+      notes: {},
+      topicStats: {
         'Vị trí địa lí & Phạm vi lãnh thổ': { correct: 5, total: 6 },
         'Thiên nhiên nhiệt đới ẩm gió mùa': { correct: 3, total: 5 },
         'Các ngành & Vùng kinh tế VN': { correct: 4, total: 6 }
@@ -217,6 +324,16 @@ window.SchoolStore = (function () {
       if (!raw) return createDefaultState();
       const parsed = JSON.parse(raw);
       if (!parsed || !Array.isArray(parsed.students)) return createDefaultState();
+      // Đảm bảo mọi học sinh đều có accountId, password, grade
+      parsed.students.forEach((s, idx) => {
+        if (!s.accountId || !s.password) {
+          const c = generateStudentCredentials(s.name, s.className, s.stt || idx + 1, '27');
+          s.accountId = s.accountId || c.accountId;
+          s.password = s.password || c.password;
+          s.stt = s.stt || c.stt;
+        }
+        s.grade = s.grade || extractGradeFromClass(s.className);
+      });
       return Object.assign(createDefaultState(), parsed);
     } catch (e) {
       return createDefaultState();
@@ -251,6 +368,17 @@ window.SchoolStore = (function () {
     return state.students.find((s) => s.id === state.currentStudentId) || state.students[0];
   }
 
+  function loginStudent(accountId, password) {
+    const cleanId = String(accountId || '').trim();
+    const cleanPw = String(password || '').trim();
+    const found = state.students.find((s) => s.accountId === cleanId && s.password === cleanPw);
+    if (!found) return null;
+    state.role = 'student';
+    state.currentStudentId = found.id;
+    save();
+    return found;
+  }
+
   function checkInToday() {
     const st = getCurrentStudent();
     const today = getToday();
@@ -259,10 +387,10 @@ window.SchoolStore = (function () {
     }
     st.attendanceDates.push(today);
     const streak = calcStreak(st.attendanceDates);
-    let earned = 1; // +1 điểm danh đúng hạn
+    let earned = 1;
     let bonus7 = false;
     if (streak > 0 && streak % 7 === 0) {
-      earned += 5; // Chuỗi 7 ngày liên tiếp: +5 điểm thưởng
+      earned += 5;
       bonus7 = true;
       if (!st.badges.includes('streak7')) st.badges.push('streak7');
     }
@@ -297,7 +425,6 @@ window.SchoolStore = (function () {
       st.bestLessonScore = Number(scoreOn10.toFixed(2));
       st.bestLessonTimeSec = Math.max(10, Math.round(elapsedSec));
     }
-    // Đánh dấu hoàn thành bài tập phù hợp nếu có
     let completedOnTime = false;
     const today = getToday();
     state.assignments.forEach((as) => {
@@ -305,7 +432,7 @@ window.SchoolStore = (function () {
       if (matchClass && as.type === assignmentType && !as.completedBy.includes(st.id)) {
         as.completedBy.push(st.id);
         if (as.deadline >= today) {
-          st.attendancePoints += 2; // Hoàn thành bài tập đúng hạn: +2 điểm
+          st.attendancePoints += 2;
           st.weeklyPoints += 2;
           st.monthlyPoints += 2;
           completedOnTime = true;
@@ -326,12 +453,26 @@ window.SchoolStore = (function () {
     });
   }
 
-  function addStudent(name, className) {
-    const id = 'hs-' + Date.now();
+  function addStudentWithCreds(name, className, stt, yearPrefix = '27') {
+    const creds = generateStudentCredentials(name, className, stt, yearPrefix);
+    const existing = state.students.find((s) => s.accountId === creds.accountId);
+    if (existing) {
+      existing.name = name.trim();
+      existing.className = creds.className;
+      existing.grade = creds.grade;
+      existing.stt = creds.stt;
+      existing.password = creds.password;
+      save();
+      return { student: existing, updated: true };
+    }
     const st = {
-      id,
+      id: 'hs-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+      stt: creds.stt,
+      accountId: creds.accountId,
+      password: creds.password,
       name: name.trim(),
-      className,
+      className: creds.className,
+      grade: creds.grade,
       attendanceDates: [],
       attendancePoints: 0,
       weeklyPoints: 0,
@@ -344,7 +485,46 @@ window.SchoolStore = (function () {
     };
     state.students.push(st);
     save();
-    return st;
+    return { student: st, updated: false };
+  }
+
+  function bulkUpsertStudents(parsedRecords) {
+    let created = 0;
+    let updated = 0;
+    parsedRecords.forEach((rec) => {
+      addClass(rec.className);
+      const existing = state.students.find((s) => s.accountId === rec.accountId);
+      if (existing) {
+        existing.name = rec.name;
+        existing.className = rec.className;
+        existing.grade = rec.grade;
+        existing.stt = rec.stt;
+        existing.password = rec.password;
+        updated++;
+      } else {
+        state.students.push({
+          id: 'hs-' + Date.now() + '-' + Math.floor(Math.random() * 100000),
+          stt: rec.stt,
+          accountId: rec.accountId,
+          password: rec.password,
+          name: rec.name,
+          className: rec.className,
+          grade: rec.grade,
+          attendanceDates: [],
+          attendancePoints: 0,
+          weeklyPoints: 0,
+          monthlyPoints: 0,
+          completedCount: 0,
+          bestLessonScore: 0,
+          bestLessonTimeSec: 0,
+          avgScore: 0,
+          badges: []
+        });
+        created++;
+      }
+    });
+    save();
+    return { created, updated };
   }
 
   function deleteStudent(id) {
@@ -355,6 +535,52 @@ window.SchoolStore = (function () {
     }
     save();
     return true;
+  }
+
+  function getUniqueClasses() {
+    const set = new Set(state.classes || []);
+    state.students.forEach((s) => set.add(s.className));
+    return Array.from(set).sort();
+  }
+
+  function addClass(rawName) {
+    const clean = normalizeClassName(rawName);
+    if (!clean) return null;
+    if (!Array.isArray(state.classes)) state.classes = [];
+    if (!state.classes.includes(clean)) {
+      state.classes.push(clean);
+      save();
+    }
+    return clean;
+  }
+
+  function deleteClass(className) {
+    state.classes = (state.classes || []).filter((c) => c !== className);
+    save();
+  }
+
+  function addCustomLesson(lessonObj) {
+    if (!Array.isArray(state.customLessons)) state.customLessons = [];
+    state.customLessons.unshift(lessonObj);
+    save();
+    return lessonObj;
+  }
+
+  function deleteCustomLesson(id) {
+    state.customLessons = (state.customLessons || []).filter((l) => l.id !== id);
+    save();
+  }
+
+  function addCustomExam(examObj) {
+    if (!Array.isArray(state.customExams)) state.customExams = [];
+    state.customExams.unshift(examObj);
+    save();
+    return examObj;
+  }
+
+  function deleteCustomExam(id) {
+    state.customExams = (state.customExams || []).filter((e) => e.id !== id);
+    save();
   }
 
   function createAssignment({ title, className, type, deadline, channels }) {
@@ -401,13 +627,26 @@ window.SchoolStore = (function () {
     getToday,
     isoDateOffset,
     calcStreak,
+    extractGradeFromClass,
+    generateStudentCredentials,
+    parseExcelRows,
+    parsePastedText,
     getCurrentStudent,
+    loginStudent,
     checkInToday,
     awardBadge,
     recordPracticeResult,
     getPendingAssignmentsFor,
-    addStudent,
+    addStudentWithCreds,
+    bulkUpsertStudents,
     deleteStudent,
+    getUniqueClasses,
+    addClass,
+    deleteClass,
+    addCustomLesson,
+    deleteCustomLesson,
+    addCustomExam,
+    deleteCustomExam,
     createAssignment,
     resetDemo,
     importState

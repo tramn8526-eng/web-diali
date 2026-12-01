@@ -386,15 +386,16 @@ window.SHORT_ANSWER_QUESTIONS = [
     category: 'Đọc Atlat',
     topic: 'Vị trí địa lí & Phạm vi lãnh thổ',
     lessonId: 'd12-vitri',
-    stem: 'Căn cứ Atlat Địa lí Việt Nam (trang Hành chính), hãy cho biết tên tỉnh duy nhất ở nước ta có đường biên giới trên đất liền giáp cả Lào và Campuchia?',
-    placeholder: 'Nhập tên tỉnh...',
-    unit: '',
-    numericAnswer: null,
-    acceptedText: ['kon tum', 'kontum', 'tinh kon tum', 'tỉnh kon tum'],
+    stem: 'Theo Luật Biển Việt Nam và Atlat Địa lí Việt Nam, chiều rộng lãnh hải của nước ta tính từ đường cơ sở ra phía biển là bao nhiêu hải lí? (Điền tối đa 4 kí tự)',
+    placeholder: 'VD: 12',
+    unit: 'hải lí',
+    numericAnswer: 12,
+    tolerance: 0.01,
+    acceptedText: ['12'],
     steps: [
-      'Mở Atlat trang Hành chính (hoặc trang Các vùng kinh tế — Tây Nguyên).',
-      'Quan sát khu vực ngã ba Đông Dương ở phía bắc Tây Nguyên.',
-      'Tỉnh giáp đồng thời cả Lào và Campuchia là Kon Tum (tại cửa khẩu Bờ Y).'
+      'Theo Luật Biển Việt Nam (2012), vùng biển nước ta gồm 5 bộ phận.',
+      'Lãnh hải có chiều rộng 12 hải lí tính từ đường cơ sở ra phía biển.',
+      'Đáp số điền phiếu (tối đa 4 kí tự): 12.'
     ]
   },
   {
@@ -403,14 +404,16 @@ window.SHORT_ANSWER_QUESTIONS = [
     category: 'Đặc điểm vùng',
     topic: 'Thiên nhiên nhiệt đới ẩm gió mùa',
     lessonId: 'd12-thiennhien',
-    stem: 'Tên dãy núi cao nhất Việt Nam (có đỉnh Phan-xi-păng 3.143 m và là nơi duy nhất có đai ôn đới gió mùa trên núi) là gì?',
-    placeholder: 'Nhập tên dãy núi...',
-    unit: '',
-    numericAnswer: null,
-    acceptedText: ['hoang lien son', 'hoàng liên sơn', 'day hoang lien son', 'dãy hoàng liên sơn'],
+    stem: 'Căn cứ Atlat Địa lí Việt Nam trang Địa hình, đỉnh Phan-xi-păng (dãy Hoàng Liên Sơn) có độ cao bao nhiêu mét? (Điền tối đa 4 kí tự)',
+    placeholder: 'VD: 3143',
+    unit: 'm',
+    numericAnswer: 3143,
+    tolerance: 0.5,
+    acceptedText: ['3143'],
     steps: [
-      'Xem mục Phân hóa thiên nhiên theo độ cao (Địa lí 12) hoặc Atlat trang Địa hình.',
-      'Đai ôn đới gió mùa trên núi (>2.600 m) chỉ xuất hiện ở dãy Hoàng Liên Sơn thuộc vùng núi Tây Bắc.'
+      'Mở Atlat trang 6–7 (Hình thể) hoặc trang 13 (Các miền tự nhiên).',
+      'Quan sát dãy Hoàng Liên Sơn ở vùng núi Tây Bắc: đỉnh Phan-xi-păng cao 3143 m.',
+      'Đáp số điền phiếu (4 kí tự): 3143.'
     ]
   }
 ];
