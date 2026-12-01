@@ -13,6 +13,7 @@
 
   const ui = {
     route: 'home',
+    missionTab: 'today',
     theoryGrade: '12',
     theorySearch: '',
     activeLessonId: THEORY[0] ? THEORY[0].id : null,
@@ -267,7 +268,532 @@
   }
 
   // ==================== 1. TRANG CHỦ ====================
+  const MISSION_SVG = {
+    heroScene: `
+      <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="48" cy="15" r="8" fill="#FDE68A" stroke="#D97706" stroke-width="2"/>
+        <path d="M48 4v3M48 23v3M37 15h3M56 15h3M40.5 7.5l2 2M53.5 20.5l2 2" stroke="#D97706" stroke-width="1.8" stroke-linecap="round"/>
+        <rect x="8" y="14" width="34" height="42" rx="7" fill="#FFFFFF" stroke="#1F7A52" stroke-width="2.2"/>
+        <rect x="17" y="10" width="16" height="8" rx="3.5" fill="#A7F3D0" stroke="#1F7A52" stroke-width="2"/>
+        <path d="M15 28l3 3 6-6" stroke="#16A34A" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M28 28h8" stroke="#1F7A52" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M15 38l3 3 6-6" stroke="#2563EB" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M28 38h8" stroke="#2563EB" stroke-width="2.2" stroke-linecap="round"/>
+        <circle cx="18" cy="48" r="2.6" fill="#F59E0B"/>
+        <path d="M25 48h11" stroke="#D97706" stroke-width="2.2" stroke-linecap="round"/>
+        <circle cx="47" cy="44" r="11" fill="#DBEAFE" stroke="#255B8A" stroke-width="2.2"/>
+        <path d="M47 36l2.4 5.2 5.6.8-4 4 .9 5.5L47 48.8l-4.9 2.7.9-5.5-4-4 5.6-.8L47 36Z" fill="#F59E0B" stroke="#B45309" stroke-width="1.4" stroke-linejoin="round"/>
+      </svg>`,
+    tabToday: `
+      <svg viewBox="0 0 40 40" fill="none">
+        <circle cx="20" cy="20" r="9" fill="#FDE68A" stroke="#D97706" stroke-width="2.2"/>
+        <path d="M20 5v4M20 31v4M5 20h4M31 20h4M9.4 9.4l2.8 2.8M27.8 27.8l2.8 2.8M30.6 9.4l-2.8 2.8M12.2 27.8l-2.8 2.8" stroke="#E08B22" stroke-width="2.2" stroke-linecap="round"/>
+        <circle cx="29" cy="29" r="7" fill="#22C55E" stroke="#FFFFFF" stroke-width="2"/>
+        <path d="M26 29l2 2 4-4" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`,
+    tabWeek: `
+      <svg viewBox="0 0 40 40" fill="none">
+        <rect x="5" y="8" width="30" height="26" rx="6" fill="#DBEAFE" stroke="#255B8A" stroke-width="2.2"/>
+        <path d="M5 16h30" stroke="#255B8A" stroke-width="2"/>
+        <path d="M13 5v6M27 5v6" stroke="#255B8A" stroke-width="2.4" stroke-linecap="round"/>
+        <rect x="11" y="20" width="5" height="5" rx="1.5" fill="#38BDF8"/>
+        <rect x="18" y="20" width="5" height="5" rx="1.5" fill="#38BDF8"/>
+        <rect x="25" y="20" width="5" height="5" rx="1.5" fill="#2563EB"/>
+        <path d="M11 29h14" stroke="#1D4ED8" stroke-width="2.2" stroke-linecap="round"/>
+      </svg>`,
+    tabMonth: `
+      <svg viewBox="0 0 40 40" fill="none">
+        <path d="M11 10h18v8a9 9 0 0 1-18 0v-8Z" fill="#FDE68A" stroke="#B45309" stroke-width="2.2"/>
+        <path d="M11 13H7a3 3 0 0 0 3 6h1M29 13h4a3 3 0 0 1-3 6h-1" stroke="#B45309" stroke-width="2" stroke-linecap="round"/>
+        <path d="M20 27v5M14 34h12" stroke="#9A3F2E" stroke-width="2.4" stroke-linecap="round"/>
+        <path d="M20 12.5l1.5 3.1 3.4.5-2.5 2.4.6 3.4-3-1.6-3 1.6.6-3.4-2.5-2.4 3.4-.5L20 12.5Z" fill="#EA580C"/>
+      </svg>`,
+    checkin: `
+      <svg viewBox="0 0 36 36" fill="none">
+        <rect x="5" y="7" width="26" height="24" rx="5" fill="#FFFFFF" stroke="#1F7A52" stroke-width="2"/>
+        <path d="M5 14h26" stroke="#1F7A52" stroke-width="1.8"/>
+        <path d="M12 4v5M24 4v5" stroke="#1F7A52" stroke-width="2.2" stroke-linecap="round"/>
+        <circle cx="18" cy="22.5" r="5.5" fill="#BBF7D0"/>
+        <path d="M15 22.5l2.2 2.2 4.3-4.4" stroke="#15803D" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`,
+    theory: `
+      <svg viewBox="0 0 36 36" fill="none">
+        <path d="M5 9.5A3.5 3.5 0 0 1 8.5 6H17v22H8.5A3.5 3.5 0 0 0 5 31V9.5Z" fill="#BAE6FD" stroke="#1D6396" stroke-width="2"/>
+        <path d="M31 9.5A3.5 3.5 0 0 0 27.5 6H19v22h8.5A3.5 3.5 0 0 1 31 31V9.5Z" fill="#FFFFFF" stroke="#1D6396" stroke-width="2"/>
+        <path d="M22 12h6M22 16h6M22 20h4" stroke="#2563EB" stroke-width="1.8" stroke-linecap="round"/>
+        <path d="M11 6v8l2-1.8L15 14V6" fill="#F59E0B" stroke="#B45309" stroke-width="1.4" stroke-linejoin="round"/>
+      </svg>`,
+    quiz: `
+      <svg viewBox="0 0 36 36" fill="none">
+        <circle cx="18" cy="18" r="12.5" fill="#FEF3C7" stroke="#D97706" stroke-width="2"/>
+        <circle cx="18" cy="18" r="7.5" fill="#FFFFFF" stroke="#EA580C" stroke-width="2"/>
+        <circle cx="18" cy="18" r="3" fill="#DC2626"/>
+        <path d="M27 9l-7 7" stroke="#9A3F2E" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M25 6l5 1-1 5-4-6Z" fill="#EF4444"/>
+      </svg>`,
+    atlat: `
+      <svg viewBox="0 0 36 36" fill="none">
+        <polygon points="4,9 13,6 23,10 32,7 32,27 23,30 13,26 4,29" fill="#DCFCE7" stroke="#1F7A52" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M13 6v20M23 10v20" stroke="#1F7A52" stroke-width="1.7"/>
+        <circle cx="23.5" cy="16.5" r="4.5" fill="#FFFFFF" stroke="#D97706" stroke-width="2"/>
+        <path d="M27 20l4 4" stroke="#D97706" stroke-width="2.4" stroke-linecap="round"/>
+      </svg>`,
+    assign: `
+      <svg viewBox="0 0 36 36" fill="none">
+        <rect x="7" y="6" width="22" height="25" rx="4.5" fill="#FFFFFF" stroke="#255B8A" stroke-width="2"/>
+        <rect x="13" y="3.5" width="10" height="5" rx="2.5" fill="#93C5FD" stroke="#255B8A" stroke-width="1.8"/>
+        <path d="M12 15h12M12 20h12M12 25h7" stroke="#2563EB" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="26" cy="26" r="5" fill="#F59E0B" stroke="#FFFFFF" stroke-width="1.8"/>
+        <path d="M24 26l1.5 1.5 3-3" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`,
+    streak: `
+      <svg viewBox="0 0 36 36" fill="none">
+        <path d="M18 4c1 6-4.5 9-4.5 14.5a6.5 6.5 0 0 0 13 0c0-3.8-2.2-6.8-3.8-9-1.4 3-3.5 3-3.5 0 0-2-.5-3.8-1.2-5.5Z" fill="#FED7AA" stroke="#EA580C" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M18 16c-.8 2.4-2.5 3.6-2.5 6a3.5 3.5 0 0 0 7 0c0-2-1.5-4-4.5-6Z" fill="#F59E0B"/>
+        <path d="M10 30h16" stroke="#EA580C" stroke-width="2.2" stroke-linecap="round"/>
+      </svg>`,
+    star: `
+      <svg viewBox="0 0 36 36" fill="none">
+        <path d="M18 4.5l3.9 7.9 8.7 1.3-6.3 6.1 1.5 8.7L18 24.4l-7.8 4.1 1.5-8.7-6.3-6.1 8.7-1.3L18 4.5Z" fill="#FDE68A" stroke="#D97706" stroke-width="2" stroke-linejoin="round"/>
+        <circle cx="18" cy="17.5" r="3.2" fill="#FFFFFF" stroke="#B45309" stroke-width="1.6"/>
+      </svg>`,
+    scale: `
+      <svg viewBox="0 0 36 36" fill="none">
+        <path d="M18 7v22M11 29h14M8 12h20" stroke="#6D28D9" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M9 12l-3.5 8h7L9 12ZM27 12l-3.5 8h7L27 12Z" fill="#DDD6FE" stroke="#6D28D9" stroke-width="1.8" stroke-linejoin="round"/>
+        <circle cx="18" cy="7" r="2.6" fill="#A78BFA" stroke="#6D28D9" stroke-width="1.8"/>
+      </svg>`,
+    summit: `
+      <svg viewBox="0 0 36 36" fill="none">
+        <path d="M4 29L15 11l6.5 9.5 4-5.5L32 29H4Z" fill="#FED7AA" stroke="#9A3F2E" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M15 11v-6h8l-2 3 2 3h-8" fill="#EF4444" stroke="#9A3F2E" stroke-width="1.6" stroke-linejoin="round"/>
+        <path d="M11.5 17l3.5 2 3.5-2" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"/>
+      </svg>`,
+    rocket: `
+      <svg viewBox="0 0 36 36" fill="none">
+        <path d="M22 6c5.5 0 8 2.5 8 8-3.5 5.5-8 10-13.5 12.5L11 21c2.5-5.5 7-10 11-15Z" fill="#BAE6FD" stroke="#1D6396" stroke-width="2" stroke-linejoin="round"/>
+        <circle cx="22" cy="14" r="2.6" fill="#FFFFFF" stroke="#1D6396" stroke-width="1.8"/>
+        <path d="M11 21l-4 1 3-6M16.5 26.5l-1 4 6-3" fill="#FDE68A" stroke="#D97706" stroke-width="1.6" stroke-linejoin="round"/>
+        <path d="M7 29l4-4" stroke="#EF4444" stroke-width="2.4" stroke-linecap="round"/>
+      </svg>`,
+    shield: `
+      <svg viewBox="0 0 36 36" fill="none">
+        <path d="M18 4.5l11 4.5v8.5c0 6.8-4.7 11.7-11 14-6.3-2.3-11-7.2-11-14V9l11-4.5Z" fill="#E9D5FF" stroke="#7C3AED" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M13 18.5l3.2 3.2L23.5 14" stroke="#5B21B6" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`,
+    trophy: `
+      <svg viewBox="0 0 36 36" fill="none">
+        <path d="M10 7h16v8a8 8 0 0 1-16 0V7Z" fill="#FDE68A" stroke="#B45309" stroke-width="2"/>
+        <path d="M10 10H6.5a2.5 2.5 0 0 0 2.5 5H10M26 10h3.5a2.5 2.5 0 0 1-2.5 5H26" stroke="#B45309" stroke-width="1.9" stroke-linecap="round"/>
+        <path d="M18 23v5M12.5 30h11" stroke="#9A3F2E" stroke-width="2.4" stroke-linecap="round"/>
+        <path d="M18 10l1.3 2.7 3 .4-2.2 2 .5 3-2.6-1.4-2.6 1.4.5-3-2.2-2 3-.4L18 10Z" fill="#EA580C"/>
+      </svg>`
+  };
+
+  function buildStudentMissions(cur, st) {
+    const today = Store.getToday();
+    const checkedToday = cur.attendanceDates.includes(today);
+    const streak = Store.calcStreak(cur.attendanceDates);
+    const act = Store.getDailyActivity(cur.id, today);
+
+    const classAssignments = (st.assignments || []).filter(
+      (as) => as.className === 'Tất cả' || as.className === cur.className
+    );
+    const doneAssignCount = classAssignments.filter((as) => as.completedBy.includes(cur.id)).length;
+    const totalAssignCount = Math.max(1, classAssignments.length);
+    const nextPendingAs = classAssignments.find((as) => !as.completedBy.includes(cur.id));
+    const badgeCount = (cur.badges || []).length;
+
+    const todayMissions = [
+      {
+        id: 'm-day-checkin',
+        icon: MISSION_SVG.checkin,
+        tone: 'm-mint',
+        title: 'Điểm danh chuyên cần hôm nay',
+        desc: checkedToday
+          ? `Tuyệt vời! Em đã giữ vững chuỗi ${streak} ngày liên tiếp.`
+          : 'Chạm điểm danh 1 giây để cộng +1đ chuyên cần và nối dài chuỗi streak.',
+        curVal: checkedToday ? 1 : 0,
+        targetVal: 1,
+        progressLabel: checkedToday ? '1/1 xong' : '0/1 chưa làm',
+        done: checkedToday,
+        reward: '+1đ chuyên cần',
+        actionLabel: 'Điểm danh ngay',
+        actionType: 'checkin'
+      },
+      {
+        id: 'm-day-theory',
+        icon: MISSION_SVG.theory,
+        tone: 'm-sky',
+        title: `Ôn 1 chuyên đề Lý thuyết Khối ${cur.grade}`,
+        desc: 'Đọc khung phân cấp ý chính – ý phụ & xem Sơ đồ tư duy (Mindmap).',
+        curVal: act.studiedTheory ? 1 : 0,
+        targetVal: 1,
+        progressLabel: act.studiedTheory ? '1/1 bài' : '0/1 bài',
+        done: !!act.studiedTheory,
+        reward: 'Ghi nhớ trọng tâm',
+        actionLabel: 'Học Lý thuyết →',
+        actionType: 'goto-grade-theory',
+        grade: cur.grade
+      },
+      {
+        id: 'm-day-quiz',
+        icon: MISSION_SVG.quiz,
+        tone: 'm-amber',
+        title: nextPendingAs ? `Làm bài: ${nextPendingAs.title}` : 'Luyện 1 lượt Trắc nghiệm Địa lí',
+        desc: nextPendingAs
+          ? `Bài cô giao (${typeLabel(nextPendingAs.type)}) · Hạn ${formatDateVN(nextPendingAs.deadline)}`
+          : 'Rèn tốc độ chọn đáp án chuẩn ma trận TN THPT.',
+        curVal: act.practicedQuiz ? 1 : 0,
+        targetVal: 1,
+        progressLabel: act.practicedQuiz ? '1/1 lượt' : '0/1 lượt',
+        done: !!act.practicedQuiz,
+        reward: '+10đ luyện tập',
+        actionLabel: 'Làm ngay →',
+        actionType: 'goto',
+        route: nextPendingAs ? nextPendingAs.type : 'trac-nghiem'
+      },
+      {
+        id: 'm-day-atlat',
+        icon: MISSION_SVG.atlat,
+        tone: 'm-mint',
+        title: 'Tra cứu 1 trang Atlat 2025 hoặc Biểu đồ',
+        desc: 'Luyện kỹ năng đọc nhanh 31 trang Atlat sau sáp nhập & 4 dạng biểu đồ.',
+        curVal: act.exploredAtlat ? 1 : 0,
+        targetVal: 1,
+        progressLabel: act.exploredAtlat ? '1/1 trang' : '0/1 trang',
+        done: !!act.exploredAtlat,
+        reward: 'Kỹ năng Atlat',
+        actionLabel: 'Mở Atlat →',
+        actionType: 'goto',
+        route: 'kho-hinh-anh'
+      }
+    ];
+
+    const weekMissions = [
+      {
+        id: 'm-week-assign',
+        icon: MISSION_SVG.assign,
+        tone: 'm-sky',
+        title: 'Hoàn thành bài tập giáo viên giao trong tuần',
+        desc: nextPendingAs
+          ? `Còn bài "${nextPendingAs.title}" đang chờ em nộp.`
+          : 'Em đã hoàn tất toàn bộ bài tập được giao tuần này!',
+        curVal: doneAssignCount,
+        targetVal: totalAssignCount,
+        progressLabel: `${doneAssignCount}/${totalAssignCount} bài`,
+        done: doneAssignCount >= totalAssignCount,
+        reward: '+2đ đúng hạn',
+        actionLabel: 'Làm bài giao →',
+        actionType: 'goto',
+        route: nextPendingAs ? nextPendingAs.type : 'hoc-sinh'
+      },
+      {
+        id: 'm-week-streak',
+        icon: MISSION_SVG.streak,
+        tone: 'm-coral',
+        title: 'Duy trì chuỗi chuyên cần 5 ngày trong tuần',
+        desc: 'Điểm danh đều đặn mỗi ngày để chạm mốc thưởng 7 ngày (+5đ).',
+        curVal: Math.min(streak, 5),
+        targetVal: 5,
+        progressLabel: `${Math.min(streak, 5)}/5 ngày`,
+        done: streak >= 5,
+        reward: 'Mốc 7 ngày +5đ',
+        actionLabel: checkedToday ? 'Xem lịch →' : 'Điểm danh ngay',
+        actionType: checkedToday ? 'goto' : 'checkin',
+        route: 'hoc-sinh'
+      },
+      {
+        id: 'm-week-points',
+        icon: MISSION_SVG.star,
+        tone: 'm-amber',
+        title: 'Tích lũy 100 điểm học tập tuần này',
+        desc: 'Ghi điểm qua điểm danh, nộp bài đúng hạn và luyện đề đạt điểm cao.',
+        curVal: Math.min(cur.weeklyPoints, 100),
+        targetVal: 100,
+        progressLabel: `${cur.weeklyPoints}/100 đ`,
+        done: cur.weeklyPoints >= 100,
+        reward: 'Top 10 BXH Tuần',
+        actionLabel: 'Kiếm điểm →',
+        actionType: 'goto',
+        route: 'trac-nghiem'
+      },
+      {
+        id: 'm-week-tf',
+        icon: MISSION_SVG.scale,
+        tone: 'm-violet',
+        title: 'Chinh phục dạng Đúng/Sai & Trả lời ngắn',
+        desc: 'Làm chủ cách chấm 0.1–0.25–0.5–1.0đ và bài tập tính toán ≤ 4 kí tự.',
+        curVal: (cur.badges || []).includes('tfmaster') ? 1 : 0,
+        targetVal: 1,
+        progressLabel: (cur.badges || []).includes('tfmaster') ? 'Đã đạt' : 'Đang luyện',
+        done: (cur.badges || []).includes('tfmaster'),
+        reward: 'Huy hiệu Đúng/Sai',
+        actionLabel: 'Luyện Đúng/Sai →',
+        actionType: 'goto',
+        route: 'dung-sai'
+      }
+    ];
+
+    const monthMissions = [
+      {
+        id: 'm-month-points',
+        icon: MISSION_SVG.summit,
+        tone: 'm-coral',
+        title: 'Cán mốc 350 điểm tích lũy trong tháng',
+        desc: 'Bứt phá thứ hạng trên Bảng xếp hạng Tháng của trường.',
+        curVal: Math.min(cur.monthlyPoints, 350),
+        targetVal: 350,
+        progressLabel: `${cur.monthlyPoints}/350 đ`,
+        done: cur.monthlyPoints >= 350,
+        reward: 'Quán quân Tháng',
+        actionLabel: 'Xem BXH →',
+        actionType: 'goto',
+        route: 'hoc-sinh'
+      },
+      {
+        id: 'm-month-count',
+        icon: MISSION_SVG.rocket,
+        tone: 'm-sky',
+        title: 'Hoàn thành ít nhất 15 bài luyện tập tháng này',
+        desc: 'Luyện đều cả Lý thuyết, Trắc nghiệm, Đúng/Sai và Trả lời ngắn.',
+        curVal: Math.min(cur.completedCount, 15),
+        targetVal: 15,
+        progressLabel: `${cur.completedCount}/15 bài`,
+        done: cur.completedCount >= 15,
+        reward: 'Học sinh chăm chỉ',
+        actionLabel: 'Luyện đề →',
+        actionType: 'goto',
+        route: 'trac-nghiem'
+      },
+      {
+        id: 'm-month-badges',
+        icon: MISSION_SVG.shield,
+        tone: 'm-violet',
+        title: 'Sưu tập 4 Huy hiệu Địa lí xuất sắc',
+        desc: 'Mở khóa Chiến binh Atlat, Vua biểu đồ, Thần tốc TN THPT, Streak...',
+        curVal: Math.min(badgeCount, 4),
+        targetVal: 4,
+        progressLabel: `${badgeCount}/4 huy hiệu`,
+        done: badgeCount >= 4,
+        reward: 'Bộ sưu tập VIP',
+        actionLabel: 'Xem huy hiệu →',
+        actionType: 'goto',
+        route: 'hoc-sinh'
+      },
+      {
+        id: 'm-month-avg',
+        icon: MISSION_SVG.trophy,
+        tone: 'm-amber',
+        title: 'Giữ vững điểm trung bình tháng ≥ 8,5',
+        desc: 'Thi thử đề 18–4–6 để nâng điểm trung bình và rèn tâm lý phòng thi.',
+        curVal: Math.min(cur.avgScore, 8.5),
+        targetVal: 8.5,
+        progressLabel: `${cur.avgScore}/8.5 đ`,
+        done: cur.avgScore >= 8.5,
+        reward: 'Vinh danh Xuất sắc',
+        actionLabel: 'Thi thử ngay →',
+        actionType: 'goto',
+        route: 'trac-nghiem'
+      }
+    ];
+
+    return { today: todayMissions, week: weekMissions, month: monthMissions };
+  }
+
+  function renderHomeMissionBoard() {
+    const board = $('#homeMissionBoard');
+    if (!board) return;
+    const st = Store.getState();
+
+    // Khi đang ở chế độ Giáo viên, hiển thị dải xem nhanh chuyển sang học sinh hoặc giao bài
+    if (st.role === 'teacher') {
+      board.classList.add('is-teacher-preview');
+      board.innerHTML = `
+        <div style="display:flex;align-items:center;gap:12px;">
+          <div class="mission-hero-art" style="width:46px;height:46px;border-radius:12px;">${MISSION_SVG.heroScene}</div>
+          <div>
+            <strong style="display:block;color:#143627;">📋 Bảng Nhiệm vụ Học sinh (Hôm nay · Tuần này · Tháng này)</strong>
+            <span class="small muted">Đang hiển thị tự động trên Trang chủ khi học sinh đăng nhập. Cô có thể giao thêm bài tập mới ở góc Giáo viên.</span>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button class="btn btn-outline btn-sm" id="previewAsStudentBtn" type="button">👀 Xem thử góc Học sinh</button>
+          <button class="btn btn-primary btn-sm" data-goto="giao-vien" type="button">➕ Giao bài mới</button>
+        </div>
+      `;
+      $('#previewAsStudentBtn')?.addEventListener('click', () => {
+        st.role = 'student';
+        Store.save();
+        renderHeader();
+        renderHome();
+        toast('Đã chuyển sang giao diện Học sinh để xem Bảng nhiệm vụ!');
+      });
+      return;
+    }
+
+    board.classList.remove('is-teacher-preview');
+    const cur = Store.getCurrentStudent();
+    const groups = buildStudentMissions(cur, st);
+    const activeKey = ['today', 'week', 'month'].includes(ui.missionTab) ? ui.missionTab : 'today';
+
+    const countDone = (arr) => arr.filter((m) => m.done).length;
+    const allMissions = [...groups.today, ...groups.week, ...groups.month];
+    const totalDone = countDone(allMissions);
+    const totalPct = Math.round((totalDone / allMissions.length) * 100);
+    const ringCircum = 2 * Math.PI * 18;
+    const ringOffset = ringCircum * (1 - totalPct / 100);
+
+    const periodDefs = [
+      {
+        key: 'today',
+        cls: 'period-today',
+        title: 'Hôm nay',
+        sub: `Mục tiêu ngày ${formatDateVN(Store.getToday())}`,
+        art: MISSION_SVG.tabToday,
+        barCls: '',
+        heading: '☀️ Nhiệm vụ cần hoàn thành hôm nay',
+        badge: 'Làm mới mỗi ngày'
+      },
+      {
+        key: 'week',
+        cls: 'period-week',
+        title: 'Tuần này',
+        sub: 'Tăng tốc BXH & bài cô giao',
+        art: MISSION_SVG.tabWeek,
+        barCls: 'bar-week',
+        heading: '🚀 Mục tiêu bứt phá tuần này',
+        badge: 'Cập nhật BXH Tuần'
+      },
+      {
+        key: 'month',
+        cls: 'period-month',
+        title: 'Tháng này',
+        sub: 'Chinh phục mốc điểm & huy hiệu',
+        art: MISSION_SVG.tabMonth,
+        barCls: 'bar-month',
+        heading: '🏆 Cột mốc chinh phục tháng này',
+        badge: 'Vinh danh Xuất sắc'
+      }
+    ];
+
+    const activeDef = periodDefs.find((d) => d.key === activeKey);
+    const activeList = groups[activeKey];
+
+    board.innerHTML = `
+      <div class="mission-header">
+        <div class="mission-header-left">
+          <div class="mission-hero-art" aria-hidden="true">${MISSION_SVG.heroScene}</div>
+          <div>
+            <span class="mission-eyebrow">🎯 Bảng nhiệm vụ học tập của em</span>
+            <h2>Chào ${esc(cur.name)} · Lớp ${esc(cur.className)}</h2>
+            <p>Hoàn thành đều các mốc <strong>Hôm nay · Tuần này · Tháng này</strong> để tích điểm thưởng và lên Top 10!</p>
+          </div>
+        </div>
+        <div class="mission-overall-pill">
+          <div class="mission-ring-wrap" aria-hidden="true">
+            <svg viewBox="0 0 44 44">
+              <circle cx="22" cy="22" r="18" fill="none" stroke="#e2efe8" stroke-width="4.5"/>
+              <circle cx="22" cy="22" r="18" fill="none" stroke="#1f8a58" stroke-width="4.5" stroke-linecap="round"
+                stroke-dasharray="${ringCircum.toFixed(1)}" stroke-dashoffset="${ringOffset.toFixed(1)}"/>
+            </svg>
+            <span class="mission-ring-text">${totalPct}%</span>
+          </div>
+          <div class="mission-overall-copy">
+            <strong>${totalDone}/${allMissions.length} nhiệm vụ</strong>
+            <span>${totalDone >= allMissions.length ? 'Xuất sắc tuyệt đối!' : 'Cố lên, em làm rất tốt!'}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="mission-period-tabs" role="tablist" aria-label="Chọn thời gian nhiệm vụ">
+        ${periodDefs
+          .map((p) => {
+            const list = groups[p.key];
+            const dCnt = countDone(list);
+            const pct = Math.round((dCnt / list.length) * 100);
+            return `
+              <button class="mission-period-tab ${p.cls} ${p.key === activeKey ? 'active' : ''}" data-mission-tab="${p.key}" role="tab" aria-selected="${p.key === activeKey}" type="button">
+                <span class="mission-tab-art" aria-hidden="true">${p.art}</span>
+                <span class="mission-tab-meta">
+                  <span class="mission-tab-title-row">
+                    <span class="mission-tab-title">${p.title}</span>
+                    <span class="mission-tab-count">${dCnt}/${list.length}</span>
+                  </span>
+                  <small>${p.sub}</small>
+                  <span class="mission-mini-bar"><span style="width:${pct}%;"></span></span>
+                </span>
+              </button>`;
+          })
+          .join('')}
+      </div>
+
+      <div class="mission-list-wrap">
+        <div class="mission-list-subhead">
+          <strong>${activeDef.heading}</strong>
+          <span class="mission-period-badge ${activeDef.cls}">${activeDef.badge} · ${countDone(activeList)}/${activeList.length} hoàn thành</span>
+        </div>
+
+        <div class="mission-list-grid">
+          ${activeList
+            .map((m) => {
+              const pct = Math.min(100, Math.round((m.curVal / Math.max(1, m.targetVal)) * 100));
+              const ctaBtn = m.done
+                ? `<span class="mission-done-pill">
+                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                     Đã hoàn thành
+                   </span>`
+                : `<button class="btn btn-primary btn-sm" data-mission-act="${esc(m.actionType)}" data-mission-route="${esc(m.route || '')}" data-mission-grade="${esc(m.grade || '')}" type="button">${esc(m.actionLabel)}</button>`;
+              return `
+                <article class="mission-card ${m.done ? 'is-done' : ''}">
+                  <div class="mission-card-top">
+                    <div class="mission-ico-wrap ${m.tone}" aria-hidden="true">${m.icon}</div>
+                    <div class="mission-card-info">
+                      <h3 class="mission-card-title">${esc(m.title)}</h3>
+                      <p class="mission-card-desc">${esc(m.desc)}</p>
+                      <div class="mission-progress-row">
+                        <div class="mission-progress-track">
+                          <div class="mission-progress-fill ${activeDef.barCls}" style="width:${pct}%;"></div>
+                        </div>
+                        <span class="mission-progress-label">${esc(m.progressLabel)}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="mission-card-foot">
+                    <span class="mission-reward-tag">🎁 ${esc(m.reward)}</span>
+                    ${ctaBtn}
+                  </div>
+                </article>`;
+            })
+            .join('')}
+        </div>
+      </div>
+    `;
+
+    $$('[data-mission-tab]', board).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ui.missionTab = btn.dataset.missionTab;
+        renderHomeMissionBoard();
+      });
+    });
+
+    $$('[data-mission-act]', board).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const actType = btn.dataset.missionAct;
+        if (actType === 'checkin') {
+          handleCheckIn();
+        } else if (actType === 'goto-grade-theory') {
+          ui.theoryGrade = btn.dataset.missionGrade || cur.grade || '12';
+          navigate('ly-thuyet');
+        } else if (actType === 'goto' && btn.dataset.missionRoute) {
+          navigate(btn.dataset.missionRoute);
+        }
+      });
+    });
+  }
+
   function renderHome() {
+    renderHomeMissionBoard();
     const st = Store.getState();
     const cur = Store.getCurrentStudent();
     const today = Store.getToday();
@@ -2743,16 +3269,20 @@
   // ==================== MASTER VIEW RENDERER ====================
   function renderCurrentView() {
     if (ui.route === 'home') renderHome();
-    else if (ui.route === 'ly-thuyet') renderTheory();
-    else if (ui.route === 'trac-nghiem') {
+    else if (ui.route === 'ly-thuyet') {
+      if (Store.getState().role === 'student') Store.markDailyActivity('studiedTheory');
+      renderTheory();
+    } else if (ui.route === 'trac-nghiem') {
       renderTeacherExamsBanner();
       populateMcqTopics();
       renderMcqWorkspace();
       renderMcqAnalytics();
     } else if (ui.route === 'dung-sai') renderTrueFalse();
     else if (ui.route === 'tra-loi-ngan') renderShortAnswer();
-    else if (ui.route === 'kho-hinh-anh') switchMediaSub(ui.mediaSub);
-    else if (ui.route === 'hoc-sinh') renderStudentHub();
+    else if (ui.route === 'kho-hinh-anh') {
+      if (Store.getState().role === 'student') Store.markDailyActivity('exploredAtlat');
+      switchMediaSub(ui.mediaSub);
+    } else if (ui.route === 'hoc-sinh') renderStudentHub();
     else if (ui.route === 'giao-vien') renderTeacher();
   }
 
@@ -2820,7 +3350,8 @@
       $('#loginStudentPass').value = '';
       $('#accountPanel').classList.add('hidden');
       renderHeader();
-      renderCurrentView();
+      ui.missionTab = 'today';
+      navigate('home');
       toast(`🎉 Chào mừng ${student.name} (${student.className}) đăng nhập!`, 'success');
     });
 

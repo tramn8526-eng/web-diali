@@ -3096,3 +3096,538 @@ code {
     width: 100%;
   }
 }
+
+/* ==================== BẢNG NHIỆM VỤ HỌC TẬP (HÔM NAY · TUẦN NÀY · THÁNG NÀY) ==================== */
+.mission-board {
+  background: var(--surface);
+  border: 1px solid #d5e8dd;
+  border-radius: 20px;
+  box-shadow: 0 12px 30px rgba(27, 94, 65, 0.08);
+  margin: 0 0 22px;
+  overflow: hidden;
+  position: relative;
+}
+
+.mission-board.is-teacher-preview {
+  padding: 14px 18px;
+  background: linear-gradient(120deg, #f3faf6 0%, #eef5fb 100%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.mission-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 22px;
+  background: linear-gradient(125deg, #e9faef 0%, #eaf4fd 54%, #fff6e6 100%);
+  border-bottom: 1px solid #ddebe3;
+}
+
+.mission-header-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.mission-hero-art {
+  width: 60px;
+  height: 60px;
+  border-radius: 16px;
+  background: linear-gradient(145deg, #ffffff 0%, #eaf8f0 100%);
+  border: 1.5px solid #bfe4cf;
+  box-shadow: 0 6px 14px rgba(31, 122, 82, 0.12);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.mission-hero-art svg {
+  width: 46px;
+  height: 46px;
+}
+
+.mission-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #1f7a52;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid #c6e8d5;
+  padding: 3px 10px;
+  border-radius: 999px;
+  margin-bottom: 4px;
+}
+
+.mission-header h2 {
+  font-size: clamp(1.12rem, 2.2vw, 1.38rem);
+  font-weight: 800;
+  color: #143627;
+  margin: 0 0 2px;
+  line-height: 1.25;
+}
+
+.mission-header p {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #466457;
+}
+
+.mission-overall-pill {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #d2e7db;
+  border-radius: 14px;
+  padding: 10px 14px;
+  box-shadow: 0 4px 12px rgba(20, 54, 39, 0.06);
+  flex-shrink: 0;
+}
+
+.mission-ring-wrap {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.mission-ring-wrap svg {
+  width: 46px;
+  height: 46px;
+  transform: rotate(-90deg);
+}
+
+.mission-ring-text {
+  position: absolute;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #1a5c3e;
+  font-family: var(--font-mono);
+}
+
+.mission-overall-copy strong {
+  display: block;
+  font-size: 0.9rem;
+  color: #153526;
+}
+
+.mission-overall-copy span {
+  font-size: 0.77rem;
+  color: #537164;
+}
+
+/* 3 Tab chuyển đổi: Hôm nay · Tuần này · Tháng này */
+.mission-period-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  padding: 16px 22px 6px;
+  background: #fbfdfc;
+}
+
+.mission-period-tab {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1.5px solid var(--border);
+  background: #ffffff;
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+}
+
+.mission-period-tab:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.07);
+}
+
+.mission-tab-art {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.mission-tab-art svg {
+  width: 34px;
+  height: 34px;
+}
+
+.mission-tab-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.mission-tab-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.mission-tab-title {
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.mission-tab-count {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: var(--ink-2);
+}
+
+.mission-tab-meta small {
+  display: block;
+  font-size: 0.76rem;
+  color: var(--muted);
+  margin: 2px 0 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mission-mini-bar {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: #e9eef2;
+  overflow: hidden;
+}
+
+.mission-mini-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.35s ease;
+}
+
+/* Bảng màu riêng từng mốc thời gian */
+.mission-period-tab.period-today .mission-tab-art {
+  background: linear-gradient(145deg, #e7faef, #fef4d9);
+}
+.mission-period-tab.period-today .mission-mini-bar > span {
+  background: linear-gradient(90deg, #1f8a58, #38b377);
+}
+.mission-period-tab.period-today.active {
+  border-color: #218858;
+  background: linear-gradient(135deg, #f1fcf6 0%, #fffdf6 100%);
+  box-shadow: 0 8px 20px rgba(33, 136, 88, 0.14);
+}
+.mission-period-tab.period-today.active .mission-tab-count {
+  background: #dcf5e7;
+  color: #166641;
+}
+
+.mission-period-tab.period-week .mission-tab-art {
+  background: linear-gradient(145deg, #e7f3fe, #e3f8f9);
+}
+.mission-period-tab.period-week .mission-mini-bar > span {
+  background: linear-gradient(90deg, #25639a, #3294d8);
+}
+.mission-period-tab.period-week.active {
+  border-color: #25639a;
+  background: linear-gradient(135deg, #f0f7fe 0%, #f5fcff 100%);
+  box-shadow: 0 8px 20px rgba(37, 99, 154, 0.14);
+}
+.mission-period-tab.period-week.active .mission-tab-count {
+  background: #dcecfb;
+  color: #1c4e7c;
+}
+
+.mission-period-tab.period-month .mission-tab-art {
+  background: linear-gradient(145deg, #fdeee8, #fef4dc);
+}
+.mission-period-tab.period-month .mission-mini-bar > span {
+  background: linear-gradient(90deg, #a84432, #e07b39);
+}
+.mission-period-tab.period-month.active {
+  border-color: #b44a36;
+  background: linear-gradient(135deg, #fef5f2 0%, #fffaf2 100%);
+  box-shadow: 0 8px 20px rgba(180, 74, 54, 0.14);
+}
+.mission-period-tab.period-month.active .mission-tab-count {
+  background: #fbe4dc;
+  color: #933625;
+}
+
+/* Danh sách thẻ nhiệm vụ */
+.mission-list-wrap {
+  padding: 14px 22px 20px;
+  background: #fbfdfc;
+}
+
+.mission-list-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.mission-list-subhead strong {
+  font-size: 0.94rem;
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.mission-period-badge {
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.mission-period-badge.period-today { background: #e2f7ec; color: #196b45; }
+.mission-period-badge.period-week  { background: #e3f1fc; color: #1d578a; }
+.mission-period-badge.period-month { background: #fce9e2; color: #9a3c2a; }
+
+.mission-list-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 13px;
+}
+
+.mission-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  background: #ffffff;
+  border: 1.5px solid #e3ece7;
+  border-radius: 15px;
+  padding: 15px 16px;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.mission-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.06);
+  border-color: #c5dfd0;
+}
+
+.mission-card.is-done {
+  background: linear-gradient(135deg, #f3fcf7 0%, #ffffff 100%);
+  border-color: #9ed9b9;
+}
+
+.mission-card-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+}
+
+.mission-ico-wrap {
+  width: 50px;
+  height: 50px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  border: 1px solid transparent;
+}
+
+.mission-ico-wrap svg {
+  width: 34px;
+  height: 34px;
+}
+
+.mission-ico-wrap.m-mint   { background: linear-gradient(145deg, #e5f9ee, #d1f4e1); border-color: #b3e8cb; }
+.mission-ico-wrap.m-sky    { background: linear-gradient(145deg, #e6f4fe, #d5ebfc); border-color: #b7daf7; }
+.mission-ico-wrap.m-amber  { background: linear-gradient(145deg, #fef5e0, #fde8be); border-color: #f4d28f; }
+.mission-ico-wrap.m-coral  { background: linear-gradient(145deg, #fdece7, #fad9cf); border-color: #f2bfb0; }
+.mission-ico-wrap.m-violet { background: linear-gradient(145deg, #f0ecfe, #e4dcfb); border-color: #cfc1f5; }
+
+.mission-card-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.mission-card-title {
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--ink);
+  margin: 0 0 3px;
+  line-height: 1.32;
+}
+
+.mission-card-desc {
+  font-size: 0.81rem;
+  color: var(--muted);
+  margin: 0 0 9px;
+  line-height: 1.45;
+}
+
+.mission-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mission-progress-track {
+  flex: 1;
+  height: 8px;
+  border-radius: 999px;
+  background: #eaf0ed;
+  overflow: hidden;
+}
+
+.mission-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #279460, #4cc388);
+  transition: width 0.35s ease;
+}
+
+.mission-progress-fill.bar-week {
+  background: linear-gradient(90deg, #25639a, #3ea2e8);
+}
+
+.mission-progress-fill.bar-month {
+  background: linear-gradient(90deg, #b04632, #e58a40);
+}
+
+.mission-progress-label {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.mission-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed #e5ece8;
+}
+
+.mission-reward-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #8c5a14;
+  background: #fef6e4;
+  border: 1px solid #f5dfa8;
+  padding: 4px 9px;
+  border-radius: 999px;
+}
+
+.mission-done-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #166b43;
+  background: #dcf5e7;
+  border: 1px solid #a6e1c0;
+  padding: 5px 11px;
+  border-radius: 999px;
+}
+
+@media (max-width: 760px) {
+  .mission-header {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 15px;
+    gap: 12px;
+  }
+
+  .mission-overall-pill {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .mission-period-tabs {
+    padding: 12px 12px 4px;
+    gap: 8px;
+  }
+
+  .mission-period-tab {
+    padding: 10px 6px;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 6px;
+  }
+
+  .mission-tab-art {
+    width: 38px;
+    height: 38px;
+  }
+
+  .mission-tab-art svg {
+    width: 28px;
+    height: 28px;
+  }
+
+  .mission-tab-meta {
+    width: 100%;
+  }
+
+  .mission-tab-title-row {
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .mission-tab-meta small {
+    display: none;
+  }
+
+  .mission-tab-title {
+    font-size: 0.82rem;
+  }
+
+  .mission-list-wrap {
+    padding: 12px 12px 16px;
+  }
+
+  .mission-list-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .mission-card {
+    padding: 13px;
+  }
+
+  .mission-card-foot {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .mission-card-foot .btn {
+    width: 100%;
+  }
+}

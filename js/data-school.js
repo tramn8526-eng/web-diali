@@ -304,6 +304,7 @@ window.SchoolStore = (function () {
       assignments,
       customLessons: [],
       customExams: [],
+      dailyActivity: {},
       highlights: {},
       notes: {},
       topicStats: {
@@ -442,8 +443,30 @@ window.SchoolStore = (function () {
     if (scoreOn10 >= 8 && !st.badges.includes('speed')) {
       st.badges.push('speed');
     }
+    markDailyActivity('practicedQuiz');
     save();
     return { earned, completedOnTime };
+  }
+
+  function getDailyActivity(studentId, dateStr) {
+    const sid = studentId || getCurrentStudent().id;
+    const d = dateStr || getToday();
+    if (!state.dailyActivity || typeof state.dailyActivity !== 'object') {
+      state.dailyActivity = {};
+    }
+    const key = `${sid}_${d}`;
+    if (!state.dailyActivity[key]) {
+      state.dailyActivity[key] = { studiedTheory: false, practicedQuiz: false, exploredAtlat: false };
+    }
+    return state.dailyActivity[key];
+  }
+
+  function markDailyActivity(field) {
+    const act = getDailyActivity();
+    if (act[field]) return false;
+    act[field] = true;
+    save();
+    return true;
   }
 
   function getPendingAssignmentsFor(student) {
@@ -636,6 +659,8 @@ window.SchoolStore = (function () {
     checkInToday,
     awardBadge,
     recordPracticeResult,
+    getDailyActivity,
+    markDailyActivity,
     getPendingAssignmentsFor,
     addStudentWithCreds,
     bulkUpsertStudents,
