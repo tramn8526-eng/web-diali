@@ -13,6 +13,7 @@
 
   const ui = {
     route: 'home',
+    missionTab: 'today',
     theoryGrade: '12',
     theorySearch: '',
     activeLessonId: THEORY[0] ? THEORY[0].id : null,
@@ -28,6 +29,11 @@
     mcqTimeLeft: 0,
     isFullMock: false,
     activeCustomExam: null, // đề 18-4-6 do giáo viên tải lên từ file Word
+    examSessionId: null,
+    examViolationCount: 0,
+    examViolationEvents: [],
+    examViolationRecordId: null,
+    lastViolationTs: 0,
     mockTfList: [],
     mockSaList: [],
     mockTfAnswers: {},
@@ -43,11 +49,14 @@
 
     mediaSub: 'atlas',
     atlasSearch: '',
+    atlasCat: 'all',
+    atlasShowHotspots: true,
     activeAtlasId: ATLAS[0] ? ATLAS[0].id : null,
     atlasQuizMode: false,
     atlasZoom: 1,
     atlasPanX: 0,
     atlasPanY: 0,
+    provinceQuery: '',
     atlasVisitedCharts: new Set(),
     activeChartId: CHARTS[0] ? CHARTS[0].id : null,
     galleryCat: 'all',
@@ -57,6 +66,10 @@
     selectedUploadClass: '12A1',
     teacherClassFilter: 'all',
     teacherSearch: '',
+    reportClass: 'all',
+    reportType: 'theory', // 'theory' | 'attendance' | 'exams'
+    reportSearch: '',
+    lastLoggedTheoryKey: '',
     excelPreviewRows: [],
     pendingTheoryDraft: null,
     pendingExamDraft: null
@@ -149,6 +162,10 @@
   function navigate(route) {
     const valid = ['home', 'ly-thuyet', 'trac-nghiem', 'dung-sai', 'tra-loi-ngan', 'kho-hinh-anh', 'hoc-sinh', 'giao-vien'];
     if (!valid.includes(route)) route = 'home';
+    // Nếu học sinh đang trong chế độ thi thử 35 phút mà mở mục khác (VD: Lý thuyết, Atlat) -> báo đỏ phạm quy
+    if (ui.route === 'trac-nghiem' && route !== 'trac-nghiem' && isExamMonitoringActive()) {
+      triggerExamViolation('Rời phòng thi sang mục khác để tra cứu tài liệu');
+    }
     ui.route = route;
     if (window.location.hash !== '#' + route) {
       history.replaceState(null, '', '#' + route);
@@ -196,6 +213,13 @@
       .map((s) => `<option value="${esc(s.id)}" ${s.id === st.currentStudentId ? 'selected' : ''}>${esc(s.accountId)} · ${esc(s.name)} (${esc(s.className)})</option>`)
       .join('');
 
+    const syncInfo = $('#loginSyncInfo');
+    if (syncInfo) {
+      const clsCnt = Store.getUniqueClasses().length;
+      const customL = (st.customLessons || []).length;
+      syncInfo.textContent = `✅ Đang có ${st.students.length} tài khoản học sinh (${clsCnt} lớp)${customL ? ` · ${customL} bài GV tải lên` : ''}`;
+    }
+
     $$('.role-tab').forEach((btn) => btn.classList.toggle('active', btn.dataset.role === st.role));
     $('#studentPickerWrap').classList.toggle('hidden', st.role !== 'student');
     $('#teacherInfoWrap').classList.toggle('hidden', st.role !== 'teacher');
@@ -213,8 +237,8 @@
     if (st.role === 'student') {
       if (!cur.attendanceDates.includes(today)) {
         items.push({
-          title: '📅 Chưa điểm danh hôm nay',
-          meta: 'Điểm danh ngay để cộng +1 điểm chuyên cần và giữ chuỗi streak!',
+          title: '🔥 Chưa giữ chuỗi đăng nhập hôm nay',
+          meta: 'Đăng nhập giữ chuỗi ngay để cộng +1đ và không bị đứt chuỗi streak!',
           level: 'urgent',
           actionRoute: 'hoc-sinh'
         });
@@ -232,8 +256,14 @@
       });
     }
 
-    st.customNotifications.slice(0, 5).forEach((n) => {
-      items.push({ title: n.title, meta: n.meta, level: n.level || '', actionRoute: 'hoc-sinh' });
+    st.customNotifications.slice(0, 6).forEach((n) => {
+      items.push({
+        title: n.title,
+        meta: n.meta,
+        level: n.level || '',
+        actionRoute: n.actionRoute || 'hoc-sinh',
+        isViolation: Boolean(n.violationId)
+      });
     });
 
     return items;
@@ -255,7 +285,7 @@
     list.innerHTML = items
       .map(
         (it) => `
-        <div class="notif-item ${esc(it.level)}" data-goto="${esc(it.actionRoute || '')}" style="cursor:pointer;">
+        <div class="notif-item ${esc(it.level)}" data-goto="${esc(it.actionRoute || '')}" ${it.isViolation ? 'data-open-violations="1"' : ''} style="cursor:pointer;">
           <strong>${esc(it.title)}</strong>
           <span class="muted small">${esc(it.meta)}</span>
         </div>`
@@ -264,7 +294,539 @@
   }
 
   // ==================== 1. TRANG CHỦ ====================
+  const MISSION_SVG = {
+    heroScene: `
+      <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="48" cy="15" r="8" fill="#FDE68A" stroke="#D97706" stroke-width="2"/>
+        <path d="M48 4v3M48 23v3M37 15h3M56 15h3M40.5 7.5l2 2M53.5 20.5l2 2" stroke="#D97706" stroke-width="1.8" stroke-linecap="round"/>
+        <rect x="8" y="14" width="34" height="42" rx="7" fill="#FFFFFF" stroke="#1F7A52" stroke-width="2.2"/>
+        <rect x="17" y="10" width="16" height="8" rx="3.5" fill="#A7F3D0" stroke="#1F7A52" stroke-width="2"/>
+        <path d="M15 28l3 3 6-6" stroke="#16A34A" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M28 28h8" stroke="#1F7A52" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M15 38l3 3 6-6" stroke="#2563EB" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M28 38h8" stroke="#2563EB" stroke-width="2.2" stroke-linecap="round"/>
+        <circle cx="18" cy="48" r="2.6" fill="#F59E0B"/>
+        <path d="M25 48h11" stroke="#D97706" stroke-width="2.2" stroke-linecap="round"/>
+        <circle cx="47" cy="44" r="11" fill="#DBEAFE" stroke="#255B8A" stroke-width="2.2"/>
+        <path d="M47 36l2.4 5.2 5.6.8-4 4 .9 5.5L47 48.8l-4.9 2.7.9-5.5-4-4 5.6-.8L47 36Z" fill="#F59E0B" stroke="#B45309" stroke-width="1.4" stroke-linejoin="round"/>
+      </svg>`,
+    tabToday: `
+      <svg viewBox="0 0 40 40" fill="none">
+        <circle cx="20" cy="20" r="9" fill="#FDE68A" stroke="#D97706" stroke-width="2.2"/>
+        <path d="M20 5v4M20 31v4M5 20h4M31 20h4M9.4 9.4l2.8 2.8M27.8 27.8l2.8 2.8M30.6 9.4l-2.8 2.8M12.2 27.8l-2.8 2.8" stroke="#E08B22" stroke-width="2.2" stroke-linecap="round"/>
+        <circle cx="29" cy="29" r="7" fill="#22C55E" stroke="#FFFFFF" stroke-width="2"/>
+        <path d="M26 29l2 2 4-4" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`,
+    tabWeek: `
+      <svg viewBox="0 0 40 40" fill="none">
+        <rect x="5" y="8" width="30" height="26" rx="6" fill="#DBEAFE" stroke="#255B8A" stroke-width="2.2"/>
+        <path d="M5 16h30" stroke="#255B8A" stroke-width="2"/>
+        <path d="M13 5v6M27 5v6" stroke="#255B8A" stroke-width="2.4" stroke-linecap="round"/>
+        <rect x="11" y="20" width="5" height="5" rx="1.5" fill="#38BDF8"/>
+        <rect x="18" y="20" width="5" height="5" rx="1.5" fill="#38BDF8"/>
+        <rect x="25" y="20" width="5" height="5" rx="1.5" fill="#2563EB"/>
+        <path d="M11 29h14" stroke="#1D4ED8" stroke-width="2.2" stroke-linecap="round"/>
+      </svg>`,
+    tabMonth: `
+      <svg viewBox="0 0 40 40" fill="none">
+        <path d="M11 10h18v8a9 9 0 0 1-18 0v-8Z" fill="#FDE68A" stroke="#B45309" stroke-width="2.2"/>
+        <path d="M11 13H7a3 3 0 0 0 3 6h1M29 13h4a3 3 0 0 1-3 6h-1" stroke="#B45309" stroke-width="2" stroke-linecap="round"/>
+        <path d="M20 27v5M14 34h12" stroke="#9A3F2E" stroke-width="2.4" stroke-linecap="round"/>
+        <path d="M20 12.5l1.5 3.1 3.4.5-2.5 2.4.6 3.4-3-1.6-3 1.6.6-3.4-2.5-2.4 3.4-.5L20 12.5Z" fill="#EA580C"/>
+      </svg>`,
+    checkin: `
+      <svg viewBox="0 0 36 36" fill="none">
+        <rect x="5" y="7" width="26" height="24" rx="5" fill="#FFFFFF" stroke="#1F7A52" stroke-width="2"/>
+        <path d="M5 14h26" stroke="#1F7A52" stroke-width="1.8"/>
+        <path d="M12 4v5M24 4v5" stroke="#1F7A52" stroke-width="2.2" stroke-linecap="round"/>
+        <circle cx="18" cy="22.5" r="5.5" fill="#BBF7D0"/>
+        <path d="M15 22.5l2.2 2.2 4.3-4.4" stroke="#15803D" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`,
+    theory: `
+      <svg viewBox="0 0 36 36" fill="none">
+        <path d="M5 9.5A3.5 3.5 0 0 1 8.5 6H17v22H8.5A3.5 3.5 0 0 0 5 31V9.5Z" fill="#BAE6FD" stroke="#1D6396" stroke-width="2"/>
+        <path d="M31 9.5A3.5 3.5 0 0 0 27.5 6H19v22h8.5A3.5 3.5 0 0 1 31 31V9.5Z" fill="#FFFFFF" stroke="#1D6396" stroke-width="2"/>
+        <path d="M22 12h6M22 16h6M22 20h4" stroke="#2563EB" stroke-width="1.8" stroke-linecap="round"/>
+        <path d="M11 6v8l2-1.8L15 14V6" fill="#F59E0B" stroke="#B45309" stroke-width="1.4" stroke-linejoin="round"/>
+      </svg>`,
+    quiz: `
+      <svg viewBox="0 0 36 36" fill="none">
+        <circle cx="18" cy="18" r="12.5" fill="#FEF3C7" stroke="#D97706" stroke-width="2"/>
+        <circle cx="18" cy="18" r="7.5" fill="#FFFFFF" stroke="#EA580C" stroke-width="2"/>
+        <circle cx="18" cy="18" r="3" fill="#DC2626"/>
+        <path d="M27 9l-7 7" stroke="#9A3F2E" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M25 6l5 1-1 5-4-6Z" fill="#EF4444"/>
+      </svg>`,
+    atlat: `
+      <svg viewBox="0 0 36 36" fill="none">
+        <polygon points="4,9 13,6 23,10 32,7 32,27 23,30 13,26 4,29" fill="#DCFCE7" stroke="#1F7A52" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M13 6v20M23 10v20" stroke="#1F7A52" stroke-width="1.7"/>
+        <circle cx="23.5" cy="16.5" r="4.5" fill="#FFFFFF" stroke="#D97706" stroke-width="2"/>
+        <path d="M27 20l4 4" stroke="#D97706" stroke-width="2.4" stroke-linecap="round"/>
+      </svg>`,
+    assign: `
+      <svg viewBox="0 0 36 36" fill="none">
+        <rect x="7" y="6" width="22" height="25" rx="4.5" fill="#FFFFFF" stroke="#255B8A" stroke-width="2"/>
+        <rect x="13" y="3.5" width="10" height="5" rx="2.5" fill="#93C5FD" stroke="#255B8A" stroke-width="1.8"/>
+        <path d="M12 15h12M12 20h12M12 25h7" stroke="#2563EB" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="26" cy="26" r="5" fill="#F59E0B" stroke="#FFFFFF" stroke-width="1.8"/>
+        <path d="M24 26l1.5 1.5 3-3" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`,
+    streak: `
+      <svg viewBox="0 0 36 36" fill="none">
+        <path d="M18 4c1 6-4.5 9-4.5 14.5a6.5 6.5 0 0 0 13 0c0-3.8-2.2-6.8-3.8-9-1.4 3-3.5 3-3.5 0 0-2-.5-3.8-1.2-5.5Z" fill="#FED7AA" stroke="#EA580C" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M18 16c-.8 2.4-2.5 3.6-2.5 6a3.5 3.5 0 0 0 7 0c0-2-1.5-4-4.5-6Z" fill="#F59E0B"/>
+        <path d="M10 30h16" stroke="#EA580C" stroke-width="2.2" stroke-linecap="round"/>
+      </svg>`,
+    star: `
+      <svg viewBox="0 0 36 36" fill="none">
+        <path d="M18 4.5l3.9 7.9 8.7 1.3-6.3 6.1 1.5 8.7L18 24.4l-7.8 4.1 1.5-8.7-6.3-6.1 8.7-1.3L18 4.5Z" fill="#FDE68A" stroke="#D97706" stroke-width="2" stroke-linejoin="round"/>
+        <circle cx="18" cy="17.5" r="3.2" fill="#FFFFFF" stroke="#B45309" stroke-width="1.6"/>
+      </svg>`,
+    scale: `
+      <svg viewBox="0 0 36 36" fill="none">
+        <path d="M18 7v22M11 29h14M8 12h20" stroke="#6D28D9" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M9 12l-3.5 8h7L9 12ZM27 12l-3.5 8h7L27 12Z" fill="#DDD6FE" stroke="#6D28D9" stroke-width="1.8" stroke-linejoin="round"/>
+        <circle cx="18" cy="7" r="2.6" fill="#A78BFA" stroke="#6D28D9" stroke-width="1.8"/>
+      </svg>`,
+    summit: `
+      <svg viewBox="0 0 36 36" fill="none">
+        <path d="M4 29L15 11l6.5 9.5 4-5.5L32 29H4Z" fill="#FED7AA" stroke="#9A3F2E" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M15 11v-6h8l-2 3 2 3h-8" fill="#EF4444" stroke="#9A3F2E" stroke-width="1.6" stroke-linejoin="round"/>
+        <path d="M11.5 17l3.5 2 3.5-2" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"/>
+      </svg>`,
+    rocket: `
+      <svg viewBox="0 0 36 36" fill="none">
+        <path d="M22 6c5.5 0 8 2.5 8 8-3.5 5.5-8 10-13.5 12.5L11 21c2.5-5.5 7-10 11-15Z" fill="#BAE6FD" stroke="#1D6396" stroke-width="2" stroke-linejoin="round"/>
+        <circle cx="22" cy="14" r="2.6" fill="#FFFFFF" stroke="#1D6396" stroke-width="1.8"/>
+        <path d="M11 21l-4 1 3-6M16.5 26.5l-1 4 6-3" fill="#FDE68A" stroke="#D97706" stroke-width="1.6" stroke-linejoin="round"/>
+        <path d="M7 29l4-4" stroke="#EF4444" stroke-width="2.4" stroke-linecap="round"/>
+      </svg>`,
+    shield: `
+      <svg viewBox="0 0 36 36" fill="none">
+        <path d="M18 4.5l11 4.5v8.5c0 6.8-4.7 11.7-11 14-6.3-2.3-11-7.2-11-14V9l11-4.5Z" fill="#E9D5FF" stroke="#7C3AED" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M13 18.5l3.2 3.2L23.5 14" stroke="#5B21B6" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`,
+    trophy: `
+      <svg viewBox="0 0 36 36" fill="none">
+        <path d="M10 7h16v8a8 8 0 0 1-16 0V7Z" fill="#FDE68A" stroke="#B45309" stroke-width="2"/>
+        <path d="M10 10H6.5a2.5 2.5 0 0 0 2.5 5H10M26 10h3.5a2.5 2.5 0 0 1-2.5 5H26" stroke="#B45309" stroke-width="1.9" stroke-linecap="round"/>
+        <path d="M18 23v5M12.5 30h11" stroke="#9A3F2E" stroke-width="2.4" stroke-linecap="round"/>
+        <path d="M18 10l1.3 2.7 3 .4-2.2 2 .5 3-2.6-1.4-2.6 1.4.5-3-2.2-2 3-.4L18 10Z" fill="#EA580C"/>
+      </svg>`
+  };
+
+  function buildStudentMissions(cur, st) {
+    const today = Store.getToday();
+    const checkedToday = cur.attendanceDates.includes(today);
+    const streak = Store.calcStreak(cur.attendanceDates);
+    const act = Store.getDailyActivity(cur.id, today);
+
+    const classAssignments = (st.assignments || []).filter(
+      (as) => as.className === 'Tất cả' || as.className === cur.className
+    );
+    const doneAssignCount = classAssignments.filter((as) => as.completedBy.includes(cur.id)).length;
+    const totalAssignCount = Math.max(1, classAssignments.length);
+    const nextPendingAs = classAssignments.find((as) => !as.completedBy.includes(cur.id));
+    const badgeCount = (cur.badges || []).length;
+
+    const todayMissions = [
+      {
+        id: 'm-day-checkin',
+        icon: MISSION_SVG.streak,
+        tone: 'm-coral',
+        title: 'Đăng nhập giữ chuỗi hôm nay',
+        desc: checkedToday
+          ? `Tuyệt vời! Em đã giữ vững chuỗi ${streak} ngày đăng nhập liên tiếp.`
+          : 'Tự động giữ chuỗi khi đăng nhập mỗi ngày hoặc chạm nút bên dưới (+1đ).',
+        curVal: checkedToday ? 1 : 0,
+        targetVal: 1,
+        progressLabel: checkedToday ? '1/1 xong' : '0/1 chưa giữ',
+        done: checkedToday,
+        reward: '+1đ giữ chuỗi',
+        actionLabel: '🔥 Giữ chuỗi ngay',
+        actionType: 'checkin'
+      },
+      {
+        id: 'm-day-theory',
+        icon: MISSION_SVG.theory,
+        tone: 'm-sky',
+        title: `Ôn 1 chuyên đề Lý thuyết Khối ${cur.grade}`,
+        desc: 'Đọc khung phân cấp ý chính – ý phụ & xem Sơ đồ tư duy (Mindmap).',
+        curVal: act.studiedTheory ? 1 : 0,
+        targetVal: 1,
+        progressLabel: act.studiedTheory ? '1/1 bài' : '0/1 bài',
+        done: !!act.studiedTheory,
+        reward: 'Ghi nhớ trọng tâm',
+        actionLabel: 'Học Lý thuyết →',
+        actionType: 'goto-grade-theory',
+        grade: cur.grade
+      },
+      {
+        id: 'm-day-quiz',
+        icon: MISSION_SVG.quiz,
+        tone: 'm-amber',
+        title: nextPendingAs ? `Làm bài: ${nextPendingAs.title}` : 'Luyện 1 lượt Trắc nghiệm Địa lí',
+        desc: nextPendingAs
+          ? `Bài cô giao (${typeLabel(nextPendingAs.type)}) · Hạn ${formatDateVN(nextPendingAs.deadline)}`
+          : 'Rèn tốc độ chọn đáp án chuẩn ma trận TN THPT.',
+        curVal: act.practicedQuiz ? 1 : 0,
+        targetVal: 1,
+        progressLabel: act.practicedQuiz ? '1/1 lượt' : '0/1 lượt',
+        done: !!act.practicedQuiz,
+        reward: '+10đ luyện tập',
+        actionLabel: 'Làm ngay →',
+        actionType: 'goto',
+        route: nextPendingAs ? nextPendingAs.type : 'trac-nghiem'
+      },
+      {
+        id: 'm-day-atlat',
+        icon: MISSION_SVG.atlat,
+        tone: 'm-mint',
+        title: 'Tra cứu 1 trang Atlat 2025 hoặc Biểu đồ',
+        desc: 'Luyện kỹ năng đọc nhanh 31 trang Atlat sau sáp nhập & 4 dạng biểu đồ.',
+        curVal: act.exploredAtlat ? 1 : 0,
+        targetVal: 1,
+        progressLabel: act.exploredAtlat ? '1/1 trang' : '0/1 trang',
+        done: !!act.exploredAtlat,
+        reward: 'Kỹ năng Atlat',
+        actionLabel: 'Mở Atlat →',
+        actionType: 'goto',
+        route: 'kho-hinh-anh'
+      }
+    ];
+
+    const weekMissions = [
+      {
+        id: 'm-week-assign',
+        icon: MISSION_SVG.assign,
+        tone: 'm-sky',
+        title: 'Hoàn thành bài tập giáo viên giao trong tuần',
+        desc: nextPendingAs
+          ? `Còn bài "${nextPendingAs.title}" đang chờ em nộp.`
+          : 'Em đã hoàn tất toàn bộ bài tập được giao tuần này!',
+        curVal: doneAssignCount,
+        targetVal: totalAssignCount,
+        progressLabel: `${doneAssignCount}/${totalAssignCount} bài`,
+        done: doneAssignCount >= totalAssignCount,
+        reward: '+2đ đúng hạn',
+        actionLabel: 'Làm bài giao →',
+        actionType: 'goto',
+        route: nextPendingAs ? nextPendingAs.type : 'hoc-sinh'
+      },
+      {
+        id: 'm-week-streak',
+        icon: MISSION_SVG.streak,
+        tone: 'm-coral',
+        title: 'Đăng nhập giữ chuỗi 5 ngày trong tuần',
+        desc: 'Đăng nhập học đều đặn mỗi ngày để chạm mốc thưởng 7 ngày (+5đ).',
+        curVal: Math.min(streak, 5),
+        targetVal: 5,
+        progressLabel: `${Math.min(streak, 5)}/5 ngày`,
+        done: streak >= 5,
+        reward: 'Mốc 7 ngày +5đ',
+        actionLabel: checkedToday ? 'Xem lịch chuỗi →' : '🔥 Giữ chuỗi ngay',
+        actionType: checkedToday ? 'goto' : 'checkin',
+        route: 'hoc-sinh'
+      },
+      {
+        id: 'm-week-points',
+        icon: MISSION_SVG.star,
+        tone: 'm-amber',
+        title: 'Tích lũy 100 điểm học tập tuần này',
+        desc: 'Ghi điểm qua đăng nhập giữ chuỗi, nộp bài đúng hạn và luyện đề đạt điểm cao.',
+        curVal: Math.min(cur.weeklyPoints, 100),
+        targetVal: 100,
+        progressLabel: `${cur.weeklyPoints}/100 đ`,
+        done: cur.weeklyPoints >= 100,
+        reward: 'Top 10 BXH Tuần',
+        actionLabel: 'Kiếm điểm →',
+        actionType: 'goto',
+        route: 'trac-nghiem'
+      },
+      {
+        id: 'm-week-tf',
+        icon: MISSION_SVG.scale,
+        tone: 'm-violet',
+        title: 'Chinh phục dạng Đúng/Sai & Trả lời ngắn',
+        desc: 'Làm chủ cách chấm 0.1–0.25–0.5–1.0đ và bài tập tính toán ≤ 4 kí tự.',
+        curVal: (cur.badges || []).includes('tfmaster') ? 1 : 0,
+        targetVal: 1,
+        progressLabel: (cur.badges || []).includes('tfmaster') ? 'Đã đạt' : 'Đang luyện',
+        done: (cur.badges || []).includes('tfmaster'),
+        reward: 'Huy hiệu Đúng/Sai',
+        actionLabel: 'Luyện Đúng/Sai →',
+        actionType: 'goto',
+        route: 'dung-sai'
+      }
+    ];
+
+    const monthMissions = [
+      {
+        id: 'm-month-points',
+        icon: MISSION_SVG.summit,
+        tone: 'm-coral',
+        title: 'Cán mốc 350 điểm tích lũy trong tháng',
+        desc: 'Bứt phá thứ hạng trên Bảng xếp hạng Tháng của trường.',
+        curVal: Math.min(cur.monthlyPoints, 350),
+        targetVal: 350,
+        progressLabel: `${cur.monthlyPoints}/350 đ`,
+        done: cur.monthlyPoints >= 350,
+        reward: 'Quán quân Tháng',
+        actionLabel: 'Xem BXH →',
+        actionType: 'goto',
+        route: 'hoc-sinh'
+      },
+      {
+        id: 'm-month-count',
+        icon: MISSION_SVG.rocket,
+        tone: 'm-sky',
+        title: 'Hoàn thành ít nhất 15 bài luyện tập tháng này',
+        desc: 'Luyện đều cả Lý thuyết, Trắc nghiệm, Đúng/Sai và Trả lời ngắn.',
+        curVal: Math.min(cur.completedCount, 15),
+        targetVal: 15,
+        progressLabel: `${cur.completedCount}/15 bài`,
+        done: cur.completedCount >= 15,
+        reward: 'Học sinh chăm chỉ',
+        actionLabel: 'Luyện đề →',
+        actionType: 'goto',
+        route: 'trac-nghiem'
+      },
+      {
+        id: 'm-month-badges',
+        icon: MISSION_SVG.shield,
+        tone: 'm-violet',
+        title: 'Sưu tập 4 Huy hiệu Địa lí xuất sắc',
+        desc: 'Mở khóa Chiến binh Atlat, Vua biểu đồ, Thần tốc TN THPT, Streak...',
+        curVal: Math.min(badgeCount, 4),
+        targetVal: 4,
+        progressLabel: `${badgeCount}/4 huy hiệu`,
+        done: badgeCount >= 4,
+        reward: 'Bộ sưu tập VIP',
+        actionLabel: 'Xem huy hiệu →',
+        actionType: 'goto',
+        route: 'hoc-sinh'
+      },
+      {
+        id: 'm-month-avg',
+        icon: MISSION_SVG.trophy,
+        tone: 'm-amber',
+        title: 'Giữ vững điểm trung bình tháng ≥ 8,5',
+        desc: 'Thi thử đề 18–4–6 để nâng điểm trung bình và rèn tâm lý phòng thi.',
+        curVal: Math.min(cur.avgScore, 8.5),
+        targetVal: 8.5,
+        progressLabel: `${cur.avgScore}/8.5 đ`,
+        done: cur.avgScore >= 8.5,
+        reward: 'Vinh danh Xuất sắc',
+        actionLabel: 'Thi thử ngay →',
+        actionType: 'goto',
+        route: 'trac-nghiem'
+      }
+    ];
+
+    return { today: todayMissions, week: weekMissions, month: monthMissions };
+  }
+
+  function renderHomeMissionBoard() {
+    const board = $('#homeMissionBoard');
+    if (!board) return;
+    const st = Store.getState();
+
+    // Khi đang ở chế độ Giáo viên, hiển thị dải xem nhanh chuyển sang học sinh hoặc giao bài
+    if (st.role === 'teacher') {
+      board.classList.add('is-teacher-preview');
+      board.innerHTML = `
+        <div style="display:flex;align-items:center;gap:12px;">
+          <div class="mission-hero-art" style="width:46px;height:46px;border-radius:12px;">${MISSION_SVG.heroScene}</div>
+          <div>
+            <strong style="display:block;color:#143627;">📋 Bảng Nhiệm vụ Học sinh (Hôm nay · Tuần này · Tháng này)</strong>
+            <span class="small muted">Đang hiển thị tự động trên Trang chủ khi học sinh đăng nhập. Cô có thể giao thêm bài tập mới ở góc Giáo viên.</span>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button class="btn btn-outline btn-sm" id="previewAsStudentBtn" type="button">👀 Xem thử góc Học sinh</button>
+          <button class="btn btn-primary btn-sm" data-goto="giao-vien" type="button">➕ Giao bài mới</button>
+        </div>
+      `;
+      $('#previewAsStudentBtn')?.addEventListener('click', () => {
+        st.role = 'student';
+        Store.save();
+        renderHeader();
+        renderHome();
+        toast('Đã chuyển sang giao diện Học sinh để xem Bảng nhiệm vụ!');
+      });
+      return;
+    }
+
+    board.classList.remove('is-teacher-preview');
+    const cur = Store.getCurrentStudent();
+    const groups = buildStudentMissions(cur, st);
+    const activeKey = ['today', 'week', 'month'].includes(ui.missionTab) ? ui.missionTab : 'today';
+
+    const countDone = (arr) => arr.filter((m) => m.done).length;
+    const allMissions = [...groups.today, ...groups.week, ...groups.month];
+    const totalDone = countDone(allMissions);
+    const totalPct = Math.round((totalDone / allMissions.length) * 100);
+    const ringCircum = 2 * Math.PI * 18;
+    const ringOffset = ringCircum * (1 - totalPct / 100);
+
+    const periodDefs = [
+      {
+        key: 'today',
+        cls: 'period-today',
+        title: 'Hôm nay',
+        sub: `Mục tiêu ngày ${formatDateVN(Store.getToday())}`,
+        art: MISSION_SVG.tabToday,
+        barCls: '',
+        heading: '☀️ Nhiệm vụ cần hoàn thành hôm nay',
+        badge: 'Làm mới mỗi ngày'
+      },
+      {
+        key: 'week',
+        cls: 'period-week',
+        title: 'Tuần này',
+        sub: 'Tăng tốc BXH & bài cô giao',
+        art: MISSION_SVG.tabWeek,
+        barCls: 'bar-week',
+        heading: '🚀 Mục tiêu bứt phá tuần này',
+        badge: 'Cập nhật BXH Tuần'
+      },
+      {
+        key: 'month',
+        cls: 'period-month',
+        title: 'Tháng này',
+        sub: 'Chinh phục mốc điểm & huy hiệu',
+        art: MISSION_SVG.tabMonth,
+        barCls: 'bar-month',
+        heading: '🏆 Cột mốc chinh phục tháng này',
+        badge: 'Vinh danh Xuất sắc'
+      }
+    ];
+
+    const activeDef = periodDefs.find((d) => d.key === activeKey);
+    const activeList = groups[activeKey];
+
+    board.innerHTML = `
+      <div class="mission-header">
+        <div class="mission-header-left">
+          <div class="mission-hero-art" aria-hidden="true">${MISSION_SVG.heroScene}</div>
+          <div>
+            <span class="mission-eyebrow">🎯 Bảng nhiệm vụ học tập của em</span>
+            <h2>Chào ${esc(cur.name)} · Lớp ${esc(cur.className)}</h2>
+            <p>Hoàn thành đều các mốc <strong>Hôm nay · Tuần này · Tháng này</strong> để tích điểm thưởng và lên Top 10!</p>
+            <button class="mission-switch-acc-btn" id="missionOpenLoginBtn" type="button">🔑 Đăng nhập / Đổi tài khoản HS</button>
+          </div>
+        </div>
+        <div class="mission-overall-pill">
+          <div class="mission-ring-wrap" aria-hidden="true">
+            <svg viewBox="0 0 44 44">
+              <circle cx="22" cy="22" r="18" fill="none" stroke="#e2efe8" stroke-width="4.5"/>
+              <circle cx="22" cy="22" r="18" fill="none" stroke="#1f8a58" stroke-width="4.5" stroke-linecap="round"
+                stroke-dasharray="${ringCircum.toFixed(1)}" stroke-dashoffset="${ringOffset.toFixed(1)}"/>
+            </svg>
+            <span class="mission-ring-text">${totalPct}%</span>
+          </div>
+          <div class="mission-overall-copy">
+            <strong>${totalDone}/${allMissions.length} nhiệm vụ</strong>
+            <span>${totalDone >= allMissions.length ? 'Xuất sắc tuyệt đối!' : 'Cố lên, em làm rất tốt!'}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="mission-period-tabs" role="tablist" aria-label="Chọn thời gian nhiệm vụ">
+        ${periodDefs
+          .map((p) => {
+            const list = groups[p.key];
+            const dCnt = countDone(list);
+            const pct = Math.round((dCnt / list.length) * 100);
+            return `
+              <button class="mission-period-tab ${p.cls} ${p.key === activeKey ? 'active' : ''}" data-mission-tab="${p.key}" role="tab" aria-selected="${p.key === activeKey}" type="button">
+                <span class="mission-tab-art" aria-hidden="true">${p.art}</span>
+                <span class="mission-tab-meta">
+                  <span class="mission-tab-title-row">
+                    <span class="mission-tab-title">${p.title}</span>
+                    <span class="mission-tab-count">${dCnt}/${list.length}</span>
+                  </span>
+                  <small>${p.sub}</small>
+                  <span class="mission-mini-bar"><span style="width:${pct}%;"></span></span>
+                </span>
+              </button>`;
+          })
+          .join('')}
+      </div>
+
+      <div class="mission-list-wrap">
+        <div class="mission-list-subhead">
+          <strong>${activeDef.heading}</strong>
+          <span class="mission-period-badge ${activeDef.cls}">${activeDef.badge} · ${countDone(activeList)}/${activeList.length} hoàn thành</span>
+        </div>
+
+        <div class="mission-list-grid">
+          ${activeList
+            .map((m) => {
+              const pct = Math.min(100, Math.round((m.curVal / Math.max(1, m.targetVal)) * 100));
+              const ctaBtn = m.done
+                ? `<span class="mission-done-pill">
+                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                     Đã hoàn thành
+                   </span>`
+                : `<button class="btn btn-primary btn-sm" data-mission-act="${esc(m.actionType)}" data-mission-route="${esc(m.route || '')}" data-mission-grade="${esc(m.grade || '')}" type="button">${esc(m.actionLabel)}</button>`;
+              return `
+                <article class="mission-card ${m.done ? 'is-done' : ''}">
+                  <div class="mission-card-top">
+                    <div class="mission-ico-wrap ${m.tone}" aria-hidden="true">${m.icon}</div>
+                    <div class="mission-card-info">
+                      <h3 class="mission-card-title">${esc(m.title)}</h3>
+                      <p class="mission-card-desc">${esc(m.desc)}</p>
+                      <div class="mission-progress-row">
+                        <div class="mission-progress-track">
+                          <div class="mission-progress-fill ${activeDef.barCls}" style="width:${pct}%;"></div>
+                        </div>
+                        <span class="mission-progress-label">${esc(m.progressLabel)}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="mission-card-foot">
+                    <span class="mission-reward-tag">🎁 ${esc(m.reward)}</span>
+                    ${ctaBtn}
+                  </div>
+                </article>`;
+            })
+            .join('')}
+        </div>
+      </div>
+    `;
+
+    $('#missionOpenLoginBtn', board)?.addEventListener('click', () => {
+      $('#notifPanel').classList.add('hidden');
+      $('#accountPanel').classList.remove('hidden');
+      $('#loginStudentId')?.focus();
+    });
+
+    $$('[data-mission-tab]', board).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ui.missionTab = btn.dataset.missionTab;
+        renderHomeMissionBoard();
+      });
+    });
+
+    $$('[data-mission-act]', board).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const actType = btn.dataset.missionAct;
+        if (actType === 'checkin') {
+          handleCheckIn();
+        } else if (actType === 'goto-grade-theory') {
+          ui.theoryGrade = btn.dataset.missionGrade || cur.grade || '12';
+          navigate('ly-thuyet');
+        } else if (actType === 'goto' && btn.dataset.missionRoute) {
+          navigate(btn.dataset.missionRoute);
+        }
+      });
+    });
+  }
+
   function renderHome() {
+    renderHomeMissionBoard();
     const st = Store.getState();
     const cur = Store.getCurrentStudent();
     const today = Store.getToday();
@@ -272,7 +834,7 @@
     const checkedToday = cur.attendanceDates.includes(today);
     const pending = Store.getPendingAssignmentsFor(cur);
 
-    $('#heroStatLessons').textContent = THEORY.length + ' bài';
+    $('#heroStatLessons').textContent = getAllTheoryLessons().length + ' bài';
     $('#heroStatQuestions').textContent = (MCQ.length + TF.length * 4 + SA.length) + '+';
 
     const topWeek = [...st.students].sort((a, b) => b.weeklyPoints - a.weeklyPoints)[0];
@@ -285,8 +847,8 @@
       <div class="honor-student-row">
         <div class="honor-avatar">${esc(initials(topWeek.name))}</div>
         <div>
-          <strong style="font-size:1.08rem;display:block;">${esc(topWeek.name)}</strong>
-          <span style="font-size:0.83rem;opacity:0.88;">Lớp ${esc(topWeek.className)} · Quán quân BXH Tuần</span>
+          <strong style="font-size:1.08rem;display:block;color:#113625;">${esc(topWeek.name)}</strong>
+          <span style="font-size:0.83rem;color:#466958;">Lớp ${esc(topWeek.className)} · Quán quân BXH Tuần</span>
         </div>
       </div>
       <div class="honor-stats">
@@ -297,35 +859,50 @@
       <div class="badges-grid" style="margin-bottom:12px;">
         ${topBadges.map((b) => `<span class="dynamic-badge ${b.style}" style="padding:5px 9px;font-size:0.75rem;">${b.icon} ${esc(b.name)}</span>`).join('')}
       </div>
-      <button class="btn btn-warm btn-sm" style="width:100%;" data-goto="hoc-sinh" type="button">🏆 Xem Bảng xếp hạng Top 10</button>
+      <button class="btn btn-primary btn-sm" style="width:100%;" data-goto="hoc-sinh" type="button">
+        <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+        Xem Bảng xếp hạng Top 10
+      </button>
     `;
 
     $('#homeQuickStatus').innerHTML = `
       <div class="status-tile">
-        <div>
-          <small>Chuyên cần hôm nay</small>
-          <strong>${checkedToday ? '✅ Đã điểm danh' : '⏳ Chưa điểm danh'}</strong>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span class="status-icon-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2c.5 4-2.5 6-2.5 9.5a4.5 4.5 0 0 0 9 0c0-2.5-1.5-4.5-2.5-6-1 2-2.5 2-2.5 0 0-1.5-.5-2.5-1.5-3.5Z"/><path d="M8.5 14.5A3.5 3.5 0 0 0 12 18"/></svg></span>
+          <div>
+            <small>Đăng nhập giữ chuỗi</small>
+            <strong>${checkedToday ? 'Đã giữ chuỗi 🔥' : 'Chưa giữ hôm nay'}</strong>
+          </div>
         </div>
-        ${checkedToday ? `<span class="pill-soft">+${cur.attendancePoints}đ</span>` : `<button class="btn btn-primary btn-sm" id="homeCheckinBtn" type="button">Điểm danh</button>`}
+        ${checkedToday ? `<span class="pill-soft">+${cur.attendancePoints}đ</span>` : `<button class="btn btn-primary btn-sm" id="homeCheckinBtn" type="button">🔥 Giữ chuỗi</button>`}
       </div>
       <div class="status-tile">
-        <div>
-          <small>Chuỗi chuyên cần</small>
-          <strong>🔥 ${streak} ngày</strong>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span class="status-icon-pill" style="background:#fdf3e1;color:#b97a2e;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2c.5 4-2.5 6-2.5 9.5a4.5 4.5 0 0 0 9 0c0-2.5-1.5-4.5-2.5-6-1 2-2.5 2-2.5 0 0-1.5-.5-2.5-1.5-3.5Z"/><path d="M8.5 14.5A3.5 3.5 0 0 0 12 18"/></svg></span>
+          <div>
+            <small>Chuỗi đăng nhập</small>
+            <strong>${streak} ngày</strong>
+          </div>
         </div>
         <span class="pill-soft">Mốc 7 ngày +5đ</span>
       </div>
       <div class="status-tile">
-        <div>
-          <small>Điểm tích lũy tuần</small>
-          <strong>⭐ ${cur.weeklyPoints} đ</strong>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span class="status-icon-pill" style="background:#eef4fa;color:#255b8a;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.1 8.3 22 9.3 17 14.1 18.2 21 12 17.7 5.8 21 7 14.1 2 9.3 8.9 8.3 12 2"/></svg></span>
+          <div>
+            <small>Điểm tích lũy tuần</small>
+            <strong>${cur.weeklyPoints} điểm</strong>
+          </div>
         </div>
         <span class="pill-soft">${cur.completedCount} bài</span>
       </div>
       <div class="status-tile">
-        <div>
-          <small>Bài chưa hoàn thành</small>
-          <strong style="color:${pending.length ? 'var(--danger)' : 'var(--success)'};">${pending.length} bài</strong>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span class="status-icon-pill" style="background:${pending.length ? '#fdeeee' : '#ebf7ef'};color:${pending.length ? 'var(--danger)' : 'var(--success)'};"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg></span>
+          <div>
+            <small>Bài chưa hoàn thành</small>
+            <strong style="color:${pending.length ? 'var(--danger)' : 'var(--success)'};">${pending.length} bài</strong>
+          </div>
         </div>
         <button class="btn btn-outline btn-sm" data-goto="hoc-sinh" type="button">Xem</button>
       </div>
@@ -355,57 +932,304 @@
     }
 
     const top5 = [...st.students].sort((a, b) => b.weeklyPoints - a.weeklyPoints).slice(0, 5);
-    $('#homeMiniLeaderboard').innerHTML = top5
-      .map(
-        (s, idx) => `
-        <div class="lb-row ${s.id === cur.id ? 'me' : ''}">
-          <div class="lb-rank r${idx + 1}">${idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : idx + 1}</div>
-          <div>
-            <strong>${esc(s.name)}</strong>
-            <div class="muted small"><span class="pill-soft ${gradePillClass(s.className)}" style="padding:1px 7px;font-size:0.7rem;">${esc(s.className)}</span> · 🔥 ${Store.calcStreak(s.attendanceDates)} ngày</div>
-          </div>
-          <strong style="color:var(--primary);">${s.weeklyPoints} đ</strong>
-        </div>`
-      )
-      .join('');
+    $('#homeMiniLeaderboard').innerHTML = buildRichLeaderboardHtml(top5, cur, {
+      mode: 'week',
+      showAccountId: false
+    });
   }
 
-  // ==================== 2. LÝ THUYẾT (MÀU RIÊNG TỪNG KHỐI & PHÂN BẬC SƠ ĐỒ TƯ DUY) ====================
+  function buildRichLeaderboardHtml(list, cur, opts = {}) {
+    if (!list || !list.length) {
+      return '<p class="muted small">Chưa có dữ liệu xếp hạng.</p>';
+    }
+    const mode = opts.mode || 'week';
+    const showAccountId = Boolean(opts.showAccountId);
+
+    const getVal = (s) => {
+      if (mode === 'lesson') return Number(s.bestLessonScore) || 0;
+      if (mode === 'month') return Number(s.monthlyPoints) || 0;
+      return Number(s.weeklyPoints) || 0;
+    };
+    const formatMetric = (s) => {
+      if (mode === 'lesson') return `${s.bestLessonScore}đ`;
+      if (mode === 'month') return `${s.monthlyPoints} đ`;
+      return `${s.weeklyPoints} đ`;
+    };
+    const formatSubMetric = (s) => {
+      if (mode === 'lesson') return formatTime(s.bestLessonTimeSec);
+      return `🔥 ${Store.calcStreak(s.attendanceDates)} ngày`;
+    };
+
+    const maxVal = Math.max(1, ...list.map(getVal));
+    const top3 = list.slice(0, 3);
+    const rest = list.slice(3);
+
+    // Sắp xếp thứ tự bục Olympic: Hạng 2 (trái) · Hạng 1 (giữa cao nhất) · Hạng 3 (phải)
+    const podiumOrder = [];
+    if (top3[1]) podiumOrder.push({ student: top3[1], rank: 2 });
+    if (top3[0]) podiumOrder.push({ student: top3[0], rank: 1 });
+    if (top3[2]) podiumOrder.push({ student: top3[2], rank: 3 });
+
+    const crownSvg = `
+      <svg class="lb-crown" viewBox="0 0 32 26" fill="none" aria-hidden="true">
+        <path d="M3 20L6 7l6.5 6L16 4l3.5 9L26 7l3 13H3Z" fill="#FACC15" stroke="#B45309" stroke-width="2" stroke-linejoin="round"/>
+        <rect x="4" y="21" width="24" height="3" rx="1.5" fill="#D97706"/>
+      </svg>`;
+
+    const podiumHtml =
+      podiumOrder.length >= 2
+        ? `<div class="lb-podium">
+            ${podiumOrder
+              .map(({ student: s, rank }) => {
+                const isMe = cur && s.id === cur.id;
+                const rankLabel = rank === 1 ? '🥇 Hạng 1' : rank === 2 ? '🥈 Hạng 2' : '🥉 Hạng 3';
+                return `
+                  <div class="lb-pod-col pod-${rank} ${isMe ? 'is-me' : ''}">
+                    ${rank === 1 ? crownSvg : ''}
+                    <span class="lb-pod-rank-tag">${rankLabel}</span>
+                    <div class="lb-pod-avatar">${esc(initials(s.name))}</div>
+                    <div class="lb-pod-name">${esc(s.name)}</div>
+                    <div class="lb-pod-meta">
+                      <span class="pill-soft ${gradePillClass(s.className)}" style="padding:1px 6px;font-size:0.68rem;">${esc(s.className)}</span>
+                      <span>${esc(formatSubMetric(s))}</span>
+                    </div>
+                    <span class="lb-pod-score">${esc(formatMetric(s))}</span>
+                  </div>`;
+              })
+              .join('')}
+          </div>`
+        : '';
+
+    const restRows = (podiumOrder.length >= 2 ? rest : list)
+      .map((s, idx) => {
+        const rank = podiumOrder.length >= 2 ? idx + 4 : idx + 1;
+        const isMe = cur && s.id === cur.id;
+        const pct = Math.max(4, Math.min(100, Math.round((getVal(s) / maxVal) * 100)));
+        const badgeIcons = (s.badges || [])
+          .slice(0, 2)
+          .map((id) => {
+            const b = Store.BADGE_CATALOG.find((x) => x.id === id);
+            return b ? `<span title="${esc(b.name)}">${b.icon}</span>` : '';
+          })
+          .join('');
+        return `
+          <div class="lb-row-pro ${isMe ? 'is-me' : ''}">
+            <div class="lb-num-pill">${rank}</div>
+            <div class="lb-mini-avatar">${esc(initials(s.name))}</div>
+            <div class="lb-row-main">
+              <div class="lb-row-name-line">
+                <strong>${esc(s.name)}</strong>
+                ${isMe ? '<span class="lb-me-tag">Em</span>' : ''}
+                ${badgeIcons}
+              </div>
+              <div class="lb-row-sub">
+                <span class="pill-soft ${gradePillClass(s.className)}" style="padding:1px 6px;font-size:0.68rem;">${esc(s.className)}</span>
+                ${showAccountId ? `<code>${esc(s.accountId)}</code>` : ''}
+                <span>${esc(formatSubMetric(s))}</span>
+              </div>
+              <span class="lb-score-bar"><span style="width:${getVal(s) > 0 ? pct : 0}%;"></span></span>
+            </div>
+            <span class="lb-score-pill">${esc(formatMetric(s))}</span>
+          </div>`;
+      })
+      .join('');
+
+    return `${podiumHtml}${restRows ? `<div class="lb-list-pro">${restRows}</div>` : ''}`;
+  }
+
+  // ==================== 2. LÝ THUYẾT (PHÂN CẤP Ý CHÍNH – Ý PHỤ RÕ RÀNG & ICON MINH HỌA SINH ĐỘNG) ====================
+  function pickGeoIdeaIcon(text) {
+    const t = stripAccents(text);
+    if (/\b(thuan loi|the manh|tich cuc|thanh tuu|tiem nang|uu the|vai tro|y nghia)\b/.test(t)) {
+      return {
+        tone: 'ic-pro',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>'
+      };
+    }
+    if (/\b(kho khan|han che|thach thuc|tieu cuc|nguy co|thien tai|o nhiem|suc ep|bat cap|lu lut|han han|xam nhap man|bao lu|ap thap)\b/.test(t)) {
+      return {
+        tone: 'ic-con',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>'
+      };
+    }
+    if (/\b(giai phap|xu huong|chuyen dich|dinh huong|tang truong|phat trien|hien dai|chuyen doi|nang cao)\b/.test(t)) {
+      return {
+        tone: 'ic-trend',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>'
+      };
+    }
+    if (/\b(dan so|dan cu|lao dong|viec lam|dan toc|do thi|thanh thi|nong thon|mat do|dan tri|xa hoi)\b/.test(t)) {
+      return {
+        tone: 'ic-trend',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>'
+      };
+    }
+    if (/\b(cong nghiep|nang luong|thuy dien|nhiet dien|dien gio|dien mat troi|dau khi|khai khoang|than|che bien|fdi|kinh te|gdp|co cau|xuat khau|nhap khau|thuong mai)\b/.test(t)) {
+      return {
+        tone: 'ic-warm',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/></svg>'
+      };
+    }
+    if (/\b(nong nghiep|lam nghiep|lua|cay trong|cay cong nghiep|cay an qua|rung|chan nuoi|trong trot|sinh vat|dat phu sa|dat feralit)\b/.test(t)) {
+      return {
+        tone: 'ic-pro',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg>'
+      };
+    }
+    if (/\b(giao thong|van tai|du lich|dich vu|buu chinh|vien thong|cang bien|san bay|duong bo|duong sat|hang hai|hang khong)\b/.test(t)) {
+      return {
+        tone: 'ic-trend',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><line x1="2.5" y1="12" x2="21.5" y2="12"/><path d="M12 2.5a14 14 0 0 1 0 19 14 14 0 0 1 0-19Z"/></svg>'
+      };
+    }
+    if (/\b(khi hau|nhiet doi|gio mua|nhiet do|luong mua|do am|vung troi|khi quyen|mua kho|mua mua)\b/.test(t)) {
+      return {
+        tone: 'ic-warm',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>'
+      };
+    }
+    if (/\b(vung bien|bien dong|hai li|them luc dia|noi thuy|lanh hai|thuy san|danh bat|nuoi trong|song ngoi|he thong song|ho chua|thuy loi)\b/.test(t)) {
+      return {
+        tone: 'ic-trend',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/></svg>'
+      };
+    }
+    if (/\b(dia hinh|doi nui|cao nguyen|dong bang|dinh nui|day nui|son nguyen)\b/.test(t)) {
+      return {
+        tone: 'ic-pro',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 3 4 8 5-5 5 15H2L8 3z"/></svg>'
+      };
+    }
+    if (/\b(vi tri|toa do|cuc bac|cuc nam|cuc tay|cuc dong|phan bo|pham vi|lanh tho|vung dat|giap|bien gioi|ban dao|tinh|thanh pho|vung kinh te|tu nhien)\b/.test(t)) {
+      return {
+        tone: 'ic-warm',
+        svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>'
+      };
+    }
+    return {
+      tone: '',
+      svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>'
+    };
+  }
+
+  function formatBoldLeadIn(rawText) {
+    const clean = String(rawText || '').replace(/^[+•*◦▪=>→\-–]\s*/, '').trim();
+    // Tự động bôi đậm vế tiêu đề trước dấu hai chấm ':' (VD: "Quy mô dân số đông: hơn 101,3 triệu...")
+    const colonIdx = clean.indexOf(':');
+    if (colonIdx > 1 && colonIdx <= 64) {
+      const head = clean.slice(0, colonIdx + 1);
+      const rest = clean.slice(colonIdx + 1);
+      return `<strong class="lead-key">${esc(head)}</strong>${esc(rest)}`;
+    }
+    // Bôi đậm nhãn đánh số đầu dòng (VD: "a) ...", "1) ...")
+    const prefixMatch = clean.match(/^([a-zA-Z0-9]{1,3}[\.\)])\s+(.+)$/);
+    if (prefixMatch) {
+      return `<strong class="lead-key">${esc(prefixMatch[1])}</strong> ${esc(prefixMatch[2])}`;
+    }
+    return esc(clean);
+  }
+
+  // Chuẩn hóa phân cấp cho cả các bài đã upload trước đó (tự động nâng cấp mục 1., 2., 3. lên Bậc 1 nếu đang nằm dưới 1 khung chung)
+  function normalizeLessonSections(rawSections) {
+    let sections = (rawSections || []).map((s) => ({
+      heading: s.heading,
+      subgroups: (s.subgroups || []).map((g) => ({ title: g.title, items: [...(g.items || [])] })),
+      bullets: [...(s.bullets || [])]
+    }));
+
+    if (
+      sections.length === 1 &&
+      stripAccents(sections[0].heading).includes('kien thuc trong tam') &&
+      sections[0].subgroups.length >= 2 &&
+      !sections[0].bullets.length
+    ) {
+      sections = sections[0].subgroups.map((sg) => ({
+        heading: sg.title,
+        subgroups: [],
+        bullets: sg.items
+      }));
+    }
+
+    // Tự động tách a), b), c) hoặc dòng ngắn kết thúc bằng ':' bên trong bullets thành Bậc 2 (subgroups) rõ ràng
+    return sections.map((sec) => {
+      if (sec.subgroups.length > 0 || !sec.bullets.length) return sec;
+      const hasSubMarkers = sec.bullets.some(
+        (b) => /^[a-zA-Z]\)\s+|^[a-z]\.\s+/.test(b.trim()) || /^[^:]{3,60}:$/.test(b.trim())
+      );
+      if (!hasSubMarkers) return sec;
+
+      const newSubs = [];
+      const topBullets = [];
+      let curSub = null;
+      sec.bullets.forEach((b) => {
+        const t = b.trim();
+        const isLvl2 = /^[a-zA-Z]\)\s+|^[a-z]\.\s+/.test(t) || /^[^:]{3,60}:$/.test(t);
+        if (isLvl2) {
+          curSub = { title: t, items: [] };
+          newSubs.push(curSub);
+        } else if (curSub) {
+          curSub.items.push(b);
+        } else {
+          topBullets.push(b);
+        }
+      });
+      return { heading: sec.heading, subgroups: newSubs, bullets: topBullets };
+    });
+  }
+
   function buildTheoryBodyHtml(lesson, hlSet, interactiveHl) {
     let bulletCounter = 0;
+    const normSections = normalizeLessonSections(lesson.sections);
 
-    const sectionsHtml = (lesson.sections || [])
+    const renderBulletItem = (b) => {
+      const idx = bulletCounter++;
+      const isHl = hlSet.has(idx);
+      const trimmed = String(b || '').trim();
+      const isSub = /^[+•*◦▪=>→]/.test(trimmed);
+      const isMiniHead = !isSub && (/^[^:]{3,64}:$/.test(trimmed) || /^[a-zA-Z]\)\s+/.test(trimmed));
+      const ico = isSub
+        ? { tone: 'ic-sub', svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>' }
+        : pickGeoIdeaIcon(trimmed);
+
+      return `
+        <div class="theory-bullet ${isSub ? 'is-sub-bullet' : ''} ${isMiniHead ? 'is-mini-heading' : ''} ${interactiveHl ? 'clickable-hl' : ''} ${isHl ? 'is-highlighted' : ''}" data-bidx="${idx}">
+          <span class="bullet-ico ${ico.tone}" aria-hidden="true">${ico.svg}</span>
+          <span class="bullet-text">${formatBoldLeadIn(trimmed)}</span>
+        </div>`;
+    };
+
+    const sectionsHtml = normSections
       .map((sec, sIdx) => {
+        const secIcon = pickGeoIdeaIcon(sec.heading);
         const subHtml = (sec.subgroups || [])
           .map((sg) => {
-            const subBullets = (sg.items || [])
-              .map((b) => {
-                const idx = bulletCounter++;
-                const isHl = hlSet.has(idx);
-                return `<div class="theory-bullet ${interactiveHl ? 'clickable-hl' : ''} ${isHl ? 'is-highlighted' : ''}" data-bidx="${idx}">${esc(b)}</div>`;
-              })
-              .join('');
+            const sgIcon = pickGeoIdeaIcon(sg.title);
+            const subBullets = (sg.items || []).map(renderBulletItem).join('');
             return `
               <div class="theory-lvl2-card">
-                <div class="theory-lvl2-title">▸ ${esc(sg.title)}</div>
-                ${subBullets || '<div class="muted small">Ý trọng tâm cần ghi nhớ</div>'}
+                <div class="theory-lvl2-title">
+                  <span class="idea-icon-badge ${sgIcon.tone}" aria-hidden="true">${sgIcon.svg}</span>
+                  <span>${esc(sg.title)}</span>
+                </div>
+                <div class="theory-tree-list">
+                  ${subBullets || '<div class="muted small">Ý trọng tâm cần ghi nhớ</div>'}
+                </div>
               </div>`;
           })
           .join('');
 
-        const directBullets = (sec.bullets || [])
-          .map((b) => {
-            const idx = bulletCounter++;
-            const isHl = hlSet.has(idx);
-            return `<div class="theory-bullet ${interactiveHl ? 'clickable-hl' : ''} ${isHl ? 'is-highlighted' : ''}" data-bidx="${idx}">${esc(b)}</div>`;
-          })
-          .join('');
+        const directBullets = (sec.bullets || []).length
+          ? `<div class="theory-tree-list">${sec.bullets.map(renderBulletItem).join('')}</div>`
+          : '';
 
         return `
           <div class="theory-lvl1-card">
             <div class="theory-lvl1-head">
-              <span>${esc(sec.heading)}</span>
-              <span class="pill-soft" style="background:rgba(255,255,255,0.2);color:#fff;">Mục ${sIdx + 1}</span>
+              <div class="theory-lvl1-title-wrap">
+                <span class="theory-lvl1-icon" aria-hidden="true">${secIcon.svg}</span>
+                <span>${esc(sec.heading)}</span>
+              </div>
+              <span class="pill-soft" style="background:rgba(255,255,255,0.22);color:#fff;flex-shrink:0;">Phần ${sIdx + 1}</span>
             </div>
             <div class="theory-lvl1-body">
               ${subHtml}
@@ -415,6 +1239,18 @@
       })
       .join('');
 
+    // Cập nhật Sơ đồ tư duy sinh động từ chính cấu trúc phân cấp chuẩn hóa
+    const mmBranches =
+      lesson.mindmap && lesson.mindmap.branches && lesson.mindmap.branches.length > 1
+        ? lesson.mindmap.branches
+        : normSections.map((sec) => ({
+            title: sec.heading.length > 44 ? sec.heading.slice(0, 42) + '…' : sec.heading,
+            leaves:
+              sec.subgroups.length > 0
+                ? sec.subgroups.map((g) => (g.title.length > 46 ? g.title.slice(0, 44) + '…' : g.title))
+                : sec.bullets.slice(0, 4).map((b) => (b.length > 46 ? b.slice(0, 44) + '…' : b))
+          }));
+
     const mmHtml = `
       <div class="mindmap-box">
         <div class="card-head" style="margin-bottom:10px;">
@@ -422,9 +1258,9 @@
           <span class="pill-soft ${gradePillClass(lesson.grade)}">Vuốt ngang trên điện thoại</span>
         </div>
         <div class="mindmap-tree">
-          <div class="mm-root">${esc(lesson.mindmap.root)}</div>
+          <div class="mm-root">${esc((lesson.mindmap && lesson.mindmap.root) || lesson.title)}</div>
           <div class="mm-branches">
-            ${(lesson.mindmap.branches || [])
+            ${mmBranches
               .map(
                 (br, bi) => `
                 <div class="mm-branch mm-c${bi % 5}">
@@ -468,7 +1304,7 @@
         .map(
           (l) => `
           <button class="lesson-item ${l.id === ui.activeLessonId ? 'active' : ''}" data-lesson="${esc(l.id)}" type="button">
-            <strong>${l.isCustom ? '📄 ' : ''}${esc(l.title)}</strong>
+            <strong>${l.isCustom ? '<svg style="width:14px;height:14px;vertical-align:-2px;margin-right:4px;opacity:0.85;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>' : ''}${esc(l.title)}</strong>
             <small>${esc(l.topic)} · ${esc(l.duration)}</small>
           </button>`
         )
@@ -483,6 +1319,11 @@
     }
 
     const st = Store.getState();
+    const visitKey = `${st.currentStudentId}_${lesson.id}_${Store.getToday()}`;
+    if (st.role === 'student' && ui.lastLoggedTheoryKey !== visitKey) {
+      ui.lastLoggedTheoryKey = visitKey;
+      Store.recordTheoryVisit(lesson);
+    }
     const hlSet = new Set(st.highlights[lesson.id] || []);
     const noteText = st.notes[lesson.id] || '';
     const { sectionsHtml, mmHtml } = buildTheoryBodyHtml(lesson, hlSet, ui.highlightMode);
@@ -567,6 +1408,9 @@
         ui.activeLessonId = btn.dataset.lesson;
         ui.activeVideoStep = 0;
         renderTheory();
+        if (window.innerWidth <= 900) {
+          $('#theoryDetail')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
       })
     );
 
@@ -681,8 +1525,103 @@
     });
   }
 
+  const EXAM_DURATION_SEC = 35 * 60; // 35 phút cho mỗi đề thi
+
+  function isExamMonitoringActive() {
+    return (
+      ui.route === 'trac-nghiem' &&
+      ui.mcqMode === 'exam' &&
+      !ui.mcqSubmitted &&
+      ui.mcqList.length > 0 &&
+      Boolean(ui.mcqTimerId)
+    );
+  }
+
+  function resetExamViolationState() {
+    ui.examSessionId = 'exam-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+    ui.examViolationCount = 0;
+    ui.examViolationEvents = [];
+    ui.examViolationRecordId = null;
+    ui.lastViolationTs = 0;
+  }
+
+  function getActiveExamTitle() {
+    if (ui.activeCustomExam) return ui.activeCustomExam.title;
+    if (ui.isFullMock) return 'Đề thi thử TN THPT chuẩn 18–4–6 (35 phút)';
+    const g = $('#mcqGradeFilter')?.value || '12';
+    return `Đề thi thử Trắc nghiệm Địa lí ${g === 'all' ? 'THPT' : g} (35 phút)`;
+  }
+
+  function showViolationModal(rec, reason) {
+    const modal = $('#violationAlertModal');
+    const body = $('#violationModalBody');
+    const sub = $('#violationModalSub');
+    if (!modal || !body) return;
+    sub.textContent = `Vi phạm lần thứ ${rec.count} · Lúc ${rec.lastTime}`;
+    body.innerHTML = `
+      <p style="margin:0 0 10px;">
+        Hệ thống phát hiện tài khoản <strong>${esc(rec.studentName)}</strong> (<span class="pill-soft ${gradePillClass(rec.className)}">${esc(rec.className)}</span> · ID: <code>${esc(rec.accountId)}</code>) vừa có hành vi:
+      </p>
+      <div style="background:#fef2f2;border:1.5px solid #fca5a5;border-radius:10px;padding:10px 12px;color:#991b1b;font-weight:700;margin-bottom:10px;">
+        ⚠️ ${esc(reason)}
+      </div>
+      <p style="margin:0;color:#475569;font-size:0.86rem;">
+        Biên bản phạm quy (<strong>${rec.count} lần</strong>) đã được <strong>gửi trực tiếp về tài khoản Giáo viên (Cô Trâm)</strong> kèm thời điểm chi tiết để xem xét <strong>trừ điểm bài thi</strong>. Vui lòng giữ nguyên màn hình làm bài cho đến khi nộp!
+      </p>
+    `;
+    modal.classList.remove('hidden');
+  }
+
+  function updateViolationBannerInDom() {
+    const bar = $('.exam-bar', $('#mcqWorkspace'));
+    if (bar && ui.examViolationCount > 0) {
+      bar.classList.add('is-violation');
+      const pill = $('#examMonitorPill');
+      if (pill) {
+        pill.className = 'exam-monitor-pill danger';
+        pill.textContent = `🚨 PHẠM QUY: ${ui.examViolationCount} lần`;
+      }
+    }
+    const bannerWrap = $('#examViolationBannerSlot');
+    if (bannerWrap && ui.examViolationCount > 0) {
+      bannerWrap.innerHTML = `
+        <div class="violation-alert-banner">
+          <strong class="vio-head">🚨 BÁO ĐỎ PHẠM QUY: Em đã rời màn hình thi / mở tab khác ${ui.examViolationCount} lần!</strong>
+          <p>Hành vi tra cứu bên ngoài khi đang làm bài đã bị ghi nhận và <strong>gửi báo cáo về Giáo viên (Cô Trâm) để trừ điểm</strong>.</p>
+          <div class="violation-log-chips">
+            ${ui.examViolationEvents
+              .map((ev, i) => `<span class="violation-log-chip">Lần ${i + 1} · ${esc(ev.time)} (${esc(ev.reason)})</span>`)
+              .join('')}
+          </div>
+        </div>`;
+    }
+  }
+
+  function triggerExamViolation(reason) {
+    if (!isExamMonitoringActive()) return;
+    const now = Date.now();
+    // Chống ghi đúp khi sự kiện visibilitychange và blur cùng nổ 1 lúc
+    if (now - ui.lastViolationTs < 1500) return;
+    ui.lastViolationTs = now;
+
+    const rec = Store.recordExamViolation({
+      sessionId: ui.examSessionId,
+      examTitle: getActiveExamTitle(),
+      reason
+    });
+    ui.examViolationCount = rec.count;
+    ui.examViolationEvents = [...rec.events];
+    ui.examViolationRecordId = rec.id;
+
+    updateViolationBannerInDom();
+    renderNotifications();
+    showViolationModal(rec, reason);
+    toast(`🚨 BÁO ĐỎ PHẠM QUY (${rec.count} lần)! Đã gửi báo cáo về Giáo viên để trừ điểm.`, 'warn');
+  }
+
   function startCustomWordExam(exam) {
     stopMcqTimer();
+    resetExamViolationState();
     ui.isFullMock = true;
     ui.activeCustomExam = exam;
     ui.mcqMode = 'exam';
@@ -696,7 +1635,7 @@
     ui.mcqList = exam.part1 || [];
     ui.mockTfList = exam.part2 || [];
     ui.mockSaList = exam.part3 || [];
-    ui.mcqTimeLeft = 50 * 60; // 50 phút chuẩn TN THPT
+    ui.mcqTimeLeft = EXAM_DURATION_SEC; // 35 phút mỗi đề
     ui.mcqTimerId = setInterval(() => {
       ui.mcqTimeLeft--;
       const tEl = $('#examTimerLabel');
@@ -708,6 +1647,7 @@
 
   function startMcqSession(fullMock) {
     stopMcqTimer();
+    resetExamViolationState();
     ui.activeCustomExam = null;
     ui.isFullMock = Boolean(fullMock || $('#mcqGradeFilter').value === 'mock');
     ui.mcqAnswers = {};
@@ -722,7 +1662,7 @@
       ui.mcqList = MCQ.slice(0, 18); // 18 câu × 0.25đ = 4.5đ
       ui.mockTfList = TF.slice(0, 4); // 4 câu × 1.0đ = 4.0đ
       ui.mockSaList = SA.slice(0, 6); // 6 câu × 0.25đ = 1.5đ
-      ui.mcqTimeLeft = 50 * 60;
+      ui.mcqTimeLeft = EXAM_DURATION_SEC; // 35 phút mỗi đề
       ui.mcqTimerId = setInterval(() => {
         ui.mcqTimeLeft--;
         const tEl = $('#examTimerLabel');
@@ -740,7 +1680,7 @@
         return true;
       });
       if (ui.mcqMode === 'exam' && ui.mcqList.length) {
-        ui.mcqTimeLeft = Math.max(5, ui.mcqList.length) * 60;
+        ui.mcqTimeLeft = EXAM_DURATION_SEC; // 35 phút mỗi đề
         ui.mcqTimerId = setInterval(() => {
           ui.mcqTimeLeft--;
           const tEl = $('#examTimerLabel');
@@ -801,8 +1741,19 @@
       scoreOn10 = ui.mcqList.length ? Number(((correctMcq / ui.mcqList.length) * 10).toFixed(2)) : 0;
     }
 
-    const res = Store.recordPracticeResult(scoreOn10, elapsedSec, 'trac-nghiem');
-    toast(`Đã chấm bài: ${scoreOn10}/10 điểm (+${res.earned}đ BXH${res.completedOnTime ? ', +2đ đúng hạn!' : ''})`, 'success');
+    const res = Store.recordPracticeResult(scoreOn10, elapsedSec, 'trac-nghiem', {
+      examTitle: getActiveExamTitle(),
+      violationCount: ui.examViolationCount
+    });
+    if (ui.examViolationRecordId) {
+      Store.attachScoreToViolation(ui.examViolationRecordId, scoreOn10);
+    }
+    toast(
+      ui.examViolationCount > 0
+        ? `Đã nộp bài: ${scoreOn10}/10đ (🚨 Có ${ui.examViolationCount} lần phạm quy — đã gửi về Giáo viên)`
+        : `Đã chấm bài: ${scoreOn10}/10 điểm (+${res.earned}đ BXH${res.completedOnTime ? ', +2đ đúng hạn!' : ''})`,
+      ui.examViolationCount > 0 ? 'warn' : 'success'
+    );
     renderHeader();
     renderMcqWorkspace(scoreOn10, elapsedSec);
     renderMcqAnalytics();
@@ -823,18 +1774,31 @@
     let html = '';
 
     if (ui.mcqMode === 'exam' && !ui.mcqSubmitted) {
-      const mockTitle = ui.activeCustomExam ? `📝 ${esc(ui.activeCustomExam.title)}` : '🎯 ĐỀ THI THỬ TN THPT CHUẨN 18–4–6';
+      const mockTitle = ui.activeCustomExam ? `📝 ${esc(ui.activeCustomExam.title)}` : '🎯 ĐỀ THI THỬ TN THPT CHUẨN 18–4–6 (35 PHÚT)';
+      const hasVio = ui.examViolationCount > 0;
       html += `
-        <div class="exam-bar">
+        <div class="exam-bar ${hasVio ? 'is-violation' : ''}">
           <div>
-            <strong>${ui.isFullMock ? mockTitle : '⏱ CHẾ ĐỘ THI THỬ TRẮC NGHIỆM'}</strong>
-            <div class="small" style="opacity:0.84;">${ui.isFullMock ? `Phần 1: ${ui.mcqList.length} TN (4,5đ) · Phần 2: ${(ui.mockTfList || TF).length} Đúng/Sai (4,0đ) · Phần 3: ${(ui.mockSaList || SA).length} Trả lời ngắn (1,5đ)` : `Số câu: ${ui.mcqList.length} câu`}</div>
+            <strong>${ui.isFullMock ? mockTitle : '⏱ CHẾ ĐỘ THI THỬ TRẮC NGHIỆM (35 PHÚT)'}</strong>
+            <div class="small" style="opacity:0.88;">${ui.isFullMock ? `Phần 1: ${ui.mcqList.length} TN (4,5đ) · Phần 2: ${(ui.mockTfList || TF).length} Đúng/Sai (4,0đ) · Phần 3: ${(ui.mockSaList || SA).length} Trả lời ngắn (1,5đ)` : `Số câu: ${ui.mcqList.length} câu · Không mở tab khác khi đang làm bài`}</div>
           </div>
-          <div style="display:flex;align-items:center;gap:8px;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="exam-monitor-pill ${hasVio ? 'danger' : ''}" id="examMonitorPill">${hasVio ? `🚨 PHẠM QUY: ${ui.examViolationCount} lần` : '🛡️ Đang giám sát thi'}</span>
             <span class="timer-pill" id="examTimerLabel">${formatTime(ui.mcqTimeLeft)}</span>
             <button class="btn btn-warm btn-sm" id="submitExamBtn" type="button">✔ Nộp bài</button>
           </div>
-        </div>`;
+        </div>
+        <div id="examViolationBannerSlot">${
+          hasVio
+            ? `<div class="violation-alert-banner">
+                <strong class="vio-head">🚨 BÁO ĐỎ PHẠM QUY: Em đã rời màn hình thi / mở tab khác ${ui.examViolationCount} lần!</strong>
+                <p>Hành vi tra cứu bên ngoài khi đang làm bài đã bị ghi nhận và <strong>gửi báo cáo về Giáo viên (Cô Trâm) để trừ điểm</strong>.</p>
+                <div class="violation-log-chips">
+                  ${ui.examViolationEvents.map((ev, i) => `<span class="violation-log-chip">Lần ${i + 1} · ${esc(ev.time)} (${esc(ev.reason)})</span>`).join('')}
+                </div>
+              </div>`
+            : ''
+        }</div>`;
     }
 
     if (ui.mcqSubmitted && finalScore !== null) {
@@ -845,6 +1809,11 @@
             <div class="small" style="opacity:0.85;">KẾT QUẢ CHẤM TỰ ĐỘNG</div>
             <div class="score-big">${finalScore} / 10 điểm</div>
             <div class="small">Phần 1 đúng ${correctCount}/${ui.mcqList.length} câu · Thời gian: ${formatTime(elapsedSec)}</div>
+            ${
+              ui.examViolationCount > 0
+                ? `<div class="score-violation-stamp">🚨 GHI NHẬN PHẠM QUY: Rời trang thi ${ui.examViolationCount} lần — Đã gửi biên bản về Giáo viên (Cô Trâm) để trừ điểm!</div>`
+                : ''
+            }
           </div>
           <button class="btn btn-warm" id="retryMcqBtn" type="button">↺ Làm lại đề này</button>
         </div>`;
@@ -1300,115 +2269,149 @@
     toast(`Đúng ${right}/${list.length} câu Trả lời ngắn!`, 'success');
   }
 
-  // ==================== 6. KHO HÌNH ẢNH (ATLAT & BIỂU ĐỒ) ====================
-  function buildAtlasSvg(page, compact = false) {
-    const p = page.palette;
-    const hotspotsSvg = compact
-      ? ''
-      : page.hotspots
-          .map(
-            (h, i) => `
-            <g class="hotspot-pin" data-hotspot="${esc(h.id)}">
-              <circle class="hotspot-pulse" cx="${h.x}" cy="${h.y}" r="12" fill="${h.color}" opacity="0.32"/>
-              <circle cx="${h.x}" cy="${h.y}" r="9" fill="${h.color}" stroke="#ffffff" stroke-width="2.5"/>
-              <text x="${h.x}" y="${h.y + 3.5}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#fff">${i + 1}</text>
-              <rect x="${h.x + 12}" y="${h.y - 10}" width="${Math.max(82, h.label.length * 6.2)}" height="20" rx="6" fill="rgba(30,41,59,0.86)"/>
-              <text x="${h.x + 18}" y="${h.y + 3.5}" font-size="10.5" font-weight="600" fill="#ffffff">${esc(h.label)}</text>
-            </g>`
-          )
-          .join('');
-
-    const legendSvg = compact
-      ? ''
-      : `
-        <g transform="translate(16, 486)">
-          <rect width="208" height="${28 + page.legend.length * 22}" rx="10" fill="rgba(255,255,255,0.92)" stroke="#cbd5e1"/>
-          <text x="12" y="19" font-size="11" font-weight="800" fill="#1e293b">CHÚ GIẢI · ${esc(page.pageNo)}</text>
-          ${page.legend
-            .map(
-              (lg, i) => `
-              <rect x="12" y="${28 + i * 21}" width="14" height="12" rx="3" fill="${lg.color}" stroke="#64748b" stroke-width="0.6"/>
-              <text x="32" y="${38 + i * 21}" font-size="10" fill="#334155">${esc(lg.label)}</text>`
-            )
-            .join('')}
-        </g>`;
-
-    return `
-      <svg viewBox="0 0 560 640" xmlns="http://www.w3.org/2000/svg">
-        <g stroke="#255b8a" stroke-opacity="0.14" stroke-width="1" stroke-dasharray="4,4">
-          <line x1="0" y1="120" x2="560" y2="120"/><line x1="0" y1="260" x2="560" y2="260"/>
-          <line x1="0" y1="400" x2="560" y2="400"/><line x1="0" y1="540" x2="560" y2="540"/>
-          <line x1="160" y1="0" x2="160" y2="640"/><line x1="300" y1="0" x2="300" y2="640"/>
-          <line x1="440" y1="0" x2="440" y2="640"/>
-        </g>
-        <text x="415" y="180" font-size="17" font-weight="800" fill="#255b8a" opacity="0.4" letter-spacing="4">BIỂN ĐÔNG</text>
-        <g stroke="#334155" stroke-width="1.2" stroke-linejoin="round">
-          <path d="${VN.regions.tdmnbb}" fill="${p.tdmnbb}"/>
-          <path d="${VN.regions.dbsh}" fill="${p.dbsh}"/>
-          <path d="${VN.regions.btb}" fill="${p.btb}"/>
-          <path d="${VN.regions.dhntb}" fill="${p.dhntb}"/>
-          <path d="${VN.regions.taynguyen}" fill="${p.taynguyen}"/>
-          <path d="${VN.regions.dnb}" fill="${p.dnb}"/>
-          <path d="${VN.regions.dbscl}" fill="${p.dbscl}"/>
-        </g>
-        <path d="${VN.mainland}" fill="none" stroke="#1e293b" stroke-width="2.1" stroke-linejoin="round"/>
-        <g>
-          <circle cx="${VN.hoangsa.cx}" cy="${VN.hoangsa.cy}" r="18" fill="none" stroke="#255b8a" stroke-dasharray="3,3"/>
-          <circle cx="${VN.hoangsa.cx - 4}" cy="${VN.hoangsa.cy - 2}" r="2.5" fill="#9a3f2e"/>
-          <circle cx="${VN.hoangsa.cx + 5}" cy="${VN.hoangsa.cy + 3}" r="2" fill="#9a3f2e"/>
-          <text x="${VN.hoangsa.cx}" y="${VN.hoangsa.cy + 32}" text-anchor="middle" font-size="10" font-weight="700" fill="#1e3a5f">QĐ. Hoàng Sa</text>
-          <text x="${VN.hoangsa.cx}" y="${VN.hoangsa.cy + 43}" text-anchor="middle" font-size="9" fill="#255b8a">(TP. Đà Nẵng)</text>
-          <circle cx="${VN.truongsa.cx}" cy="${VN.truongsa.cy}" r="22" fill="none" stroke="#255b8a" stroke-dasharray="3,3"/>
-          <circle cx="${VN.truongsa.cx - 5}" cy="${VN.truongsa.cy - 4}" r="2.5" fill="#9a3f2e"/>
-          <circle cx="${VN.truongsa.cx + 6}" cy="${VN.truongsa.cy + 2}" r="2.5" fill="#9a3f2e"/>
-          <circle cx="${VN.truongsa.cx - 1}" cy="${VN.truongsa.cy + 7}" r="2" fill="#9a3f2e"/>
-          <text x="${VN.truongsa.cx}" y="${VN.truongsa.cy + 36}" text-anchor="middle" font-size="10" font-weight="700" fill="#1e3a5f">QĐ. Trường Sa</text>
-          <text x="${VN.truongsa.cx}" y="${VN.truongsa.cy + 47}" text-anchor="middle" font-size="9" fill="#255b8a">(Tỉnh Khánh Hòa)</text>
-        </g>
-        ${page.extraSvg || ''}
-        ${hotspotsSvg}
-        ${legendSvg}
-        ${
-          compact
-            ? ''
-            : `<g transform="translate(510, 44)">
-                <circle cx="0" cy="0" r="18" fill="rgba(255,255,255,0.88)" stroke="#94a3b8"/>
-                <polygon points="0,-13 5,4 0,0 -5,4" fill="#9a3f2e"/>
-                <text x="0" y="13" text-anchor="middle" font-size="9" font-weight="800" fill="#1e293b">B</text>
-              </g>`
-        }
-      </svg>`;
-  }
-
+  // ==================== 6. KHO HÌNH ẢNH (ATLAT 31 TRANG 2025 & BIỂU ĐỒ) ====================
   function applyAtlasTransform() {
     const canvas = $('#atlasCanvas');
     canvas.style.transform = `translate(${ui.atlasPanX}px, ${ui.atlasPanY}px) scale(${ui.atlasZoom})`;
     $('#atlasZoomLabel').textContent = Math.round(ui.atlasZoom * 100) + '%';
   }
 
+  function renderProvinceLookup(show) {
+    const wrap = $('#atlasProvinceLookupWrap');
+    if (!wrap) return;
+    if (!show || !Array.isArray(window.PROVINCES_2025)) {
+      wrap.innerHTML = '';
+      return;
+    }
+    const q = stripAccents(ui.provinceQuery || '');
+    const list = window.PROVINCES_2025.filter(
+      (p) => !q || stripAccents(p.name + ' ' + p.region).includes(q)
+    );
+    wrap.innerHTML = `
+      <div class="province-lookup-card">
+        <div class="card-head wrap-head" style="margin-bottom:10px;">
+          <div>
+            <h4 style="margin:0;">📋 Tra cứu nhanh 34 tỉnh/thành phố &amp; 6 vùng KT–XH (Niên giám 2024 — Trang 5 Atlat)</h4>
+            <span class="muted small">Tổng 34 đơn vị hành chính sau sáp nhập · Tự tính mật độ dân số</span>
+          </div>
+          <input type="search" id="provinceLookupInput" class="text-input" value="${esc(ui.provinceQuery)}" placeholder="Tìm tỉnh, TP hoặc vùng..." style="width:230px;min-height:36px;" />
+        </div>
+        <div class="table-responsive" style="max-height:260px;overflow-y:auto;">
+          <table class="data-table">
+            <thead>
+              <tr><th>TT</th><th>Tỉnh / Thành phố</th><th>Vùng KT–XH (6 vùng mới)</th><th>Diện tích (km²)</th><th>Dân số (nghìn)</th><th>Mật độ (ng/km²)</th></tr>
+            </thead>
+            <tbody>
+              ${list
+                .map((p, i) => {
+                  const density = Math.round((p.pop * 1000) / p.area);
+                  return `<tr><td>${i + 1}</td><td><strong>${esc(p.name)}</strong></td><td>${esc(p.region)}</td><td>${p.area.toLocaleString('vi-VN')}</td><td>${p.pop.toLocaleString('vi-VN')}</td><td><strong>${density.toLocaleString('vi-VN')}</strong></td></tr>`;
+                })
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>`;
+
+    const inp = $('#provinceLookupInput');
+    if (inp) {
+      inp.addEventListener('input', (e) => {
+        ui.provinceQuery = e.target.value;
+        const pos = e.target.selectionStart;
+        renderProvinceLookup(true);
+        const reInp = $('#provinceLookupInput');
+        if (reInp) {
+          reInp.focus();
+          reInp.setSelectionRange(pos, pos);
+        }
+      });
+    }
+  }
+
   function renderAtlas() {
+    $$('#atlasCatPills .cat-mini').forEach((b) => b.classList.toggle('active', b.dataset.acat === ui.atlasCat));
+
     const q = stripAccents(ui.atlasSearch);
-    const pages = ATLAS.filter((p) => !q || stripAccents(p.pageNo + ' ' + p.title + ' ' + p.subtitle).includes(q));
+    const pages = ATLAS.filter((p) => {
+      if (ui.atlasCat !== 'all' && p.category !== ui.atlasCat) return false;
+      if (!q) return true;
+      return stripAccents(p.pageNo + ' ' + p.title + ' ' + p.subtitle + ' ' + p.category).includes(q);
+    });
     if (pages.length && !pages.some((p) => p.id === ui.activeAtlasId)) {
       ui.activeAtlasId = pages[0].id;
     }
 
     const listEl = $('#atlasPageList');
-    listEl.innerHTML = pages
-      .map(
-        (p) => `
-        <button class="lesson-item ${p.id === ui.activeAtlasId ? 'active' : ''}" data-atlas-id="${esc(p.id)}" type="button">
-          <strong>${esc(p.pageNo)}: ${esc(p.title)}</strong>
-          <small>${esc(p.hotspots.length)} điểm Hotspot</small>
-        </button>`
-      )
-      .join('');
+    if (!pages.length) {
+      listEl.innerHTML = '<p class="muted small">Không tìm thấy trang Atlat phù hợp.</p>';
+    } else {
+      listEl.innerHTML = pages
+        .map(
+          (p) => `
+          <button class="lesson-item ${p.id === ui.activeAtlasId ? 'active' : ''}" data-atlas-id="${esc(p.id)}" type="button">
+            <strong>${esc(p.pageNo)}: ${esc(p.title)}</strong>
+            <small>${esc(p.category)}${p.hotspots && p.hotspots.length ? ` · 🎯 ${p.hotspots.length} Hotspot` : ''}</small>
+          </button>`
+        )
+        .join('');
+    }
 
     const curPage = ATLAS.find((p) => p.id === ui.activeAtlasId) || ATLAS[0];
     $('#atlasCurrentTitle').textContent = `${curPage.pageNo}: ${curPage.title}`;
     $('#atlasCurrentSub').textContent = curPage.subtitle;
-    $('#atlasCanvas').innerHTML = buildAtlasSvg(curPage, false);
+
+    const pinsHtml =
+      ui.atlasShowHotspots && curPage.hotspots && curPage.hotspots.length
+        ? curPage.hotspots
+            .map(
+              (h, i) => `
+              <button class="atlas-html-pin hotspot-pin" data-hotspot="${esc(h.id)}" style="left:${h.xPct}%;top:${h.yPct}%;" type="button">
+                <span class="atlas-pin-dot" style="background:${h.color};color:${h.color};"><span style="color:#fff;">${i + 1}</span></span>
+                <span class="atlas-pin-tag">${esc(h.label)}</span>
+              </button>`
+            )
+            .join('')
+        : '';
+
+    $('#atlasCanvas').innerHTML = `
+      <div class="atlas-img-frame" id="atlasImgFrame">
+        <img src="${esc(curPage.img)}?v=202607" alt="${esc(curPage.pageNo + ' - ' + curPage.title)}" class="atlas-page-img" id="atlasMainImg" draggable="false" />
+        ${pinsHtml}
+      </div>`;
     applyAtlasTransform();
+
+    // Tự động tìm đường dẫn dự phòng nếu người dùng tải thư mục atlat/ lên sai cấp trên GitHub
+    const mainImg = $('#atlasMainImg');
+    if (mainImg) {
+      const fileName = curPage.img.split('/').pop();
+      const fallbacks = [
+        `atlat/${fileName}?v=202607`,
+        `assets/${fileName}?v=202607`,
+        `${fileName}?v=202607`
+      ];
+      let fbIdx = 0;
+      mainImg.addEventListener('error', () => {
+        if (fbIdx < fallbacks.length) {
+          mainImg.src = fallbacks[fbIdx++];
+        } else {
+          const frame = $('#atlasImgFrame');
+          if (frame) {
+            frame.innerHTML = `
+              <div style="padding:24px;max-width:440px;text-align:center;">
+                <strong style="color:var(--danger);display:block;margin-bottom:6px;">Chưa tải được ảnh ${esc(curPage.pageNo)} (${esc(fileName)})</strong>
+                <p class="muted small" style="margin:0;">Trên GitHub, bạn cần tải đủ thư mục <code>assets/atlat/</code> (31 ảnh, tổng chỉ 8,9 MB) vào đúng thư mục <code>assets</code> của repository nhé!</p>
+              </div>`;
+          }
+        }
+      });
+    }
+
+    const hsCard = $('#atlasHotspotCard');
+    if (!curPage.hotspots || !curPage.hotspots.length) {
+      hsCard.innerHTML = `<p class="muted small" style="margin:0;">📖 <strong>${esc(curPage.pageNo)} — ${esc(curPage.title)}:</strong> Phóng to (+ / cuộn chuột) và kéo thả để đọc rõ từng chi tiết, kí hiệu và biểu đồ số liệu năm 2024–2025 trên trang Atlat chuẩn.</p>`;
+    }
+
+    renderProvinceLookup(Boolean(curPage.showProvinceTable));
 
     $$('[data-atlas-id]', listEl).forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1416,15 +2419,18 @@
         ui.atlasZoom = 1;
         ui.atlasPanX = 0;
         ui.atlasPanY = 0;
-        $('#atlasHotspotCard').innerHTML = '<p class="muted">👆 Chạm vào một điểm Hotspot đánh số trên bản đồ để xem chú giải hoặc trả lời câu hỏi đọc Atlat.</p>';
+        $('#atlasHotspotCard').innerHTML = '<p class="muted small" style="margin:0;">👆 Chạm vào các điểm Hotspot đánh số trên trang Atlat để xem giải thích hoặc làm câu hỏi thực hành.</p>';
         renderAtlas();
+        if (window.innerWidth <= 900) {
+          $('#atlasViewport')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
       });
     });
 
     $$('.hotspot-pin', $('#atlasCanvas')).forEach((pin) => {
       pin.addEventListener('click', (e) => {
         e.stopPropagation();
-        const hs = curPage.hotspots.find((h) => h.id === pin.dataset.hotspot);
+        const hs = (curPage.hotspots || []).find((h) => h.id === pin.dataset.hotspot);
         if (hs) renderHotspotDetail(hs);
       });
     });
@@ -1536,15 +2542,17 @@
     const calmColors = ['#235d5b', '#255b8a', '#2f6f4e', '#9a3f2e', '#b97a2e', '#64748b'];
 
     if (chart.type === 'bar') {
-      const W = 640, H = 340, padL = 54, padB = 64, padT = 26, padR = 20;
+      const W = 640, H = 340, padL = 62, padB = 64, padT = 26, padR = 20;
       const plotW = W - padL - padR, plotH = H - padT - padB;
-      const maxVal = Math.ceil(Math.max(...chart.values) / 5) * 5;
+      const rawMax = Math.max(...chart.values);
+      const niceStep = rawMax > 1000 ? 500 : rawMax > 100 ? 50 : 5;
+      const maxVal = Math.ceil(rawMax / niceStep) * niceStep;
       const stepX = plotW / chart.labels.length;
       const barW = Math.min(54, stepX * 0.58);
 
       let grid = '';
       for (let g = 0; g <= 5; g++) {
-        const v = (maxVal / 5) * g;
+        const v = Math.round((maxVal / 5) * g);
         const y = padT + plotH - (v / maxVal) * plotH;
         grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#e2e8e4" stroke-dasharray="3,3"/>
                  <text x="${padL - 8}" y="${y + 4}" text-anchor="end" font-size="11" fill="#64748b">${v}</text>`;
@@ -1557,26 +2565,29 @@
           const x = padL + i * stepX + (stepX - barW) / 2;
           const y = padT + plotH - bh;
           return `
-            <g class="chart-hover-target" data-tip="<strong>${esc(lb)}</strong><br/>Sản lượng: <b>${val} ${esc(chart.unit)}</b>">
+            <g class="chart-hover-target" data-tip="<strong>${esc(lb)}</strong><br/>Giá trị: <b>${val.toLocaleString('vi-VN')} ${esc(chart.unit)}</b>">
               <rect x="${x}" y="${y}" width="${barW}" height="${bh}" rx="6" fill="${calmColors[i % calmColors.length]}" style="cursor:pointer;"/>
-              <text x="${x + barW / 2}" y="${y - 7}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1e293b">${val}</text>
-              <text x="${x + barW / 2}" y="${padT + plotH + 18}" text-anchor="middle" font-size="10.5" fill="#475569">${esc(lb.length > 14 ? lb.slice(0, 13) + '…' : lb)}</text>
+              <text x="${x + barW / 2}" y="${y - 7}" text-anchor="middle" font-size="11" font-weight="700" fill="#1e293b">${val}</text>
+              <text x="${x + barW / 2}" y="${padT + plotH + 18}" text-anchor="middle" font-size="10" fill="#475569">${esc(lb.length > 15 ? lb.slice(0, 14) + '…' : lb)}</text>
             </g>`;
         })
         .join('');
       svg = `<svg viewBox="0 0 ${W} ${H}">${grid}<line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#64748b" stroke-width="1.5"/>${bars}</svg>`;
     } else if (chart.type === 'line') {
-      const W = 640, H = 340, padL = 54, padB = 52, padT = 36, padR = 26;
+      const W = 640, H = 340, padL = 58, padB = 52, padT = 36, padR = 26;
       const plotW = W - padL - padR, plotH = H - padT - padB;
-      const minVal = 90, maxVal = 160;
+      const allVals = chart.series.flatMap((s) => s.data);
+      const minVal = 0;
+      const maxVal = Math.ceil(Math.max(...allVals) / 50) * 50;
       const xFor = (i) => padL + (i / (chart.labels.length - 1)) * plotW;
       const yFor = (v) => padT + plotH - ((v - minVal) / (maxVal - minVal)) * plotH;
 
       let grid = '';
-      for (let v = 100; v <= 160; v += 15) {
+      for (let g = 0; g <= 5; g++) {
+        const v = Math.round((maxVal / 5) * g);
         const y = yFor(v);
         grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#e2e8e4" stroke-dasharray="3,3"/>
-                 <text x="${padL - 8}" y="${y + 4}" text-anchor="end" font-size="11" fill="#64748b">${v}%</text>`;
+                 <text x="${padL - 8}" y="${y + 4}" text-anchor="end" font-size="11" fill="#64748b">${v}</text>`;
       }
       const xLabels = chart.labels
         .map((lb, i) => `<text x="${xFor(i)}" y="${padT + plotH + 22}" text-anchor="middle" font-size="11.5" fill="#475569">${esc(lb)}</text>`)
@@ -1590,7 +2601,7 @@
             .map(
               (v, i) => `
               <circle class="chart-hover-target" cx="${xFor(i)}" cy="${yFor(v)}" r="6.5" fill="${col}" stroke="#fff" stroke-width="2" style="cursor:pointer;"
-                data-tip="<strong>${esc(s.name)}</strong><br/>Năm ${esc(chart.labels[i])}: <b>${v}%</b>"/>`
+                data-tip="<strong>${esc(s.name)}</strong><br/>Năm ${esc(chart.labels[i])}: <b>${v} ${esc(chart.unit)}</b>"/>`
             )
             .join('');
           return `<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>${dots}`;
@@ -1641,7 +2652,7 @@
       const plotW = W - padL - padR, plotH = H - padT - padB;
       const xFor = (i) => padL + (i / (chart.labels.length - 1)) * plotW;
       const yFor = (v) => padT + plotH - (v / 100) * plotH;
-      const areaColors = ['#2f6f4e', '#b97a2e', '#255b8a'];
+      const areaColors = ['#2f6f4e', '#9a3f2e', '#b97a2e', '#255b8a'];
 
       const n = chart.labels.length;
       let lower = new Array(n).fill(0);
@@ -1673,7 +2684,7 @@
         .join('');
       const legend = chart.series
         .map(
-          (s, i) => `<rect x="${padL + i * 195}" y="8" width="14" height="10" rx="3" fill="${areaColors[i % areaColors.length]}"/><text x="${padL + 20 + i * 195}" y="17" font-size="11" font-weight="600" fill="#334155">${esc(s.name)}</text>`
+          (s, i) => `<rect x="${padL + (i % 2) * 285}" y="${4 + Math.floor(i / 2) * 16}" width="12" height="9" rx="3" fill="${areaColors[i % areaColors.length]}"/><text x="${padL + 17 + (i % 2) * 285}" y="${12 + Math.floor(i / 2) * 16}" font-size="10.5" font-weight="600" fill="#334155">${esc(s.name)}</text>`
         )
         .join('');
       svg = `<svg viewBox="0 0 ${W} ${H}">${legend}${yTicks}${polys}${xLabels}</svg>`;
@@ -1713,12 +2724,12 @@
       .map(
         (p) => `
         <article class="gallery-card">
-          <div class="gallery-thumb">${buildAtlasSvg(p, true)}</div>
+          <div class="gallery-thumb"><img src="${esc(p.img)}?v=202607" alt="${esc(p.title)}" loading="lazy" /></div>
           <div class="gallery-body">
             <span class="pill-soft" style="align-self:flex-start;">${esc(p.category)} · ${esc(p.pageNo)}</span>
-            <h3 style="margin:4px 0 0;font-size:0.98rem;">${esc(p.title)}</h3>
+            <h3 style="margin:4px 0 0;font-size:0.96rem;">${esc(p.title)}</h3>
             <p class="muted small" style="margin:0 0 10px;flex:1;">${esc(p.subtitle)}</p>
-            <button class="btn btn-primary btn-sm" data-open-atlas="${esc(p.id)}" type="button">🔍 Phóng to &amp; Hotspot</button>
+            <button class="btn btn-primary btn-sm" data-open-atlas="${esc(p.id)}" type="button">🔍 Mở trang Atlat</button>
           </div>
         </article>`
       )
@@ -1749,11 +2760,11 @@
   function handleCheckIn() {
     const res = Store.checkInToday();
     if (res.already) {
-      toast('Hôm nay em đã điểm danh rồi!', 'warn');
+      toast('🔥 Hôm nay em đã đăng nhập giữ chuỗi rồi!', 'warn');
       return;
     }
-    let msg = `✅ Điểm danh thành công! +1 điểm chuyên cần (Chuỗi ${res.streak} ngày)`;
-    if (res.bonus7) msg = `🎉 CHÚC MỪNG CHUỖI ${res.streak} NGÀY LIÊN TIẾP! Nhận +1đ điểm danh + 5đ thưởng!`;
+    let msg = `🔥 Giữ chuỗi thành công! +1 điểm giữ chuỗi (Chuỗi ${res.streak} ngày liên tiếp)`;
+    if (res.bonus7) msg = `🎉 CHÚC MỪNG CHUỖI ${res.streak} NGÀY LIÊN TIẾP! Nhận +1đ giữ chuỗi + 5đ thưởng!`;
     toast(msg, 'success');
     renderHeader();
     renderCurrentView();
@@ -1768,37 +2779,25 @@
     $('#attendanceCard').innerHTML = `
       <div class="attendance-hero">
         <div>
-          <span class="eyebrow">3.1 · ĐIỂM DANH CHUYÊN CẦN</span>
+          <span class="eyebrow">3.1 · ĐĂNG NHẬP GIỮ CHUỖI (STREAK)</span>
           <h2 style="margin:4px 0 6px;">${esc(cur.name)} <span class="pill-soft ${gradePillClass(cur.className)}">${esc(cur.className)}</span></h2>
-          <div class="small muted" style="margin-bottom:8px;">ID đăng nhập: <code>${esc(cur.accountId)}</code></div>
-          <span class="streak-badge">🔥 Chuỗi ${streak} ngày · ${cur.attendancePoints} điểm chuyên cần</span>
+          <div class="small muted" style="margin-bottom:8px;">ID đăng nhập: <code>${esc(cur.accountId)}</code> · Tự động cộng chuỗi khi em đăng nhập mỗi ngày</div>
+          <span class="streak-badge">🔥 Chuỗi ${streak} ngày liên tiếp · ${cur.attendancePoints} điểm giữ chuỗi</span>
         </div>
         <button class="btn ${checkedToday ? 'btn-outline' : 'btn-primary'} btn-lg" id="studentCheckinBtn" ${checkedToday ? 'disabled' : ''} type="button">
-          ${checkedToday ? '✅ Đã điểm danh hôm nay' : '📍 Điểm danh hôm nay (+1đ)'}
+          ${checkedToday ? '🔥 Đã giữ chuỗi hôm nay' : '🔥 Giữ chuỗi hôm nay (+1đ)'}
         </button>
       </div>
       <div class="point-rules">
-        <div class="rule-box"><strong>+1 điểm</strong>Điểm danh đúng hạn</div>
-        <div class="rule-box"><strong>+5 điểm thưởng</strong>Chuỗi 7 ngày liên tiếp</div>
+        <div class="rule-box"><strong>+1 điểm</strong>Đăng nhập giữ chuỗi mỗi ngày</div>
+        <div class="rule-box"><strong>+5 điểm thưởng</strong>Giữ chuỗi 7 ngày liên tiếp</div>
         <div class="rule-box"><strong>+2 điểm</strong>Hoàn thành bài đúng hạn</div>
       </div>
     `;
     const cBtn = $('#studentCheckinBtn');
     if (cBtn && !checkedToday) cBtn.addEventListener('click', handleCheckIn);
 
-    $('#studentBadgesCard').innerHTML = `
-      <div class="card-head">
-        <h3>🏅 Bộ sưu tập Huy hiệu động</h3>
-        <span class="pill-soft">${cur.badges.length}/${Store.BADGE_CATALOG.length}</span>
-      </div>
-      <div class="badges-grid">
-        ${Store.BADGE_CATALOG.map((b) => {
-          const owned = cur.badges.includes(b.id);
-          return `<div class="dynamic-badge ${owned ? b.style : 'locked'}" title="${esc(b.desc)}">${b.icon} ${esc(b.name)}</div>`;
-        }).join('')}
-      </div>
-      <p class="muted small" style="margin:10px 0 0;">Chạm hoặc di chuột vào huy hiệu để xem điều kiện mở khóa.</p>
-    `;
+    renderStudentBadgesShowcase(cur, streak);
 
     const dateSet = new Set(cur.attendanceDates);
     const cells = [];
@@ -1806,15 +2805,15 @@
       const iso = Store.isoDateOffset(-i);
       const checked = dateSet.has(iso);
       cells.push(`
-        <div class="cal-day ${checked ? 'checked' : ''} ${i === 0 ? 'today' : ''}" title="${formatDateVN(iso)} — ${checked ? 'Đã điểm danh' : 'Chưa điểm danh'}">
+        <div class="cal-day ${checked ? 'checked' : ''} ${i === 0 ? 'today' : ''}" title="${formatDateVN(iso)} — ${checked ? 'Đã đăng nhập giữ chuỗi' : 'Chưa đăng nhập'}">
           <span>${iso.slice(8)}/${iso.slice(5, 7)}</span>
-          <span>${checked ? '✓' : '·'}</span>
+          <span>${checked ? '🔥' : '·'}</span>
         </div>`);
     }
     $('#attendanceCalendarCard').innerHTML = `
       <div class="card-head">
-        <h3>📅 Lịch sử điểm danh 28 ngày gần nhất</h3>
-        <span class="muted small">${cur.attendanceDates.length} ngày</span>
+        <h3>🔥 Lịch sử đăng nhập giữ chuỗi 28 ngày gần nhất</h3>
+        <span class="muted small">${cur.attendanceDates.length} ngày đã giữ chuỗi</span>
       </div>
       <div class="calendar-grid">${cells.join('')}</div>
     `;
@@ -1846,6 +2845,163 @@
     }
   }
 
+  const BADGE_VISUALS = {
+    atlat: {
+      cta: 'Mở Atlat Hotspot →',
+      route: 'kho-hinh-anh',
+      svg: `<svg viewBox="0 0 36 36" fill="none">
+        <polygon points="4,9 13,6 23,10 32,7 32,27 23,30 13,26 4,29" fill="#FFFFFF" stroke="#15803D" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M13 6v20M23 10v20" stroke="#15803D" stroke-width="1.6"/>
+        <circle cx="18" cy="18" r="6" fill="#FEF3C7" stroke="#D97706" stroke-width="1.8"/>
+        <path d="M18 13.5l2 4.5-2 4.5-2-4.5 2-4.5Z" fill="#DC2626"/>
+      </svg>`
+    },
+    chart: {
+      cta: 'Khám phá Biểu đồ →',
+      route: 'kho-hinh-anh',
+      svg: `<svg viewBox="0 0 36 36" fill="none">
+        <path d="M10 11l3-4 5 3.5L23 7l3 4H10Z" fill="#F59E0B" stroke="#B45309" stroke-width="1.6" stroke-linejoin="round"/>
+        <rect x="6" y="21" width="5.5" height="9" rx="1.8" fill="#38BDF8" stroke="#1D4ED8" stroke-width="1.7"/>
+        <rect x="15.2" y="15" width="5.5" height="15" rx="1.8" fill="#34D399" stroke="#15803D" stroke-width="1.7"/>
+        <rect x="24.5" y="18" width="5.5" height="12" rx="1.8" fill="#FB923C" stroke="#C2410C" stroke-width="1.7"/>
+        <path d="M4 30h28" stroke="#475569" stroke-width="2" stroke-linecap="round"/>
+      </svg>`
+    },
+    streak30: {
+      cta: 'Giữ chuỗi mỗi ngày',
+      route: 'home',
+      svg: `<svg viewBox="0 0 36 36" fill="none">
+        <circle cx="18" cy="18" r="13" fill="#FFF7ED" stroke="#EA580C" stroke-width="1.8" stroke-dasharray="3 2.5"/>
+        <path d="M18 6c1.2 5.5-4.5 8.5-4.5 13.5a6.2 6.2 0 0 0 12.4 0c0-3.4-2-6.2-3.5-8.2-1.2 2.6-3.2 2.6-3.2 0 0-1.8-.4-3.6-1.2-5.3Z" fill="#FB923C" stroke="#C2410C" stroke-width="1.8" stroke-linejoin="round"/>
+        <path d="M18 17c-.8 2-2.2 3.2-2.2 5.2a3 3 0 0 0 6 0c0-1.8-1.3-3.4-3.8-5.2Z" fill="#FDE047"/>
+      </svg>`
+    },
+    streak7: {
+      cta: '🔥 Giữ chuỗi ngay',
+      route: 'checkin',
+      svg: `<svg viewBox="0 0 36 36" fill="none">
+        <path d="M18 4.5l10.5 4.2v8.2c0 6.2-4.4 10.8-10.5 13.1-6.1-2.3-10.5-6.9-10.5-13.1V8.7L18 4.5Z" fill="#FFFFFF" stroke="#0F766E" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M19.5 10l-6.5 9h5l-1.5 7 6.5-9h-5l1.5-7Z" fill="#F59E0B" stroke="#B45309" stroke-width="1.5" stroke-linejoin="round"/>
+      </svg>`
+    },
+    speed: {
+      cta: 'Thi thử 35 phút →',
+      route: 'trac-nghiem',
+      svg: `<svg viewBox="0 0 36 36" fill="none">
+        <path d="M22.5 6c5.2 0 7.5 2.3 7.5 7.5-3.2 5.2-7.5 9.5-12.8 11.8L11.5 19.6C13.8 14.3 18 10 22.5 6Z" fill="#FFFFFF" stroke="#5B21B6" stroke-width="2" stroke-linejoin="round"/>
+        <circle cx="22" cy="14" r="2.7" fill="#38BDF8" stroke="#5B21B6" stroke-width="1.6"/>
+        <path d="M11.5 19.6l-4 1 3-5.8M17.2 25.3l-1 4 5.8-3" fill="#FDE047" stroke="#D97706" stroke-width="1.5" stroke-linejoin="round"/>
+        <path d="M7 29l4.5-4.5" stroke="#EF4444" stroke-width="2.5" stroke-linecap="round"/>
+      </svg>`
+    },
+    tfmaster: {
+      cta: 'Luyện Đúng / Sai →',
+      route: 'dung-sai',
+      svg: `<svg viewBox="0 0 36 36" fill="none">
+        <path d="M18 7v22M11 29h14M8 12h20" stroke="#6D28D9" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M9 12l-3.5 8h7L9 12ZM27 12l-3.5 8h7L27 12Z" fill="#DDD6FE" stroke="#6D28D9" stroke-width="1.8" stroke-linejoin="round"/>
+        <circle cx="18" cy="18" r="5" fill="#22C55E" stroke="#FFFFFF" stroke-width="1.8"/>
+        <path d="M15.8 18l1.6 1.6 3-3.2" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`
+    }
+  };
+
+  function renderStudentBadgesShowcase(cur, streak) {
+    const card = $('#studentBadgesCard');
+    if (!card) return;
+    const ownedCount = (cur.badges || []).length;
+    const totalCount = Store.BADGE_CATALOG.length;
+    const pct = Math.round((ownedCount / Math.max(1, totalCount)) * 100);
+    if (!ui.selectedBadgeId) {
+      ui.selectedBadgeId = (cur.badges && cur.badges[0]) || Store.BADGE_CATALOG[0].id;
+    }
+
+    const getHint = (b, owned) => {
+      if (owned) return '★ Đã sở hữu';
+      if (b.id === 'streak7') return `Chuỗi ${Math.min(streak, 7)}/7 ngày`;
+      if (b.id === 'streak30') return `Chuỗi ${Math.min(streak, 30)}/30 ngày`;
+      if (b.id === 'speed') return `Cao nhất ${cur.bestLessonScore || 0}/8.0đ`;
+      return 'Chạm xem cách mở';
+    };
+
+    const selBadge = Store.BADGE_CATALOG.find((x) => x.id === ui.selectedBadgeId) || Store.BADGE_CATALOG[0];
+    const selOwned = cur.badges.includes(selBadge.id);
+    const selVis = BADGE_VISUALS[selBadge.id] || BADGE_VISUALS.atlat;
+
+    card.innerHTML = `
+      <div class="badges-showcase-head">
+        <div class="badges-head-left">
+          <span class="badges-crest-ico" aria-hidden="true">
+            <svg viewBox="0 0 28 28" fill="none">
+              <circle cx="14" cy="12" r="7.5" fill="#FDE68A" stroke="#B45309" stroke-width="2"/>
+              <path d="M10 18.5L8 25l6-2.5 6 2.5-2-6.5" fill="#7C3AED" stroke="#5B21B6" stroke-width="1.6" stroke-linejoin="round"/>
+              <path d="M14 7.5l1.3 2.6 2.9.4-2.1 2 .5 2.9-2.6-1.4-2.6 1.4.5-2.9-2.1-2 2.9-.4L14 7.5Z" fill="#EA580C"/>
+            </svg>
+          </span>
+          <div>
+            <h3>Bộ sưu tập Huy hiệu động</h3>
+            <span class="small muted">Săn đủ 6 huy hiệu danh giá Địa lí THPT</span>
+          </div>
+        </div>
+        <span class="badges-count-pill">${ownedCount}/${totalCount}</span>
+      </div>
+
+      <div class="badges-progress-strip">
+        <div class="badges-progress-track">
+          <div class="badges-progress-fill" style="width:${Math.max(ownedCount ? pct : 6, pct)}%;"></div>
+        </div>
+      </div>
+
+      <div class="badges-showcase-body">
+        <div class="badges-medal-grid">
+          ${Store.BADGE_CATALOG.map((b) => {
+            const owned = cur.badges.includes(b.id);
+            const vis = BADGE_VISUALS[b.id] || BADGE_VISUALS.atlat;
+            const isSel = b.id === selBadge.id;
+            return `
+              <button class="badge-medal-card b-${esc(b.id)} ${owned ? 'unlocked' : 'locked'} ${isSel ? 'selected' : ''}" data-pick-badge="${esc(b.id)}" type="button">
+                <span class="badge-medal-status">${owned ? '✓ Đạt' : '🔒'}</span>
+                <span class="badge-medal-orb" aria-hidden="true">${vis.svg}</span>
+                <span class="badge-medal-name">${esc(b.name)}</span>
+                <span class="badge-medal-hint">${esc(getHint(b, owned))}</span>
+              </button>`;
+          }).join('')}
+        </div>
+
+        <div class="badge-detail-drawer">
+          <div class="badge-detail-left">
+            <span class="badge-medal-orb b-${esc(selBadge.id)}" style="width:40px;height:40px;margin:0;flex-shrink:0;" aria-hidden="true">${selVis.svg}</span>
+            <div>
+              <strong>${selOwned ? '🎉 Đã mở khóa: ' : '🎯 Cách mở khóa: '}${esc(selBadge.name)}</strong>
+              <span>${esc(selBadge.desc)}</span>
+            </div>
+          </div>
+          ${
+            selOwned
+              ? '<span class="mission-done-pill">★ Em đã đạt huy hiệu này!</span>'
+              : `<button class="btn btn-primary btn-sm" id="badgeActionBtn" type="button">${esc(selVis.cta)}</button>`
+          }
+        </div>
+      </div>
+    `;
+
+    $$('[data-pick-badge]', card).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ui.selectedBadgeId = btn.dataset.pickBadge;
+        renderStudentBadgesShowcase(cur, streak);
+      });
+    });
+
+    $('#badgeActionBtn', card)?.addEventListener('click', () => {
+      if (selVis.route === 'checkin') handleCheckIn();
+      else {
+        if (selBadge.id === 'chart') ui.mediaSub = 'charts';
+        else if (selBadge.id === 'atlat') ui.mediaSub = 'atlas';
+        navigate(selVis.route);
+      }
+    });
+  }
+
   function renderLeaderboard() {
     $$('#leaderboardTabs .mode-btn').forEach((b) => b.classList.toggle('active', b.dataset.lb === ui.lbTab));
     const st = Store.getState();
@@ -1869,33 +3025,10 @@
     }
 
     $('#leaderboardDesc').textContent = desc;
-    $('#leaderboardTableWrap').innerHTML = sorted
-      .slice(0, 10)
-      .map((s, idx) => {
-        const badgeIcons = (s.badges || [])
-          .slice(0, 3)
-          .map((id) => {
-            const b = Store.BADGE_CATALOG.find((x) => x.id === id);
-            return b ? `<span title="${esc(b.name)}">${b.icon}</span>` : '';
-          })
-          .join(' ');
-        const metric =
-          ui.lbTab === 'lesson'
-            ? `<strong>${s.bestLessonScore}đ</strong> <span class="muted small">(${formatTime(s.bestLessonTimeSec)})</span>`
-            : ui.lbTab === 'week'
-            ? `<strong>${s.weeklyPoints} đ</strong>`
-            : `<strong>${s.monthlyPoints} đ</strong> <span class="muted small">· 🔥${Store.calcStreak(s.attendanceDates)}</span>`;
-        return `
-          <div class="lb-row ${s.id === cur.id ? 'me' : ''}">
-            <div class="lb-rank r${idx + 1}">${idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : idx + 1}</div>
-            <div>
-              <strong>${esc(s.name)}</strong> ${badgeIcons}
-              <div class="muted small"><span class="pill-soft ${gradePillClass(s.className)}" style="padding:1px 7px;font-size:0.7rem;">${esc(s.className)}</span> · <code>${esc(s.accountId)}</code></div>
-            </div>
-            <div style="text-align:right;">${metric}</div>
-          </div>`;
-      })
-      .join('');
+    $('#leaderboardTableWrap').innerHTML = buildRichLeaderboardHtml(sorted.slice(0, 10), cur, {
+      mode: ui.lbTab,
+      showAccountId: true
+    });
   }
 
   // ==================== 8. HỆ THỐNG GIÁO VIÊN & TẠO TÀI KHOẢN EXCEL ====================
@@ -2105,12 +3238,21 @@
     const checkedTodayCount = st.students.filter((s) => s.attendanceDates.includes(today)).length;
     const missingRows = getMissingRows();
 
+    const violations = st.examViolations || [];
+    const pendingVioCount = violations.filter((v) => v.status === 'pending').length;
+    const vioTabBadge = $('#teacherViolationTabCount');
+    if (vioTabBadge) vioTabBadge.textContent = pendingVioCount || violations.length;
+
     $('#teacherKpiGrid').innerHTML = `
       <div class="kpi-card"><small>Tổng số học sinh</small><strong>${st.students.length}</strong><span class="muted small">${classes.length} lớp đang quản lý</span></div>
-      <div class="kpi-card"><small>Điểm danh hôm nay</small><strong>${checkedTodayCount}/${st.students.length}</strong><span class="muted small">${Math.round((checkedTodayCount / Math.max(1, st.students.length)) * 100)}% chuyên cần</span></div>
-      <div class="kpi-card"><small>Bài tập đã giao</small><strong>${st.assignments.length}</strong><span class="muted small">Tự động theo dõi</span></div>
-      <div class="kpi-card"><small>Chưa hoàn thành</small><strong style="color:var(--danger);">${missingRows.length}</strong><span class="muted small">Sẵn sàng nhắc nhở</span></div>
+      <div class="kpi-card"><small>🔥 Giữ chuỗi hôm nay</small><strong>${checkedTodayCount}/${st.students.length}</strong><span class="muted small">${Math.round((checkedTodayCount / Math.max(1, st.students.length)) * 100)}% đã đăng nhập</span></div>
+      <div class="kpi-card"><small>Chưa hoàn thành</small><strong style="color:var(--warning);">${missingRows.length}</strong><span class="muted small">${st.assignments.length} bài đã giao</span></div>
+      <div class="kpi-card" style="${pendingVioCount ? 'border-color:#fca5a5;background:#fef2f2;cursor:pointer;' : ''}" id="kpiViolationsCard"><small>🚨 Phạm quy thi 35p</small><strong style="color:${violations.length ? '#dc2626' : 'var(--success)'};">${violations.length}</strong><span class="muted small">${pendingVioCount ? `${pendingVioCount} trường hợp chờ trừ điểm` : 'Chưa có vi phạm chờ xử lí'}</span></div>
     `;
+    $('#kpiViolationsCard')?.addEventListener('click', () => {
+      ui.teacherSub = 'violations';
+      renderTeacher();
+    });
 
     $$('#teacherSubTabs .tab-pill').forEach((b) => b.classList.toggle('active', b.dataset.tsub === ui.teacherSub));
     $$('.teacher-subview').forEach((v) => v.classList.toggle('active', v.id === 'tsub-' + ui.teacherSub));
@@ -2134,9 +3276,10 @@
                 <strong style="font-size:1.05rem;">Lớp ${esc(cl)}</strong>
                 <span class="pill-soft ${gradePillClass(cl)}">Khối ${g}</span>
               </div>
-              <div class="muted small">Sĩ số: <strong>${members.length} HS</strong> · Có mặt: <strong>${present}/${members.length}</strong></div>
+              <div class="muted small">Sĩ số: <strong>${members.length} HS</strong> · Giữ chuỗi hôm nay: <strong>${present}/${members.length}</strong></div>
               <div class="btn-row" style="margin-top:4px;">
-                <button class="btn btn-outline btn-sm" data-pick-upload-class="${esc(cl)}" type="button">📂 Upload Excel lớp này</button>
+                <button class="btn btn-outline btn-sm" data-pick-upload-class="${esc(cl)}" type="button">📂 Upload Excel</button>
+                <button class="btn btn-outline btn-sm" data-open-class-report="${esc(cl)}" type="button">📊 Báo cáo lớp</button>
               </div>
             </div>`;
         })
@@ -2157,6 +3300,16 @@
           ui.teacherClassFilter = btn.dataset.pickUploadClass;
           renderTeacher();
           $('#classUploadBox')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
+      });
+
+      $$('[data-open-class-report]', classCardsWrap).forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          ui.reportClass = btn.dataset.openClassReport;
+          ui.teacherSub = 'reports';
+          renderTeacher();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
         });
       });
     }
@@ -2390,6 +3543,122 @@
       });
     }
 
+    // Sub 3b: Exam Anti-Cheat Violations table & point deduction
+    const vWrap = $('#teacherViolationsTableWrap');
+    if (vWrap) {
+      if (!violations.length) {
+        vWrap.innerHTML =
+          '<p class="muted small">🛡️ Chưa có học sinh nào vi phạm quy chế chuyển tab khi làm đề thi 35 phút.</p>';
+      } else {
+        vWrap.innerHTML = `
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Học sinh</th>
+                  <th>Đề thi (35 phút)</th>
+                  <th>Số lần &amp; Nhật ký phạm quy</th>
+                  <th>Điểm bài thi</th>
+                  <th>Trạng thái</th>
+                  <th>Xử lí trừ điểm</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${violations
+                  .map((v) => {
+                    const statusBadge =
+                      v.status === 'penalized'
+                        ? `<span class="vio-status-pill penalized">Đã trừ -${v.deductedPoints}đ</span>`
+                        : v.status === 'dismissed'
+                        ? `<span class="vio-status-pill dismissed">Đã bỏ qua</span>`
+                        : `<span class="vio-status-pill pending">🚨 Chờ xử lí</span>`;
+                    const scoreCell =
+                      v.examScore !== null && v.examScore !== undefined
+                        ? v.status === 'penalized'
+                          ? `<div><span style="text-decoration:line-through;color:var(--muted);">${v.examScore}đ</span> → <strong style="color:#dc2626;">${v.finalScore}đ</strong></div>`
+                          : `<strong>${v.examScore}đ</strong>`
+                        : '<span class="muted small">Đang làm bài...</span>';
+                    const defaultDeduct = v.deductedPoints || (v.count >= 3 ? 2 : 1);
+                    return `
+                      <tr>
+                        <td>
+                          <strong>${esc(v.studentName)}</strong>
+                          <div class="muted small"><span class="pill-soft ${gradePillClass(v.className)}" style="padding:1px 6px;font-size:0.7rem;">${esc(v.className)}</span> · <code>${esc(v.accountId)}</code></div>
+                        </td>
+                        <td style="white-space:normal;min-width:165px;">
+                          <strong>${esc(v.examTitle)}</strong>
+                          <div class="muted small">${formatDateVN(v.date)} · Gần nhất ${esc(v.lastTime)}</div>
+                        </td>
+                        <td style="white-space:normal;min-width:200px;">
+                          <span class="pill-danger" style="font-weight:800;">🚨 ${v.count} lần rời trang thi</span>
+                          <div class="violation-log-chips" style="margin-top:5px;">
+                            ${(v.events || [])
+                              .slice(-3)
+                              .map((ev) => `<span class="violation-log-chip">${esc(ev.time)} · ${esc(ev.reason)}</span>`)
+                              .join('')}
+                          </div>
+                        </td>
+                        <td>${scoreCell}</td>
+                        <td>${statusBadge}</td>
+                        <td>
+                          <div class="vio-deduct-row">
+                            <select class="vio-deduct-select" data-deduct-sel="${esc(v.id)}" aria-label="Chọn mức trừ điểm">
+                              <option value="0.5" ${defaultDeduct === 0.5 ? 'selected' : ''}>-0.5đ</option>
+                              <option value="1" ${defaultDeduct === 1 ? 'selected' : ''}>-1.0đ</option>
+                              <option value="2" ${defaultDeduct === 2 ? 'selected' : ''}>-2.0đ</option>
+                              <option value="5" ${defaultDeduct === 5 ? 'selected' : ''}>-5.0đ</option>
+                              <option value="10" ${defaultDeduct === 10 ? 'selected' : ''}>0đ (Hủy bài)</option>
+                            </select>
+                            <button class="btn btn-danger-solid btn-sm" data-apply-deduct="${esc(v.id)}" type="button">⚡ Trừ điểm</button>
+                            ${
+                              v.status === 'pending'
+                                ? `<button class="btn btn-outline btn-sm" data-dismiss-vio="${esc(v.id)}" type="button">Bỏ qua</button>`
+                                : `<button class="btn btn-danger-outline btn-sm" data-del-vio="${esc(v.id)}" type="button">Xóa</button>`
+                            }
+                          </div>
+                        </td>
+                      </tr>`;
+                  })
+                  .join('')}
+              </tbody>
+            </table>
+          </div>`;
+
+        $$('[data-apply-deduct]', vWrap).forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const vid = btn.dataset.applyDeduct;
+            const sel = vWrap.querySelector(`[data-deduct-sel="${vid}"]`);
+            const amount = Number(sel?.value || 1);
+            const updated = Store.applyViolationPenalty(vid, amount);
+            if (updated) {
+              toast(`⚡ Đã trừ -${amount}đ đối với ${updated.studentName} (${updated.className}) và cập nhật BXH!`, 'warn');
+              renderHeader();
+              renderTeacher();
+            }
+          });
+        });
+
+        $$('[data-dismiss-vio]', vWrap).forEach((btn) => {
+          btn.addEventListener('click', () => {
+            Store.dismissViolation(btn.dataset.dismissVio);
+            toast('Đã đánh dấu bỏ qua cảnh báo vi phạm này.');
+            renderTeacher();
+          });
+        });
+
+        $$('[data-del-vio]', vWrap).forEach((btn) => {
+          btn.addEventListener('click', () => {
+            Store.deleteViolation(btn.dataset.delVio);
+            toast('Đã xóa bản ghi vi phạm.');
+            renderTeacher();
+          });
+        });
+      }
+    }
+
+    // Sub 4: Per-class detailed reports (Lý thuyết · Điểm danh · Làm bài kiểm tra)
+    renderTeacherClassReports(classes);
+
     // Sub 4: Reports charts
     $('#teacherClassProgressChart').innerHTML = classes
       .map((cl) => {
@@ -2479,13 +3748,13 @@
   function exportFullReportExcel() {
     const st = Store.getState();
     const today = Store.getToday();
-    const headers = ['STT', 'ID đăng nhập', 'Họ và tên', 'Lớp', 'Điểm danh hôm nay', 'Chuỗi Streak', 'Điểm tuần', 'Điểm TB'];
+    const headers = ['STT', 'ID đăng nhập', 'Họ và tên', 'Lớp', 'Giữ chuỗi hôm nay', 'Chuỗi Streak', 'Điểm tuần', 'Điểm TB'];
     const rows = st.students.map((s) => [
       s.stt || '01', s.accountId, s.name, s.className,
-      s.attendanceDates.includes(today) ? 'Có mặt' : 'Chưa điểm danh',
+      s.attendanceDates.includes(today) ? 'Đã giữ chuỗi' : 'Chưa đăng nhập',
       Store.calcStreak(s.attendanceDates) + ' ngày', s.weeklyPoints, s.avgScore
     ]);
-    exportExcelFile(`Bao_cao_Dia_li_THPT_${today}.xls`, `BÁO CÁO CHUYÊN CẦN & HỌC TẬP ĐỊA LÍ THPT (${formatDateVN(today)})`, headers, rows);
+    exportExcelFile(`Bao_cao_Dia_li_THPT_${today}.xls`, `BÁO CÁO GIỮ CHUỖI & HỌC TẬP ĐỊA LÍ THPT (${formatDateVN(today)})`, headers, rows);
   }
 
   function exportAccountsExcel(records, suffix = '') {
@@ -2506,6 +3775,368 @@
     exportExcelFile('Mau_nhap_tai_khoan_HS.xls', '', headers, rows);
   }
 
+  function getReportStudents() {
+    const st = Store.getState();
+    const q = stripAccents(ui.reportSearch);
+    return st.students
+      .filter((s) => {
+        if (ui.reportClass !== 'all' && s.className !== ui.reportClass) return false;
+        if (!q) return true;
+        return stripAccents(`${s.name} ${s.accountId} ${s.className}`).includes(q);
+      })
+      .sort((a, b) => a.className.localeCompare(b.className) || Number(a.stt || 99) - Number(b.stt || 99));
+  }
+
+  function getStudentReportSnapshot(student) {
+    const st = Store.getState();
+    const today = Store.getToday();
+    const theoryList = (st.theoryLogs || []).filter((x) => x.studentId === student.id);
+    const theoryToday = theoryList.filter((x) => x.date === today);
+    const uniqueLessonTitles = [...new Set(theoryList.map((x) => x.lessonTitle))];
+    const totalTheoryViews = theoryList.reduce((acc, x) => acc + (x.views || 1), 0);
+    const latestTheory = theoryList[0] || null;
+
+    const checkedToday = (student.attendanceDates || []).includes(today);
+    const checkinTime = (student.attendanceTimes && student.attendanceTimes[today]) || (checkedToday ? 'Đã ghi nhận' : '—');
+    const streak = Store.calcStreak(student.attendanceDates);
+    const totalAttendDays = (student.attendanceDates || []).length;
+
+    const examList = (st.examLogs || []).filter((x) => x.studentId === student.id);
+    const latestExam = examList[0] || null;
+    const examTodayCount = examList.filter((x) => x.date === today).length;
+    const studentViolations = (st.examViolations || []).filter((v) => v.studentId === student.id);
+    const totalVioCount = studentViolations.reduce((acc, v) => acc + (v.count || 0), 0);
+
+    return {
+      theoryList,
+      theoryTodayCount: theoryToday.length,
+      uniqueLessonTitles,
+      totalTheoryViews,
+      latestTheory,
+      checkedToday,
+      checkinTime,
+      streak,
+      totalAttendDays,
+      examList,
+      latestExam,
+      examTodayCount,
+      totalVioCount
+    };
+  }
+
+  function renderTeacherClassReports(classes) {
+    const sel = $('#reportClassSelect');
+    if (!sel) return;
+    if (ui.reportClass !== 'all' && !classes.includes(ui.reportClass)) {
+      ui.reportClass = 'all';
+    }
+    sel.innerHTML =
+      '<option value="all">Tất cả các lớp</option>' +
+      classes.map((c) => `<option value="${esc(c)}" ${ui.reportClass === c ? 'selected' : ''}>Lớp ${esc(c)}</option>`).join('');
+
+    const badge = $('#reportExportClassBadge');
+    if (badge) {
+      badge.textContent = ui.reportClass === 'all' ? 'Tất cả các lớp' : `Lớp ${ui.reportClass}`;
+      badge.className = `pill-soft ${ui.reportClass === 'all' ? '' : gradePillClass(ui.reportClass)}`;
+    }
+
+    const students = getReportStudents();
+    const snaps = students.map((s) => ({ student: s, snap: getStudentReportSnapshot(s) }));
+    const totalHs = Math.max(1, students.length);
+
+    const theoryStudiedHs = snaps.filter((x) => x.snap.uniqueLessonTitles.length > 0).length;
+    const theoryTodayHs = snaps.filter((x) => x.snap.theoryTodayCount > 0).length;
+    const attendTodayHs = snaps.filter((x) => x.snap.checkedToday).length;
+    const examDoneHs = snaps.filter((x) => x.snap.examList.length > 0 || x.student.completedCount > 0).length;
+    const classAvgScore = students.length
+      ? (students.reduce((sum, s) => sum + (Number(s.avgScore) || 0), 0) / students.length).toFixed(1)
+      : '0.0';
+
+    const sumWrap = $('#reportClassSummaryStrip');
+    if (sumWrap) {
+      sumWrap.innerHTML = `
+        <div class="report-stat-box rs-theory ${ui.reportType === 'theory' ? 'active-r' : ''}" data-pick-rtype="theory">
+          <span class="report-stat-ico">📘</span>
+          <div>
+            <small>Học Lý thuyết</small>
+            <strong>${theoryStudiedHs}/${students.length} HS</strong>
+            <span class="rs-sub">Hôm nay: ${theoryTodayHs} HS đã vào đọc bài</span>
+          </div>
+        </div>
+        <div class="report-stat-box rs-attend ${ui.reportType === 'attendance' ? 'active-r' : ''}" data-pick-rtype="attendance">
+          <span class="report-stat-ico">🔥</span>
+          <div>
+            <small>Đăng nhập giữ chuỗi hôm nay</small>
+            <strong>${attendTodayHs}/${students.length} HS (${Math.round((attendTodayHs / totalHs) * 100)}%)</strong>
+            <span class="rs-sub">Theo dõi đăng nhập &amp; chuỗi streak</span>
+          </div>
+        </div>
+        <div class="report-stat-box rs-exam ${ui.reportType === 'exams' ? 'active-r' : ''}" data-pick-rtype="exams">
+          <span class="report-stat-ico">📝</span>
+          <div>
+            <small>Làm bài kiểm tra</small>
+            <strong>${examDoneHs}/${students.length} HS</strong>
+            <span class="rs-sub">Điểm TB lớp: ${classAvgScore} / 10</span>
+          </div>
+        </div>
+      `;
+      $$('[data-pick-rtype]', sumWrap).forEach((el) => {
+        el.addEventListener('click', () => {
+          ui.reportType = el.dataset.pickRtype;
+          renderTeacherClassReports(Store.getUniqueClasses());
+        });
+      });
+    }
+
+    $$('#reportTypeTabs .report-type-btn').forEach((btn) =>
+      btn.classList.toggle('active', btn.dataset.rtype === ui.reportType)
+    );
+
+    const wrap = $('#teacherClassReportTableWrap');
+    if (!wrap) return;
+    if (!students.length) {
+      wrap.innerHTML = '<p class="muted small">Không có học sinh nào khớp bộ lọc lớp/từ khóa đang chọn.</p>';
+      return;
+    }
+
+    if (ui.reportType === 'theory') {
+      wrap.innerHTML = `
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>STT</th>
+                <th>Học sinh</th>
+                <th>Lớp</th>
+                <th>Hôm nay</th>
+                <th>Số bài / Lượt xem</th>
+                <th>Các bài Lý thuyết đã học</th>
+                <th>Lần học gần nhất</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${snaps
+                .map(({ student: s, snap }) => `
+                  <tr>
+                    <td><code>${esc(s.stt || '01')}</code></td>
+                    <td><strong>${esc(s.name)}</strong><div class="muted small"><code>${esc(s.accountId)}</code></div></td>
+                    <td><span class="pill-soft ${gradePillClass(s.className)}">${esc(s.className)}</span></td>
+                    <td>${
+                      snap.theoryTodayCount > 0
+                        ? '<span class="pill-soft" style="background:#dcf5e7;color:#166641;">✅ Đã vào học</span>'
+                        : '<span class="pill-soft" style="background:#f1f5f9;color:#64748b;">Chưa vào hôm nay</span>'
+                    }</td>
+                    <td><strong>${snap.uniqueLessonTitles.length} bài</strong> <span class="muted small">(${snap.totalTheoryViews} lượt)</span></td>
+                    <td style="white-space:normal;min-width:210px;">
+                      ${
+                        snap.uniqueLessonTitles.length
+                          ? `<div class="report-tag-list">${snap.uniqueLessonTitles.slice(0, 3).map((t) => `<span class="report-mini-tag">${esc(t.length > 42 ? t.slice(0, 40) + '…' : t)}</span>`).join('')}${snap.uniqueLessonTitles.length > 3 ? `<span class="report-mini-tag">+${snap.uniqueLessonTitles.length - 3} bài</span>` : ''}</div>`
+                          : '<span class="muted small">Chưa ghi nhận lượt đọc bài</span>'
+                      }
+                    </td>
+                    <td>${snap.latestTheory ? `${formatDateVN(snap.latestTheory.date)} · <strong>${esc(snap.latestTheory.time)}</strong>` : '—'}</td>
+                  </tr>`)
+                .join('')}
+            </tbody>
+          </table>
+        </div>`;
+    } else if (ui.reportType === 'attendance') {
+      wrap.innerHTML = `
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>STT</th>
+                <th>Học sinh</th>
+                <th>Lớp</th>
+                <th>Giữ chuỗi hôm nay</th>
+                <th>Giờ đăng nhập</th>
+                <th>Chuỗi Streak</th>
+                <th>Tổng ngày giữ chuỗi</th>
+                <th>Điểm giữ chuỗi</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${snaps
+                .map(({ student: s, snap }) => `
+                  <tr>
+                    <td><code>${esc(s.stt || '01')}</code></td>
+                    <td><strong>${esc(s.name)}</strong><div class="muted small"><code>${esc(s.accountId)}</code></div></td>
+                    <td><span class="pill-soft ${gradePillClass(s.className)}">${esc(s.className)}</span></td>
+                    <td>${
+                      snap.checkedToday
+                        ? '<span class="pill-soft" style="background:#dcf5e7;color:#166641;">🔥 Đã giữ chuỗi</span>'
+                        : '<span class="pill-danger">⏳ Chưa đăng nhập</span>'
+                    }</td>
+                    <td><code>${esc(snap.checkinTime)}</code></td>
+                    <td>🔥 <strong>${snap.streak} ngày</strong></td>
+                    <td><strong>${snap.totalAttendDays} ngày</strong></td>
+                    <td><strong>+${s.attendancePoints}đ</strong></td>
+                  </tr>`)
+                .join('')}
+            </tbody>
+          </table>
+        </div>`;
+    } else {
+      wrap.innerHTML = `
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>STT</th>
+                <th>Học sinh</th>
+                <th>Lớp</th>
+                <th>Số bài đã làm</th>
+                <th>Điểm cao nhất</th>
+                <th>Điểm TB</th>
+                <th>Bài kiểm tra gần nhất</th>
+                <th>Phạm quy thi 35p</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${snaps
+                .map(({ student: s, snap }) => `
+                  <tr>
+                    <td><code>${esc(s.stt || '01')}</code></td>
+                    <td><strong>${esc(s.name)}</strong><div class="muted small"><code>${esc(s.accountId)}</code></div></td>
+                    <td><span class="pill-soft ${gradePillClass(s.className)}">${esc(s.className)}</span></td>
+                    <td><strong>${Math.max(s.completedCount, snap.examList.length)} bài</strong>${snap.examTodayCount ? ` <span class="muted small">(hôm nay +${snap.examTodayCount})</span>` : ''}</td>
+                    <td><strong>${s.bestLessonScore || 0}đ</strong></td>
+                    <td><strong style="color:${s.avgScore >= 8 ? 'var(--success)' : s.avgScore >= 6.5 ? 'var(--primary)' : 'var(--danger)'};">${s.avgScore}đ</strong></td>
+                    <td style="white-space:normal;min-width:190px;">
+                      ${
+                        snap.latestExam
+                          ? `<strong>${esc(snap.latestExam.examTitle)}</strong><div class="muted small">${snap.latestExam.score}/10đ · ${formatDateVN(snap.latestExam.date)} ${esc(snap.latestExam.time)}</div>`
+                          : '<span class="muted small">Chưa có bài kiểm tra ghi nhận</span>'
+                      }
+                    </td>
+                    <td>${
+                      snap.totalVioCount > 0
+                        ? `<span class="pill-danger">🚨 ${snap.totalVioCount} lần</span>`
+                        : '<span class="pill-soft" style="background:#dcf5e7;color:#166641;">Nghiêm túc</span>'
+                    }</td>
+                  </tr>`)
+                .join('')}
+            </tbody>
+          </table>
+        </div>`;
+    }
+  }
+
+  function reportClassFileSuffix() {
+    return ui.reportClass === 'all' ? 'Tat_ca_cac_lop' : 'Lop_' + ui.reportClass;
+  }
+
+  function reportClassTitleLabel() {
+    return ui.reportClass === 'all' ? 'TẤT CẢ CÁC LỚP' : `LỚP ${ui.reportClass}`;
+  }
+
+  function exportClassTheoryExcel() {
+    const today = Store.getToday();
+    const students = getReportStudents();
+    const headers = ['STT', 'ID đăng nhập', 'Họ và tên', 'Lớp', 'Học Lý thuyết hôm nay', 'Số bài đã học', 'Tổng lượt xem', 'Các bài Lý thuyết đã xem', 'Lần học gần nhất'];
+    const rows = students.map((s) => {
+      const snap = getStudentReportSnapshot(s);
+      return [
+        s.stt || '01',
+        s.accountId,
+        s.name,
+        s.className,
+        snap.theoryTodayCount > 0 ? 'Đã vào học' : 'Chưa học hôm nay',
+        snap.uniqueLessonTitles.length,
+        snap.totalTheoryViews,
+        snap.uniqueLessonTitles.length ? snap.uniqueLessonTitles.join('; ') : 'Chưa có',
+        snap.latestTheory ? `${formatDateVN(snap.latestTheory.date)} ${snap.latestTheory.time}` : '—'
+      ];
+    });
+    exportExcelFile(
+      `Bao_cao_Ly_thuyet_${reportClassFileSuffix()}_${today}.xls`,
+      `BÁO CÁO HỌC SINH VÀO HỌC LÝ THUYẾT — ${reportClassTitleLabel()} (${formatDateVN(today)})`,
+      headers,
+      rows
+    );
+  }
+
+  function exportClassAttendanceExcel() {
+    const today = Store.getToday();
+    const students = getReportStudents();
+    const headers = ['STT', 'ID đăng nhập', 'Họ và tên', 'Lớp', 'Giữ chuỗi hôm nay', 'Giờ đăng nhập', 'Chuỗi Streak', 'Tổng ngày giữ chuỗi', 'Điểm giữ chuỗi'];
+    const rows = students.map((s) => {
+      const snap = getStudentReportSnapshot(s);
+      return [
+        s.stt || '01',
+        s.accountId,
+        s.name,
+        s.className,
+        snap.checkedToday ? 'Đã giữ chuỗi' : 'Chưa đăng nhập',
+        snap.checkinTime,
+        snap.streak + ' ngày',
+        snap.totalAttendDays + ' ngày',
+        s.attendancePoints
+      ];
+    });
+    exportExcelFile(
+      `Bao_cao_Giu_chuoi_${reportClassFileSuffix()}_${today}.xls`,
+      `BÁO CÁO ĐĂNG NHẬP GIỮ CHUỖI — ${reportClassTitleLabel()} (${formatDateVN(today)})`,
+      headers,
+      rows
+    );
+  }
+
+  function exportClassExamsExcel() {
+    const today = Store.getToday();
+    const students = getReportStudents();
+    const headers = ['STT', 'ID đăng nhập', 'Họ và tên', 'Lớp', 'Tổng bài KT đã làm', 'Điểm cao nhất', 'Điểm trung bình', 'Bài kiểm tra gần nhất', 'Điểm bài gần nhất', 'Phạm quy thi 35 phút'];
+    const rows = students.map((s) => {
+      const snap = getStudentReportSnapshot(s);
+      return [
+        s.stt || '01',
+        s.accountId,
+        s.name,
+        s.className,
+        Math.max(s.completedCount, snap.examList.length),
+        s.bestLessonScore || 0,
+        s.avgScore,
+        snap.latestExam ? `${snap.latestExam.examTitle} (${formatDateVN(snap.latestExam.date)})` : 'Chưa có',
+        snap.latestExam ? snap.latestExam.score : '—',
+        snap.totalVioCount > 0 ? `${snap.totalVioCount} lần phạm quy` : 'Không vi phạm'
+      ];
+    });
+    exportExcelFile(
+      `Bao_cao_Kiem_tra_${reportClassFileSuffix()}_${today}.xls`,
+      `BÁO CÁO LÀM BÀI KIỂM TRA — ${reportClassTitleLabel()} (${formatDateVN(today)})`,
+      headers,
+      rows
+    );
+  }
+
+  function exportClassCombinedExcel() {
+    const today = Store.getToday();
+    const students = getReportStudents();
+    const headers = ['STT', 'ID đăng nhập', 'Họ và tên', 'Lớp', 'Học Lý thuyết (số bài)', 'Giữ chuỗi hôm nay', 'Chuỗi Streak', 'Bài KT đã làm', 'Điểm TB', 'Phạm quy thi'];
+    const rows = students.map((s) => {
+      const snap = getStudentReportSnapshot(s);
+      return [
+        s.stt || '01',
+        s.accountId,
+        s.name,
+        s.className,
+        `${snap.uniqueLessonTitles.length} bài (${snap.theoryTodayCount > 0 ? 'Có học hôm nay' : 'Chưa học hôm nay'})`,
+        snap.checkedToday ? `Đã giữ chuỗi (${snap.checkinTime})` : 'Chưa đăng nhập',
+        snap.streak + ' ngày',
+        Math.max(s.completedCount, snap.examList.length),
+        s.avgScore,
+        snap.totalVioCount > 0 ? `${snap.totalVioCount} lần` : '0'
+      ];
+    });
+    exportExcelFile(
+      `Bao_cao_Tong_hop_${reportClassFileSuffix()}_${today}.xls`,
+      `BÁO CÁO TỔNG HỢP HỌC TẬP — ${reportClassTitleLabel()} (${formatDateVN(today)})`,
+      headers,
+      rows
+    );
+  }
+
   function exportMissingExcel() {
     const today = Store.getToday();
     const missing = getMissingRows();
@@ -2514,19 +4145,42 @@
     exportExcelFile(`DS_Chua_lam_bai_${today}.xls`, `DANH SÁCH HỌC SINH CHƯA HOÀN THÀNH (${formatDateVN(today)})`, headers, rows);
   }
 
+  function exportViolationsExcel() {
+    const today = Store.getToday();
+    const list = Store.getState().examViolations || [];
+    const headers = ['ID', 'Họ và tên', 'Lớp', 'Đề thi', 'Ngày', 'Số lần phạm quy', 'Điểm gốc', 'Điểm bị trừ', 'Điểm sau trừ', 'Trạng thái'];
+    const rows = list.map((v) => [
+      v.accountId,
+      v.studentName,
+      v.className,
+      v.examTitle,
+      formatDateVN(v.date),
+      v.count + ' lần',
+      v.examScore ?? 'Chưa nộp',
+      v.deductedPoints ? '-' + v.deductedPoints : '0',
+      v.finalScore ?? (v.examScore ?? '—'),
+      v.status === 'penalized' ? 'Đã trừ điểm' : v.status === 'dismissed' ? 'Bỏ qua' : 'Chờ xử lí'
+    ]);
+    exportExcelFile(`DS_Pham_quy_thi_${today}.xls`, `BIÊN BẢN HỌC SINH PHẠM QUY KHI THI (${formatDateVN(today)})`, headers, rows);
+  }
+
   // ==================== MASTER VIEW RENDERER ====================
   function renderCurrentView() {
     if (ui.route === 'home') renderHome();
-    else if (ui.route === 'ly-thuyet') renderTheory();
-    else if (ui.route === 'trac-nghiem') {
+    else if (ui.route === 'ly-thuyet') {
+      if (Store.getState().role === 'student') Store.markDailyActivity('studiedTheory');
+      renderTheory();
+    } else if (ui.route === 'trac-nghiem') {
       renderTeacherExamsBanner();
       populateMcqTopics();
       renderMcqWorkspace();
       renderMcqAnalytics();
     } else if (ui.route === 'dung-sai') renderTrueFalse();
     else if (ui.route === 'tra-loi-ngan') renderShortAnswer();
-    else if (ui.route === 'kho-hinh-anh') switchMediaSub(ui.mediaSub);
-    else if (ui.route === 'hoc-sinh') renderStudentHub();
+    else if (ui.route === 'kho-hinh-anh') {
+      if (Store.getState().role === 'student') Store.markDailyActivity('exploredAtlat');
+      switchMediaSub(ui.mediaSub);
+    } else if (ui.route === 'hoc-sinh') renderStudentHub();
     else if (ui.route === 'giao-vien') renderTeacher();
   }
 
@@ -2542,6 +4196,9 @@
       const gotoBtn = e.target.closest('[data-goto]');
       if (gotoBtn && gotoBtn.dataset.goto) {
         $('#notifPanel').classList.add('hidden');
+        if (gotoBtn.dataset.openViolations === '1') {
+          ui.teacherSub = 'violations';
+        }
         navigate(gotoBtn.dataset.goto);
         return;
       }
@@ -2581,21 +4238,84 @@
       });
     });
 
-    // Real Student Login by ID + Password
-    $('#studentLoginForm').addEventListener('submit', (e) => {
+    // Real Student Login by ID + Password (tự động đồng bộ lại school-data.json nếu chưa thấy ID, và báo rõ nguyên nhân nếu sai)
+    $('#studentLoginForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const idVal = $('#loginStudentId').value.trim();
       const pwVal = $('#loginStudentPass').value.trim();
-      const student = Store.loginStudent(idVal, pwVal);
-      if (!student) {
-        return toast('Sai ID học sinh hoặc mật khẩu! Kiểm tra lại (VD: 27121701 / pmt123@).', 'warn');
+      const errBox = $('#loginErrorBox');
+      if (errBox) {
+        errBox.classList.add('hidden');
+        errBox.textContent = '';
       }
+      if (!idVal || !pwVal) {
+        const msg = 'Vui lòng nhập đầy đủ ID học sinh và Mật khẩu!';
+        if (errBox) {
+          errBox.textContent = '⚠️ ' + msg;
+          errBox.classList.remove('hidden');
+        }
+        return toast(msg, 'warn');
+      }
+
+      let loginRes = Store.loginStudentDetailed(idVal, pwVal);
+      // Nếu chưa tìm thấy ID trên máy này, tự động gọi đồng bộ lại từ school-data.json trên web rồi thử lại ngay!
+      if (!loginRes.ok && loginRes.reason === 'not_found') {
+        const syncRes = await Store.syncPublishedData();
+        if (syncRes && syncRes.synced) {
+          renderHeader();
+          loginRes = Store.loginStudentDetailed(idVal, pwVal);
+        }
+      }
+
+      if (!loginRes.ok) {
+        let errMsg = '';
+        if (loginRes.reason === 'wrong_password') {
+          const ms = loginRes.matchedStudent;
+          errMsg = `❌ Sai mật khẩu cho ${ms.name} (Lớp ${ms.className} · ID: ${ms.accountId}). Gợi ý: chữ cái đầu mỗi tiếng họ tên (không dấu) + 123@.`;
+        } else {
+          errMsg = `❌ Không tìm thấy ID "${idVal}" trong ${loginRes.totalStudents} tài khoản đang có trên điện thoại này. Nếu cô vừa tạo tài khoản trên máy tính, hãy bấm "🚀 Xuất file school-data.json" trong mục Giáo viên rồi tải lên GitHub để đồng bộ sang điện thoại!`;
+        }
+        if (errBox) {
+          errBox.textContent = errMsg;
+          errBox.classList.remove('hidden');
+        }
+        return toast(errMsg, 'warn');
+      }
+
+      const { student, streakRes } = loginRes;
       $('#loginStudentId').value = '';
       $('#loginStudentPass').value = '';
       $('#accountPanel').classList.add('hidden');
       renderHeader();
+      ui.missionTab = 'today';
+      navigate('home');
+      if (streakRes && !streakRes.already) {
+        const bonusTxt = streakRes.bonus7 ? ' + 5đ thưởng mốc 7 ngày!' : '';
+        toast(`🔥 Chào ${student.name}! Tự động giữ chuỗi ngày thứ ${streakRes.streak} (+1đ${bonusTxt})`, 'success');
+      } else {
+        toast(`🎉 Chào mừng ${student.name} (${student.className}) — Chuỗi ${Store.calcStreak(student.attendanceDates)} ngày 🔥!`, 'success');
+      }
+    });
+
+    $('#forceSyncStudentsBtn')?.addEventListener('click', async () => {
+      const btn = $('#forceSyncStudentsBtn');
+      const errBox = $('#loginErrorBox');
+      if (errBox) errBox.classList.add('hidden');
+      if (btn) btn.textContent = '⏳ Đang tải danh sách tài khoản...';
+      const res = await Store.syncPublishedData();
+      if (btn) btn.textContent = '🔄 Tải lại danh sách tài khoản từ Web';
+      renderHeader();
       renderCurrentView();
-      toast(`🎉 Chào mừng ${student.name} (${student.className}) đăng nhập!`, 'success');
+      if (res && res.synced) {
+        toast(`✅ Đã đồng bộ ${res.studentCount} tài khoản học sinh từ ${res.loadedFrom}!`, 'success');
+      } else {
+        const msg = '⚠️ Chưa tìm thấy file school-data.json có danh sách học sinh trên web! Cô cần xuất school-data.json từ máy tính và tải lên GitHub (thư mục gốc hoặc data/).';
+        if (errBox) {
+          errBox.textContent = msg;
+          errBox.classList.remove('hidden');
+        }
+        toast(msg, 'warn');
+      }
     });
 
     $('#studentSelect').addEventListener('change', (e) => {
@@ -2682,18 +4402,48 @@
       renderShortAnswer();
     });
 
-    // Media & Atlas (Mouse + Touch Pan for Mobile)
+    // Media & Atlas (31 official pages, category filter, Prev/Next, Zoom up to 300%, Mouse + Touch Pan)
     $$('#mediaSubTabs .tab-pill').forEach((b) => b.addEventListener('click', () => switchMediaSub(b.dataset.sub)));
+    $$('#atlasCatPills .cat-mini').forEach((b) => {
+      b.addEventListener('click', () => {
+        ui.atlasCat = b.dataset.acat;
+        ui.atlasZoom = 1;
+        ui.atlasPanX = 0;
+        ui.atlasPanY = 0;
+        renderAtlas();
+      });
+    });
     $('#atlasSearch').addEventListener('input', (e) => {
       ui.atlasSearch = e.target.value;
       renderAtlas();
     });
+    $('#atlasShowHotspotsToggle')?.addEventListener('change', (e) => {
+      ui.atlasShowHotspots = e.target.checked;
+      renderAtlas();
+    });
     $('#atlasQuizModeToggle').addEventListener('change', (e) => {
       ui.atlasQuizMode = e.target.checked;
+      if (ui.atlasQuizMode && !ui.atlasShowHotspots) {
+        ui.atlasShowHotspots = true;
+        if ($('#atlasShowHotspotsToggle')) $('#atlasShowHotspotsToggle').checked = true;
+        renderAtlas();
+      }
       toast(ui.atlasQuizMode ? '🎯 Đã bật chế độ Bài tập Hotspot!' : 'Đã chuyển về chế độ xem chú giải.');
     });
+    const stepAtlasPage = (dir) => {
+      const idx = ATLAS.findIndex((p) => p.id === ui.activeAtlasId);
+      if (idx < 0) return;
+      const next = (idx + dir + ATLAS.length) % ATLAS.length;
+      ui.activeAtlasId = ATLAS[next].id;
+      ui.atlasZoom = 1;
+      ui.atlasPanX = 0;
+      ui.atlasPanY = 0;
+      renderAtlas();
+    };
+    $('#atlasPrevBtn')?.addEventListener('click', () => stepAtlasPage(-1));
+    $('#atlasNextBtn')?.addEventListener('click', () => stepAtlasPage(1));
     $('#atlasZoomIn').addEventListener('click', () => {
-      ui.atlasZoom = Math.min(2.6, Number((ui.atlasZoom + 0.25).toFixed(2)));
+      ui.atlasZoom = Math.min(3.0, Number((ui.atlasZoom + 0.25).toFixed(2)));
       applyAtlasTransform();
     });
     $('#atlasZoomOut').addEventListener('click', () => {
@@ -3054,6 +4804,59 @@
     $('#exportExcelBtn').addEventListener('click', exportFullReportExcel);
     $('#reportExportFullExcel').addEventListener('click', exportFullReportExcel);
     $('#exportMissingExcelBtn').addEventListener('click', exportMissingExcel);
+    $('#exportViolationsExcelBtn')?.addEventListener('click', exportViolationsExcel);
+
+    // Bộ lọc & Xuất Excel Báo cáo chi tiết từng lớp (Lý thuyết · Điểm danh · Kiểm tra)
+    $('#reportClassSelect')?.addEventListener('change', (e) => {
+      ui.reportClass = e.target.value;
+      renderTeacherClassReports(Store.getUniqueClasses());
+    });
+    $('#reportStudentSearch')?.addEventListener('input', (e) => {
+      ui.reportSearch = e.target.value;
+      renderTeacherClassReports(Store.getUniqueClasses());
+    });
+    $$('#reportTypeTabs .report-type-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ui.reportType = btn.dataset.rtype;
+        renderTeacherClassReports(Store.getUniqueClasses());
+      });
+    });
+    $('#exportClassTheoryExcelBtn')?.addEventListener('click', exportClassTheoryExcel);
+    $('#exportClassAttendExcelBtn')?.addEventListener('click', exportClassAttendanceExcel);
+    $('#exportClassExamExcelBtn')?.addEventListener('click', exportClassExamsExcel);
+    $('#exportClassCombinedExcelBtn')?.addEventListener('click', exportClassCombinedExcel);
+
+    // Giám sát chống gian lận khi làm bài thi 35 phút: bắt sự kiện chuyển tab / rời cửa sổ trình duyệt
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && isExamMonitoringActive()) {
+        triggerExamViolation('Mở tab khác / thu nhỏ trình duyệt khi đang thi');
+      }
+    });
+    window.addEventListener('blur', () => {
+      if (isExamMonitoringActive()) {
+        triggerExamViolation('Rời màn hình thi / mở cửa sổ hoặc ứng dụng bên ngoài');
+      }
+    });
+    $('#closeViolationModalBtn')?.addEventListener('click', () => {
+      $('#violationAlertModal')?.classList.add('hidden');
+    });
+
+    const exportPublishedWebData = () => {
+      const payload = Store.buildPublishedPayload();
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'school-data.json';
+      a.click();
+      URL.revokeObjectURL(url);
+      toast(
+        `🚀 Đã tải school-data.json (${payload.students.length} HS · ${payload.classes.length} lớp · ${payload.customLessons.length} bài Lý thuyết · ${payload.customExams.length} đề thi)! Hãy tải file này vào thư mục data/ trên GitHub để đồng bộ lên mọi điện thoại.`,
+        'success'
+      );
+    };
+    $('#publishWebDataBtn')?.addEventListener('click', exportPublishedWebData);
+    $('#publishWebDataCardBtn')?.addEventListener('click', exportPublishedWebData);
 
     $('#exportJsonBtn').addEventListener('click', () => {
       const blob = new Blob([JSON.stringify(Store.getState(), null, 2)], { type: 'application/json' });
@@ -3110,6 +4913,14 @@
     renderHeader();
     const initialRoute = (window.location.hash || '#home').replace('#', '');
     navigate(initialRoute || 'home');
+
+    // Tự động đồng bộ danh sách tài khoản học sinh, bài Lý thuyết & Đề thi từ data/school-data.json trên Web/Vercel
+    Store.syncPublishedData().then((res) => {
+      if (res && res.synced) {
+        renderHeader();
+        renderCurrentView();
+      }
+    });
   }
 
   document.addEventListener('DOMContentLoaded', init);

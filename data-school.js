@@ -162,8 +162,8 @@ window.SchoolStore = (function () {
   const BADGE_CATALOG = [
     { id: 'atlat', name: 'Chiến binh Atlat', icon: '🗺️', style: '', desc: 'Hoàn thành câu hỏi đọc Atlat Hotspot' },
     { id: 'chart', name: 'Vua biểu đồ', icon: '📊', style: 'gold', desc: 'Khám phá & phân tích đủ các dạng biểu đồ' },
-    { id: 'streak30', name: 'Streak 30 ngày', icon: '🔥', style: 'gold', desc: 'Duy trì điểm danh chuyên cần xuất sắc' },
-    { id: 'streak7', name: 'Chuyên cần 7 ngày', icon: '⚡', style: '', desc: 'Chuỗi 7 ngày điểm danh liên tiếp (+5đ)' },
+    { id: 'streak30', name: 'Streak 30 ngày', icon: '🔥', style: 'gold', desc: 'Duy trì đăng nhập giữ chuỗi 30 ngày liên tiếp' },
+    { id: 'streak7', name: 'Giữ chuỗi 7 ngày', icon: '⚡', style: '', desc: 'Đăng nhập giữ chuỗi 7 ngày liên tiếp (+5đ thưởng)' },
     { id: 'speed', name: 'Thần tốc TN THPT', icon: '🚀', style: 'violet', desc: 'Đạt ≥8.0 điểm bài luyện Trắc nghiệm / Thi thử' },
     { id: 'tfmaster', name: 'Bậc thầy Đúng/Sai', icon: '⚖️', style: '', desc: 'Đạt điểm tối đa câu hỏi Đúng/Sai 4 ý' }
   ];
@@ -296,6 +296,27 @@ window.SchoolStore = (function () {
       }
     ];
 
+    const todayStr = isoDateOffset(0);
+    const yestStr = isoDateOffset(-1);
+    const seedTheoryLogs = [
+      { studentId: 'hs-1', lessonId: 'g12-b1', lessonTitle: 'Vị trí địa lí và phạm vi lãnh thổ Việt Nam', grade: '12', date: todayStr, time: '08:15', views: 2 },
+      { studentId: 'hs-2', lessonId: 'g12-b1', lessonTitle: 'Vị trí địa lí và phạm vi lãnh thổ Việt Nam', grade: '12', date: todayStr, time: '07:40', views: 3 },
+      { studentId: 'hs-2', lessonId: 'g12-b2', lessonTitle: 'Thiên nhiên nhiệt đới ẩm gió mùa & Phân hóa đa dạng', grade: '12', date: todayStr, time: '08:05', views: 2 },
+      { studentId: 'hs-3', lessonId: 'g12-b2', lessonTitle: 'Thiên nhiên nhiệt đới ẩm gió mùa & Phân hóa đa dạng', grade: '12', date: yestStr, time: '19:30', views: 1 },
+      { studentId: 'hs-4', lessonId: 'g12-b3', lessonTitle: 'Dân số, Lao động và Quá trình Đô thị hóa', grade: '12', date: todayStr, time: '09:10', views: 2 },
+      { studentId: 'hs-6', lessonId: 'g11-b1', lessonTitle: 'Toàn cầu hóa, Khu vực hóa và An ninh toàn cầu', grade: '11', date: todayStr, time: '14:20', views: 1 },
+      { studentId: 'hs-9', lessonId: 'g10-b1', lessonTitle: 'Thạch quyển, Khí quyển và Thủy quyển', grade: '10', date: todayStr, time: '15:05', views: 2 }
+    ];
+
+    const seedExamLogs = [
+      { id: 'exlog-1', studentId: 'hs-1', examTitle: 'Đề thi thử TN THPT chuẩn 18–4–6 (35 phút)', type: 'trac-nghiem', score: 9.25, elapsedSec: 1620, date: todayStr, time: '08:45', violationCount: 0 },
+      { id: 'exlog-2', studentId: 'hs-2', examTitle: 'Đề thi thử TN THPT chuẩn 18–4–6 (35 phút)', type: 'trac-nghiem', score: 9.75, elapsedSec: 1480, date: todayStr, time: '08:30', violationCount: 0 },
+      { id: 'exlog-3', studentId: 'hs-3', examTitle: 'Luyện Đúng / Sai: Khí hậu & Kinh tế VN', type: 'dung-sai', score: 9.0, elapsedSec: 420, date: yestStr, time: '20:10', violationCount: 0 },
+      { id: 'exlog-4', studentId: 'hs-4', examTitle: 'Đề thi thử Địa 12 (35 phút)', type: 'trac-nghiem', score: 8.75, elapsedSec: 1740, date: todayStr, time: '09:50', violationCount: 0 },
+      { id: 'exlog-5', studentId: 'hs-6', examTitle: 'Trắc nghiệm Địa lí 11 (35 phút)', type: 'trac-nghiem', score: 8.25, elapsedSec: 1560, date: yestStr, time: '16:15', violationCount: 0 },
+      { id: 'exlog-6', studentId: 'hs-9', examTitle: 'Trắc nghiệm Địa lí 10 (35 phút)', type: 'trac-nghiem', score: 8.5, elapsedSec: 1410, date: todayStr, time: '15:40', violationCount: 0 }
+    ];
+
     return {
       role: 'student',
       currentStudentId: 'hs-1',
@@ -304,6 +325,10 @@ window.SchoolStore = (function () {
       assignments,
       customLessons: [],
       customExams: [],
+      examViolations: [],
+      theoryLogs: seedTheoryLogs,
+      examLogs: seedExamLogs,
+      dailyActivity: {},
       highlights: {},
       notes: {},
       topicStats: {
@@ -334,7 +359,10 @@ window.SchoolStore = (function () {
         }
         s.grade = s.grade || extractGradeFromClass(s.className);
       });
-      return Object.assign(createDefaultState(), parsed);
+      const merged = Object.assign(createDefaultState(), parsed);
+      if (!Array.isArray(merged.theoryLogs)) merged.theoryLogs = createDefaultState().theoryLogs;
+      if (!Array.isArray(merged.examLogs)) merged.examLogs = createDefaultState().examLogs;
+      return merged;
     } catch (e) {
       return createDefaultState();
     }
@@ -368,15 +396,44 @@ window.SchoolStore = (function () {
     return state.students.find((s) => s.id === state.currentStudentId) || state.students[0];
   }
 
-  function loginStudent(accountId, password) {
-    const cleanId = String(accountId || '').trim();
-    const cleanPw = String(password || '').trim();
-    const found = state.students.find((s) => s.accountId === cleanId && s.password === cleanPw);
-    if (!found) return null;
+  function loginStudentDetailed(accountId, password) {
+    const cleanId = String(accountId || '').replace(/\s+/g, '');
+    const cleanPw = stripVN(String(password || '').trim()).toLowerCase();
+    const matchedById = state.students.find(
+      (s) => String(s.accountId || '').replace(/\s+/g, '') === cleanId
+    );
+    if (!matchedById) {
+      return {
+        ok: false,
+        reason: 'not_found',
+        totalStudents: (state.students || []).length
+      };
+    }
+    const expectedPw = stripVN(String(matchedById.password || '').trim()).toLowerCase();
+    if (cleanPw !== expectedPw) {
+      return {
+        ok: false,
+        reason: 'wrong_password',
+        matchedStudent: matchedById,
+        totalStudents: (state.students || []).length
+      };
+    }
     state.role = 'student';
-    state.currentStudentId = found.id;
+    state.currentStudentId = matchedById.id;
+    // Tự động đăng nhập giữ chuỗi hôm nay ngay khi học sinh đăng nhập vào web
+    const streakRes = checkInToday();
     save();
-    return found;
+    return {
+      ok: true,
+      student: matchedById,
+      streakRes,
+      totalStudents: (state.students || []).length
+    };
+  }
+
+  function loginStudent(accountId, password) {
+    const r = loginStudentDetailed(accountId, password);
+    return r.ok ? { student: r.student, streakRes: r.streakRes } : null;
   }
 
   function checkInToday() {
@@ -386,6 +443,9 @@ window.SchoolStore = (function () {
       return { already: true, student: st };
     }
     st.attendanceDates.push(today);
+    if (!st.attendanceTimes || typeof st.attendanceTimes !== 'object') st.attendanceTimes = {};
+    const nowT = new Date();
+    st.attendanceTimes[today] = [nowT.getHours(), nowT.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
     const streak = calcStreak(st.attendanceDates);
     let earned = 1;
     let bonus7 = false;
@@ -414,7 +474,7 @@ window.SchoolStore = (function () {
     return null;
   }
 
-  function recordPracticeResult(scoreOn10, elapsedSec, assignmentType) {
+  function recordPracticeResult(scoreOn10, elapsedSec, assignmentType, meta = {}) {
     const st = getCurrentStudent();
     const earned = Math.max(2, Math.round(scoreOn10));
     st.weeklyPoints += earned;
@@ -442,8 +502,76 @@ window.SchoolStore = (function () {
     if (scoreOn10 >= 8 && !st.badges.includes('speed')) {
       st.badges.push('speed');
     }
+    if (!Array.isArray(state.examLogs)) state.examLogs = [];
+    const now = new Date();
+    const timeStr = [now.getHours(), now.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
+    state.examLogs.unshift({
+      id: 'exlog-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+      studentId: st.id,
+      examTitle: meta.examTitle || (assignmentType === 'dung-sai' ? 'Bài luyện Đúng / Sai' : assignmentType === 'tra-loi-ngan' ? 'Bài luyện Trả lời ngắn' : 'Bài kiểm tra Trắc nghiệm'),
+      type: assignmentType || 'trac-nghiem',
+      score: Number(scoreOn10),
+      elapsedSec: Math.max(5, Math.round(elapsedSec || 0)),
+      date: today,
+      time: timeStr,
+      violationCount: Number(meta.violationCount || 0)
+    });
+    if (state.examLogs.length > 400) state.examLogs = state.examLogs.slice(0, 400);
+    markDailyActivity('practicedQuiz');
     save();
     return { earned, completedOnTime };
+  }
+
+  function recordTheoryVisit(lesson) {
+    if (!lesson || state.role !== 'student') return;
+    const st = getCurrentStudent();
+    if (!st) return;
+    if (!Array.isArray(state.theoryLogs)) state.theoryLogs = [];
+    const today = getToday();
+    const now = new Date();
+    const timeStr = [now.getHours(), now.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
+    const existing = state.theoryLogs.find(
+      (x) => x.studentId === st.id && x.lessonId === lesson.id && x.date === today
+    );
+    if (existing) {
+      existing.views = (existing.views || 1) + 1;
+      existing.time = timeStr;
+      existing.lessonTitle = lesson.title;
+    } else {
+      state.theoryLogs.unshift({
+        studentId: st.id,
+        lessonId: lesson.id,
+        lessonTitle: lesson.title,
+        grade: lesson.grade || st.grade || '12',
+        date: today,
+        time: timeStr,
+        views: 1
+      });
+      if (state.theoryLogs.length > 500) state.theoryLogs = state.theoryLogs.slice(0, 500);
+    }
+    markDailyActivity('studiedTheory');
+    save();
+  }
+
+  function getDailyActivity(studentId, dateStr) {
+    const sid = studentId || getCurrentStudent().id;
+    const d = dateStr || getToday();
+    if (!state.dailyActivity || typeof state.dailyActivity !== 'object') {
+      state.dailyActivity = {};
+    }
+    const key = `${sid}_${d}`;
+    if (!state.dailyActivity[key]) {
+      state.dailyActivity[key] = { studiedTheory: false, practicedQuiz: false, exploredAtlat: false };
+    }
+    return state.dailyActivity[key];
+  }
+
+  function markDailyActivity(field) {
+    const act = getDailyActivity();
+    if (act[field]) return false;
+    act[field] = true;
+    save();
+    return true;
   }
 
   function getPendingAssignmentsFor(student) {
@@ -583,6 +711,110 @@ window.SchoolStore = (function () {
     save();
   }
 
+  function recordExamViolation({ sessionId, examTitle, reason }) {
+    if (!Array.isArray(state.examViolations)) state.examViolations = [];
+    const st = getCurrentStudent();
+    const now = new Date();
+    const timeStr = [now.getHours(), now.getMinutes(), now.getSeconds()]
+      .map((n) => String(n).padStart(2, '0'))
+      .join(':');
+    const today = getToday();
+
+    let rec = state.examViolations.find((v) => v.sessionId === sessionId && v.studentId === st.id);
+    if (!rec) {
+      rec = {
+        id: 'vio-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+        sessionId: sessionId || 'sess-' + Date.now(),
+        studentId: st.id,
+        studentName: st.name,
+        accountId: st.accountId,
+        className: st.className,
+        examTitle: examTitle || 'Đề thi thử Địa lí (35 phút)',
+        date: today,
+        lastTime: timeStr,
+        count: 0,
+        events: [],
+        examScore: null,
+        deductedPoints: 0,
+        finalScore: null,
+        status: 'pending' // 'pending' | 'penalized' | 'dismissed'
+      };
+      state.examViolations.unshift(rec);
+    }
+
+    rec.count += 1;
+    rec.lastTime = timeStr;
+    rec.events.push({ time: timeStr, reason: reason || 'Mở tab khác / Rời màn hình làm bài' });
+
+    // Đẩy thông báo đỏ khẩn cấp về bảng thông báo của Giáo viên
+    state.notificationsRead = false;
+    state.customNotifications = (state.customNotifications || []).filter(
+      (n) => n.violationId !== rec.id
+    );
+    state.customNotifications.unshift({
+      id: 'n-vio-' + Date.now(),
+      violationId: rec.id,
+      title: `🚨 PHẠM QUY THI (${rec.count} lần): ${st.name} (${st.className})`,
+      meta: `${rec.examTitle} · Lúc ${timeStr} · Lý do: ${reason || 'Chuyển tab / tra cứu ngoài'}`,
+      level: 'overdue',
+      actionRoute: 'giao-vien'
+    });
+    save();
+    return rec;
+  }
+
+  function attachScoreToViolation(violationId, rawScore) {
+    if (!violationId || !Array.isArray(state.examViolations)) return null;
+    const rec = state.examViolations.find((v) => v.id === violationId);
+    if (!rec) return null;
+    rec.examScore = Number(rawScore);
+    if (rec.status === 'penalized') {
+      rec.finalScore = Math.max(0, Number((rec.examScore - rec.deductedPoints).toFixed(2)));
+    }
+    save();
+    return rec;
+  }
+
+  function applyViolationPenalty(violationId, deductAmount) {
+    if (!Array.isArray(state.examViolations)) return null;
+    const rec = state.examViolations.find((v) => v.id === violationId);
+    if (!rec) return null;
+    const deduct = Math.max(0, Number(deductAmount) || 0);
+    const prevDeduct = rec.status === 'penalized' ? rec.deductedPoints : 0;
+    const diff = deduct - prevDeduct;
+
+    rec.deductedPoints = deduct;
+    rec.status = 'penalized';
+    if (rec.examScore !== null && rec.examScore !== undefined) {
+      rec.finalScore = Math.max(0, Number((rec.examScore - deduct).toFixed(2)));
+    }
+
+    // Trừ điểm trực tiếp vào hồ sơ học sinh (Điểm tuần, Điểm tháng & Điểm TB)
+    const student = state.students.find((s) => s.id === rec.studentId);
+    if (student && diff !== 0) {
+      const bxhPenalty = Math.round(diff * 4); // VD: trừ 1đ bài thi -> trừ 4đ BXH
+      student.weeklyPoints = Math.max(0, student.weeklyPoints - bxhPenalty);
+      student.monthlyPoints = Math.max(0, student.monthlyPoints - bxhPenalty);
+      student.avgScore = Math.max(0, Number((student.avgScore - diff * 0.25).toFixed(1)));
+    }
+    save();
+    return rec;
+  }
+
+  function dismissViolation(violationId) {
+    if (!Array.isArray(state.examViolations)) return;
+    const rec = state.examViolations.find((v) => v.id === violationId);
+    if (rec) {
+      rec.status = 'dismissed';
+      save();
+    }
+  }
+
+  function deleteViolation(violationId) {
+    state.examViolations = (state.examViolations || []).filter((v) => v.id !== violationId);
+    save();
+  }
+
   function createAssignment({ title, className, type, deadline, channels }) {
     const as = {
       id: 'as-' + Date.now(),
@@ -620,6 +852,206 @@ window.SchoolStore = (function () {
     return state;
   }
 
+  /**
+   * Tạo gói dữ liệu chuẩn (school-data.json) để Giáo viên tải lên thư mục data/ trên GitHub/Vercel.
+   * Khi học sinh mở web trên điện thoại, hệ thống tự động tải file này về và đồng bộ toàn bộ:
+   * Tài khoản HS (ID + mật khẩu), Lớp học, Bài Lý thuyết Word, Đề thi 18-4-6 và Bài tập giao.
+   */
+  function buildPublishedPayload() {
+    return {
+      version: 1,
+      publishedAt: new Date().toISOString(),
+      replaceDemo: true,
+      classes: getUniqueClasses(),
+      students: (state.students || []).map((s) => ({
+        id: s.id,
+        stt: s.stt,
+        accountId: s.accountId,
+        password: s.password,
+        name: s.name,
+        className: s.className,
+        grade: s.grade || extractGradeFromClass(s.className),
+        attendanceDates: s.attendanceDates || [],
+        attendanceTimes: s.attendanceTimes || {},
+        attendancePoints: s.attendancePoints || 0,
+        weeklyPoints: s.weeklyPoints || 0,
+        monthlyPoints: s.monthlyPoints || 0,
+        completedCount: s.completedCount || 0,
+        bestLessonScore: s.bestLessonScore || 0,
+        bestLessonTimeSec: s.bestLessonTimeSec || 0,
+        avgScore: s.avgScore || 0,
+        badges: s.badges || []
+      })),
+      customLessons: state.customLessons || [],
+      customExams: state.customExams || [],
+      assignments: state.assignments || []
+    };
+  }
+
+  /**
+   * Tự động tải school-data.json từ máy chủ (Vercel / GitHub Pages) về điện thoại học sinh.
+   * Tự kiểm tra cả 3 vị trí phổ biến: data/school-data.json, school-data.json (thư mục gốc), js/school-data.json
+   * và chọn file thực sự có dữ liệu học sinh / bài học để tránh trường hợp tải file lên sai thư mục trên GitHub.
+   */
+  async function syncPublishedData() {
+    const candidates = ['data/school-data.json', 'school-data.json', 'js/school-data.json'];
+    let pub = null;
+    let loadedFrom = '';
+
+    for (const path of candidates) {
+      try {
+        const res = await fetch(`${path}?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) continue;
+        const json = await res.json();
+        if (!json || typeof json !== 'object') continue;
+        const hasAny =
+          (Array.isArray(json.students) && json.students.length > 0) ||
+          (Array.isArray(json.customLessons) && json.customLessons.length > 0) ||
+          (Array.isArray(json.customExams) && json.customExams.length > 0);
+        if (hasAny) {
+          pub = json;
+          loadedFrom = path;
+          break;
+        }
+      } catch (e) {
+        // Bỏ qua đường dẫn không tồn tại, thử đường dẫn tiếp theo
+      }
+    }
+
+    if (!pub) return { synced: false, count: 0, loadedFrom: '' };
+
+    try {
+      const hasStudents = Array.isArray(pub.students) && pub.students.length > 0;
+      const hasLessons = Array.isArray(pub.customLessons) && pub.customLessons.length > 0;
+      const hasExams = Array.isArray(pub.customExams) && pub.customExams.length > 0;
+      const hasClasses = Array.isArray(pub.classes) && pub.classes.length > 0;
+      const hasAssignments = Array.isArray(pub.assignments) && pub.assignments.length > 0;
+
+      if (!hasStudents && !hasLessons && !hasExams && !hasClasses && !hasAssignments) {
+        return { synced: false, count: 0, loadedFrom: '' };
+      }
+
+      // 1. Gộp danh sách Lớp học
+      if (hasClasses) {
+        const clsSet = new Set(pub.replaceDemo ? pub.classes : [...(state.classes || []), ...pub.classes]);
+        state.classes = Array.from(clsSet);
+      }
+
+      // 2. Gộp danh sách Tài khoản học sinh (giữ nguyên dữ liệu học cá nhân theo accountId trên thiết bị hiện tại)
+      if (hasStudents) {
+        const localByAcc = new Map();
+        (state.students || []).forEach((ls) => {
+          if (ls.accountId) localByAcc.set(String(ls.accountId), ls);
+        });
+
+        const mergedStudents = pub.students.map((ps, idx) => {
+          const accKey = String(ps.accountId || '');
+          const local = localByAcc.get(accKey);
+          const normGrade = ps.grade || extractGradeFromClass(ps.className);
+          if (!local) {
+            return Object.assign(
+              {
+                id: ps.id || 'hs-pub-' + idx + '-' + accKey,
+                stt: ps.stt || String(idx + 1).padStart(2, '0'),
+                accountId: accKey,
+                password: ps.password || 'hs123@',
+                name: ps.name,
+                className: normalizeClassName(ps.className),
+                grade: normGrade,
+                attendanceDates: [],
+                attendanceTimes: {},
+                attendancePoints: 0,
+                weeklyPoints: 0,
+                monthlyPoints: 0,
+                completedCount: 0,
+                bestLessonScore: 0,
+                bestLessonTimeSec: 0,
+                avgScore: 0,
+                badges: []
+              },
+              ps,
+              { grade: normGrade, className: normalizeClassName(ps.className) }
+            );
+          }
+          // Gộp tiến độ học của thiết bị hiện tại với dữ liệu mới nhất từ giáo viên
+          const mergedDates = Array.from(new Set([...(ps.attendanceDates || []), ...(local.attendanceDates || [])]));
+          const mergedBadges = Array.from(new Set([...(ps.badges || []), ...(local.badges || [])]));
+          return Object.assign({}, ps, {
+            id: local.id,
+            name: ps.name || local.name,
+            className: normalizeClassName(ps.className || local.className),
+            grade: normGrade,
+            stt: ps.stt || local.stt,
+            password: ps.password || local.password,
+            attendanceDates: mergedDates,
+            attendanceTimes: Object.assign({}, ps.attendanceTimes || {}, local.attendanceTimes || {}),
+            attendancePoints: Math.max(ps.attendancePoints || 0, local.attendancePoints || 0),
+            weeklyPoints: Math.max(ps.weeklyPoints || 0, local.weeklyPoints || 0),
+            monthlyPoints: Math.max(ps.monthlyPoints || 0, local.monthlyPoints || 0),
+            completedCount: Math.max(ps.completedCount || 0, local.completedCount || 0),
+            bestLessonScore: Math.max(ps.bestLessonScore || 0, local.bestLessonScore || 0),
+            bestLessonTimeSec: local.bestLessonTimeSec || ps.bestLessonTimeSec || 0,
+            avgScore: local.avgScore || ps.avgScore || 0,
+            badges: mergedBadges
+          });
+        });
+
+        // Nếu chưa đánh dấu replaceDemo thì vẫn giữ các học sinh cục bộ khác
+        if (!pub.replaceDemo) {
+          const pubAccSet = new Set(pub.students.map((s) => String(s.accountId)));
+          (state.students || []).forEach((ls) => {
+            if (!pubAccSet.has(String(ls.accountId))) mergedStudents.push(ls);
+          });
+        }
+
+        state.students = mergedStudents;
+        if (!state.students.some((s) => s.id === state.currentStudentId) && state.students.length) {
+          state.currentStudentId = state.students[0].id;
+        }
+      }
+
+      // 3. Gộp Bài Lý thuyết Word đã tải lên (tránh trùng theo id)
+      if (hasLessons) {
+        const localMap = new Map((state.customLessons || []).map((l) => [l.id, l]));
+        pub.customLessons.forEach((l) => localMap.set(l.id, l));
+        state.customLessons = Array.from(localMap.values());
+      }
+
+      // 4. Gộp Đề thi Word 18-4-6 đã tải lên
+      if (hasExams) {
+        const localEx = new Map((state.customExams || []).map((e) => [e.id, e]));
+        pub.customExams.forEach((e) => localEx.set(e.id, e));
+        state.customExams = Array.from(localEx.values());
+      }
+
+      // 5. Gộp Bài tập giáo viên giao
+      if (hasAssignments) {
+        const localAs = new Map((state.assignments || []).map((a) => [a.id, a]));
+        pub.assignments.forEach((a) => {
+          const prev = localAs.get(a.id);
+          if (prev) {
+            a.completedBy = Array.from(new Set([...(a.completedBy || []), ...(prev.completedBy || [])]));
+          }
+          localAs.set(a.id, a);
+        });
+        state.assignments = Array.from(localAs.values());
+      }
+
+      state.lastSyncedAt = pub.publishedAt || new Date().toISOString();
+      state.lastSyncedFrom = loadedFrom;
+      save();
+      return {
+        synced: true,
+        loadedFrom,
+        studentCount: state.students.length,
+        lessonCount: (state.customLessons || []).length,
+        examCount: (state.customExams || []).length
+      };
+    } catch (err) {
+      return { synced: false, count: 0, loadedFrom: '' };
+    }
+  }
+
   return {
     BADGE_CATALOG,
     getState: () => state,
@@ -633,9 +1065,13 @@ window.SchoolStore = (function () {
     parsePastedText,
     getCurrentStudent,
     loginStudent,
+    loginStudentDetailed,
     checkInToday,
     awardBadge,
     recordPracticeResult,
+    recordTheoryVisit,
+    getDailyActivity,
+    markDailyActivity,
     getPendingAssignmentsFor,
     addStudentWithCreds,
     bulkUpsertStudents,
@@ -647,8 +1083,15 @@ window.SchoolStore = (function () {
     deleteCustomLesson,
     addCustomExam,
     deleteCustomExam,
+    recordExamViolation,
+    attachScoreToViolation,
+    applyViolationPenalty,
+    dismissViolation,
+    deleteViolation,
     createAssignment,
     resetDemo,
-    importState
+    importState,
+    buildPublishedPayload,
+    syncPublishedData
   };
 })();

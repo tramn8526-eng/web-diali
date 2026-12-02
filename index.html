@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=202619" />
+  <link rel="stylesheet" href="css/styles.css?v=202620" />
 </head>
 <body>
   <!-- Header / Navigation -->
@@ -105,7 +105,9 @@
         <button class="btn btn-primary" type="submit" style="width:100%;">🔑 Đăng nhập tài khoản</button>
       </form>
 
+      <div class="login-error-box hidden" id="loginErrorBox" role="alert"></div>
       <div class="login-sync-info" id="loginSyncInfo"></div>
+      <button class="btn btn-outline btn-sm" id="forceSyncStudentsBtn" type="button" style="width:100%;margin-top:6px;">🔄 Tải lại danh sách tài khoản từ Web</button>
 
       <div class="divider-or">hoặc chọn nhanh để xem thử</div>
       <select id="studentSelect" class="select-input" aria-label="Chọn nhanh hồ sơ học sinh"></select>
@@ -712,7 +714,7 @@
         <div class="teacher-sync-banner" id="teacherSyncBanner">
           <div class="teacher-sync-copy">
             <strong>📱 Để toàn bộ tài khoản học sinh, bài Lý thuyết &amp; Đề thi hiện trên ĐIỆN THOẠI của học sinh:</strong>
-            <span>Sau khi nhập danh sách Excel hoặc tải bài Word trên máy tính, cô bấm nút <strong>Xuất file đồng bộ (<code>school-data.json</code>)</strong> rồi tải file đó vào thư mục <code>data/</code> trên GitHub (Vercel tự cập nhật sau 30 giây).</span>
+            <span>Sau khi nhập danh sách Excel hoặc tải bài Word trên máy tính, cô bấm nút <strong>Xuất file đồng bộ (<code>school-data.json</code>)</strong> rồi tải file đó lên GitHub (vào thư mục <code>data/</code> hoặc đặt ngay thư mục gốc đều tự nhận — Vercel tự cập nhật sau 30 giây).</span>
           </div>
           <button class="btn btn-primary btn-sm" id="publishWebDataCardBtn" type="button">🚀 Xuất file school-data.json</button>
         </div>
@@ -1244,11 +1246,11 @@
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
 
   <!-- Data & Application Scripts -->
-  <script src="js/data-theory.js?v=202619"></script>
-  <script src="js/data-questions.js?v=202619"></script>
-  <script src="js/data-atlas-charts.js?v=202619"></script>
-  <script src="js/data-school.js?v=202619"></script>
-  <script src="js/docx-parser.js?v=202619"></script>
-  <script src="js/app.js?v=202619"></script>
+  <script src="js/data-theory.js?v=202620"></script>
+  <script src="js/data-questions.js?v=202620"></script>
+  <script src="js/data-atlas-charts.js?v=202620"></script>
+  <script src="js/data-school.js?v=202620"></script>
+  <script src="js/docx-parser.js?v=202620"></script>
+  <script src="js/app.js?v=202620"></script>
 </body>
 </html>
