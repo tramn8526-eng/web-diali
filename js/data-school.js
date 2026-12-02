@@ -397,9 +397,11 @@ window.SchoolStore = (function () {
   }
 
   function loginStudent(accountId, password) {
-    const cleanId = String(accountId || '').trim();
-    const cleanPw = String(password || '').trim();
-    const found = state.students.find((s) => s.accountId === cleanId && s.password === cleanPw);
+    const cleanId = String(accountId || '').replace(/\s+/g, '');
+    const cleanPw = String(password || '').trim().toLowerCase();
+    const found = state.students.find(
+      (s) => String(s.accountId || '').replace(/\s+/g, '') === cleanId && String(s.password || '').trim().toLowerCase() === cleanPw
+    );
     if (!found) return null;
     state.role = 'student';
     state.currentStudentId = found.id;
@@ -825,6 +827,182 @@ window.SchoolStore = (function () {
     return state;
   }
 
+  /**
+   * Tạo gói dữ liệu chuẩn (school-data.json) để Giáo viên tải lên thư mục data/ trên GitHub/Vercel.
+   * Khi học sinh mở web trên điện thoại, hệ thống tự động tải file này về và đồng bộ toàn bộ:
+   * Tài khoản HS (ID + mật khẩu), Lớp học, Bài Lý thuyết Word, Đề thi 18-4-6 và Bài tập giao.
+   */
+  function buildPublishedPayload() {
+    return {
+      version: 1,
+      publishedAt: new Date().toISOString(),
+      replaceDemo: true,
+      classes: getUniqueClasses(),
+      students: (state.students || []).map((s) => ({
+        id: s.id,
+        stt: s.stt,
+        accountId: s.accountId,
+        password: s.password,
+        name: s.name,
+        className: s.className,
+        grade: s.grade || extractGradeFromClass(s.className),
+        attendanceDates: s.attendanceDates || [],
+        attendanceTimes: s.attendanceTimes || {},
+        attendancePoints: s.attendancePoints || 0,
+        weeklyPoints: s.weeklyPoints || 0,
+        monthlyPoints: s.monthlyPoints || 0,
+        completedCount: s.completedCount || 0,
+        bestLessonScore: s.bestLessonScore || 0,
+        bestLessonTimeSec: s.bestLessonTimeSec || 0,
+        avgScore: s.avgScore || 0,
+        badges: s.badges || []
+      })),
+      customLessons: state.customLessons || [],
+      customExams: state.customExams || [],
+      assignments: state.assignments || []
+    };
+  }
+
+  /**
+   * Tự động tải data/school-data.json từ máy chủ (Vercel / GitHub Pages) về điện thoại học sinh
+   * và gộp thông minh (giữ nguyên chuỗi streak, điểm, ghi chú, highlight cá nhân đã học trên điện thoại).
+   */
+  async function syncPublishedData() {
+    try {
+      const res = await fetch('data/school-data.json?t=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) return { synced: false, count: 0 };
+      const pub = await res.json();
+      if (!pub || typeof pub !== 'object') return { synced: false, count: 0 };
+
+      const hasStudents = Array.isArray(pub.students) && pub.students.length > 0;
+      const hasLessons = Array.isArray(pub.customLessons) && pub.customLessons.length > 0;
+      const hasExams = Array.isArray(pub.customExams) && pub.customExams.length > 0;
+      const hasClasses = Array.isArray(pub.classes) && pub.classes.length > 0;
+      const hasAssignments = Array.isArray(pub.assignments) && pub.assignments.length > 0;
+
+      if (!hasStudents && !hasLessons && !hasExams && !hasClasses && !hasAssignments) {
+        return { synced: false, count: 0 };
+      }
+
+      // 1. Gộp danh sách Lớp học
+      if (hasClasses) {
+        const clsSet = new Set(pub.replaceDemo ? pub.classes : [...(state.classes || []), ...pub.classes]);
+        state.classes = Array.from(clsSet);
+      }
+
+      // 2. Gộp danh sách Tài khoản học sinh (giữ nguyên dữ liệu học cá nhân theo accountId trên thiết bị hiện tại)
+      if (hasStudents) {
+        const localByAcc = new Map();
+        (state.students || []).forEach((ls) => {
+          if (ls.accountId) localByAcc.set(String(ls.accountId), ls);
+        });
+
+        const mergedStudents = pub.students.map((ps, idx) => {
+          const accKey = String(ps.accountId || '');
+          const local = localByAcc.get(accKey);
+          const normGrade = ps.grade || extractGradeFromClass(ps.className);
+          if (!local) {
+            return Object.assign(
+              {
+                id: ps.id || 'hs-pub-' + idx + '-' + accKey,
+                stt: ps.stt || String(idx + 1).padStart(2, '0'),
+                accountId: accKey,
+                password: ps.password || 'hs123@',
+                name: ps.name,
+                className: normalizeClassName(ps.className),
+                grade: normGrade,
+                attendanceDates: [],
+                attendanceTimes: {},
+                attendancePoints: 0,
+                weeklyPoints: 0,
+                monthlyPoints: 0,
+                completedCount: 0,
+                bestLessonScore: 0,
+                bestLessonTimeSec: 0,
+                avgScore: 0,
+                badges: []
+              },
+              ps,
+              { grade: normGrade, className: normalizeClassName(ps.className) }
+            );
+          }
+          // Gộp tiến độ học của thiết bị hiện tại với dữ liệu mới nhất từ giáo viên
+          const mergedDates = Array.from(new Set([...(ps.attendanceDates || []), ...(local.attendanceDates || [])]));
+          const mergedBadges = Array.from(new Set([...(ps.badges || []), ...(local.badges || [])]));
+          return Object.assign({}, ps, {
+            id: local.id,
+            name: ps.name || local.name,
+            className: normalizeClassName(ps.className || local.className),
+            grade: normGrade,
+            stt: ps.stt || local.stt,
+            password: ps.password || local.password,
+            attendanceDates: mergedDates,
+            attendanceTimes: Object.assign({}, ps.attendanceTimes || {}, local.attendanceTimes || {}),
+            attendancePoints: Math.max(ps.attendancePoints || 0, local.attendancePoints || 0),
+            weeklyPoints: Math.max(ps.weeklyPoints || 0, local.weeklyPoints || 0),
+            monthlyPoints: Math.max(ps.monthlyPoints || 0, local.monthlyPoints || 0),
+            completedCount: Math.max(ps.completedCount || 0, local.completedCount || 0),
+            bestLessonScore: Math.max(ps.bestLessonScore || 0, local.bestLessonScore || 0),
+            bestLessonTimeSec: local.bestLessonTimeSec || ps.bestLessonTimeSec || 0,
+            avgScore: local.avgScore || ps.avgScore || 0,
+            badges: mergedBadges
+          });
+        });
+
+        // Nếu chưa đánh dấu replaceDemo thì vẫn giữ các học sinh cục bộ khác
+        if (!pub.replaceDemo) {
+          const pubAccSet = new Set(pub.students.map((s) => String(s.accountId)));
+          (state.students || []).forEach((ls) => {
+            if (!pubAccSet.has(String(ls.accountId))) mergedStudents.push(ls);
+          });
+        }
+
+        state.students = mergedStudents;
+        if (!state.students.some((s) => s.id === state.currentStudentId) && state.students.length) {
+          state.currentStudentId = state.students[0].id;
+        }
+      }
+
+      // 3. Gộp Bài Lý thuyết Word đã tải lên (tránh trùng theo id)
+      if (hasLessons) {
+        const localMap = new Map((state.customLessons || []).map((l) => [l.id, l]));
+        pub.customLessons.forEach((l) => localMap.set(l.id, l));
+        state.customLessons = Array.from(localMap.values());
+      }
+
+      // 4. Gộp Đề thi Word 18-4-6 đã tải lên
+      if (hasExams) {
+        const localEx = new Map((state.customExams || []).map((e) => [e.id, e]));
+        pub.customExams.forEach((e) => localEx.set(e.id, e));
+        state.customExams = Array.from(localEx.values());
+      }
+
+      // 5. Gộp Bài tập giáo viên giao
+      if (hasAssignments) {
+        const localAs = new Map((state.assignments || []).map((a) => [a.id, a]));
+        pub.assignments.forEach((a) => {
+          const prev = localAs.get(a.id);
+          if (prev) {
+            a.completedBy = Array.from(new Set([...(a.completedBy || []), ...(prev.completedBy || [])]));
+          }
+          localAs.set(a.id, a);
+        });
+        state.assignments = Array.from(localAs.values());
+      }
+
+      state.lastSyncedAt = pub.publishedAt || new Date().toISOString();
+      save();
+      return {
+        synced: true,
+        studentCount: state.students.length,
+        lessonCount: (state.customLessons || []).length,
+        examCount: (state.customExams || []).length
+      };
+    } catch (err) {
+      return { synced: false, count: 0 };
+    }
+  }
+
   return {
     BADGE_CATALOG,
     getState: () => state,
@@ -862,6 +1040,8 @@ window.SchoolStore = (function () {
     deleteViolation,
     createAssignment,
     resetDemo,
-    importState
+    importState,
+    buildPublishedPayload,
+    syncPublishedData
   };
 })();

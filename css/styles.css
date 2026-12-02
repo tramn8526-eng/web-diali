@@ -4635,3 +4635,329 @@ code {
     width: 100%;
   }
 }
+
+/* ==================== ĐỒNG BỘ DỮ LIỆU ĐIỆN THOẠI & TỐI ƯU MOBILE-FIRST TOÀN DIỆN ==================== */
+.teacher-sync-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  margin-bottom: 16px;
+  border-radius: 15px;
+  background: linear-gradient(125deg, #e8f8ef 0%, #eaf4fd 100%);
+  border: 1.5px solid #9fd9b8;
+  box-shadow: 0 6px 16px rgba(31, 122, 82, 0.08);
+}
+
+.teacher-sync-copy {
+  flex: 1;
+  min-width: 240px;
+}
+
+.teacher-sync-copy strong {
+  display: block;
+  font-size: 0.92rem;
+  color: #134a31;
+  margin-bottom: 3px;
+}
+
+.teacher-sync-copy span {
+  font-size: 0.82rem;
+  color: #365748;
+  line-height: 1.48;
+}
+
+.login-sync-info {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: #effaf3;
+  border: 1px solid #c3e8d3;
+  color: #175c3c;
+  font-size: 0.76rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.mission-switch-acc-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid #b5dec7;
+  background: rgba(255, 255, 255, 0.92);
+  color: #186441;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mission-switch-acc-btn:hover {
+  background: #ffffff;
+  border-color: #1f7a52;
+}
+
+/* Chống tràn ngang trên mọi điện thoại */
+html,
+body {
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Thanh thi 35 phút dính trên cùng khi cuộn bài thi */
+.exam-bar {
+  position: sticky;
+  top: 72px;
+  z-index: 80;
+}
+
+@media (max-width: 900px) {
+  .theory-sidebar {
+    max-height: 230px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .atlas-sidebar {
+    max-height: 205px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+@media (max-width: 780px) {
+  /* Ngăn zoom màn hình trên iPhone khi nhập liệu */
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  /* Header & nút đăng nhập dễ nhận diện trên điện thoại */
+  .user-pill {
+    padding: 4px 9px 4px 4px;
+    gap: 6px;
+  }
+
+  .user-pill::after {
+    content: "Tài khoản";
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .floating-panel,
+  .account-panel {
+    position: fixed;
+    top: 64px;
+    left: 10px;
+    right: 10px;
+    width: auto !important;
+    max-width: none !important;
+    max-height: calc(100vh - 84px);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    z-index: 220;
+  }
+
+  /* Hero gọn đẹp, vừa vặn màn hình điện thoại ngay khi mở */
+  .hero-section {
+    padding: 18px 0 22px;
+  }
+
+  .hero-copy h1 {
+    font-size: 1.62rem;
+    line-height: 1.22;
+    margin-bottom: 8px;
+  }
+
+  .hero-lead {
+    font-size: 0.94rem;
+    margin-bottom: 12px;
+  }
+
+  .grade-color-strip {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 7px;
+    margin-bottom: 12px;
+  }
+
+  .grade-chip {
+    justify-content: center;
+    padding: 8px 6px;
+    font-size: 0.78rem;
+  }
+
+  .hero-cta {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .hero-cta .btn {
+    min-width: 0;
+    padding: 11px 10px;
+    font-size: 0.85rem;
+    justify-content: center;
+  }
+
+  .hero-cta .btn:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .hero-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-top: 14px;
+    padding-top: 12px;
+  }
+
+  .metric-item strong {
+    font-size: 1.15rem;
+  }
+
+  .metric-item span {
+    font-size: 0.72rem;
+  }
+
+  .honor-banner {
+    margin-top: 4px;
+  }
+
+  /* Lý thuyết dễ đọc hơn trên điện thoại */
+  .lesson-top-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .lesson-top-bar .btn {
+    width: 100%;
+  }
+
+  .theory-lvl1-head {
+    padding: 11px 13px;
+    font-size: 0.94rem;
+  }
+
+  .theory-lvl1-icon {
+    width: 30px;
+    height: 30px;
+  }
+
+  .theory-lvl1-body {
+    padding: 11px;
+    gap: 10px;
+  }
+
+  .theory-lvl2-card {
+    padding: 11px 12px;
+  }
+
+  .theory-bullet {
+    padding: 9px 10px;
+    gap: 8px;
+    font-size: 0.88rem;
+  }
+
+  .theory-bullet.is-sub-bullet {
+    margin-left: 12px;
+    padding: 8px 10px;
+  }
+
+  /* Thi thử 35 phút dính trên cùng & nút chọn đáp án to dễ bấm */
+  .exam-bar {
+    top: 58px;
+    padding: 10px 12px;
+    border-radius: 12px;
+  }
+
+  .exam-bar strong {
+    font-size: 0.86rem;
+  }
+
+  .question-card {
+    padding: 13px;
+  }
+
+  .option-btn {
+    min-height: 48px;
+    padding: 11px 12px;
+    font-size: 0.9rem;
+  }
+
+  .sa-answer-input {
+    min-height: 48px;
+    font-size: 1.15rem !important;
+    letter-spacing: 0.12em;
+  }
+
+  /* Atlat mượt mà trên màn hình cảm ứng */
+  .atlas-viewport {
+    height: 400px;
+    touch-action: none;
+  }
+
+  /* Trang Học sinh & Giáo viên trên điện thoại */
+  .page-header {
+    margin-bottom: 14px;
+  }
+
+  .page-header h1 {
+    font-size: 1.35rem;
+  }
+
+  .attendance-hero {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .attendance-hero .btn {
+    width: 100%;
+  }
+
+  .cal-day {
+    padding: 5px 2px;
+    font-size: 0.68rem;
+  }
+
+  .teacher-header-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .teacher-header-actions .btn,
+  .teacher-sync-banner .btn {
+    width: 100%;
+  }
+
+  .inline-form {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .inline-form .text-input,
+  .inline-form .btn {
+    width: 100% !important;
+  }
+}
+
+@media (max-width: 420px) {
+  .hero-cta {
+    grid-template-columns: 1fr;
+  }
+
+  .hero-cta .btn:last-child {
+    grid-column: auto;
+  }
+}

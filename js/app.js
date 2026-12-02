@@ -213,6 +213,13 @@
       .map((s) => `<option value="${esc(s.id)}" ${s.id === st.currentStudentId ? 'selected' : ''}>${esc(s.accountId)} · ${esc(s.name)} (${esc(s.className)})</option>`)
       .join('');
 
+    const syncInfo = $('#loginSyncInfo');
+    if (syncInfo) {
+      const clsCnt = Store.getUniqueClasses().length;
+      const customL = (st.customLessons || []).length;
+      syncInfo.textContent = `✅ Đang có ${st.students.length} tài khoản học sinh (${clsCnt} lớp)${customL ? ` · ${customL} bài GV tải lên` : ''}`;
+    }
+
     $$('.role-tab').forEach((btn) => btn.classList.toggle('active', btn.dataset.role === st.role));
     $('#studentPickerWrap').classList.toggle('hidden', st.role !== 'student');
     $('#teacherInfoWrap').classList.toggle('hidden', st.role !== 'teacher');
@@ -707,6 +714,7 @@
             <span class="mission-eyebrow">🎯 Bảng nhiệm vụ học tập của em</span>
             <h2>Chào ${esc(cur.name)} · Lớp ${esc(cur.className)}</h2>
             <p>Hoàn thành đều các mốc <strong>Hôm nay · Tuần này · Tháng này</strong> để tích điểm thưởng và lên Top 10!</p>
+            <button class="mission-switch-acc-btn" id="missionOpenLoginBtn" type="button">🔑 Đăng nhập / Đổi tài khoản HS</button>
           </div>
         </div>
         <div class="mission-overall-pill">
@@ -788,6 +796,12 @@
         </div>
       </div>
     `;
+
+    $('#missionOpenLoginBtn', board)?.addEventListener('click', () => {
+      $('#notifPanel').classList.add('hidden');
+      $('#accountPanel').classList.remove('hidden');
+      $('#loginStudentId')?.focus();
+    });
 
     $$('[data-mission-tab]', board).forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1394,6 +1408,9 @@
         ui.activeLessonId = btn.dataset.lesson;
         ui.activeVideoStep = 0;
         renderTheory();
+        if (window.innerWidth <= 900) {
+          $('#theoryDetail')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
       })
     );
 
@@ -2404,6 +2421,9 @@
         ui.atlasPanY = 0;
         $('#atlasHotspotCard').innerHTML = '<p class="muted small" style="margin:0;">👆 Chạm vào các điểm Hotspot đánh số trên trang Atlat để xem giải thích hoặc làm câu hỏi thực hành.</p>';
         renderAtlas();
+        if (window.innerWidth <= 900) {
+          $('#atlasViewport')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
       });
     });
 
@@ -4765,6 +4785,23 @@
       $('#violationAlertModal')?.classList.add('hidden');
     });
 
+    const exportPublishedWebData = () => {
+      const payload = Store.buildPublishedPayload();
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'school-data.json';
+      a.click();
+      URL.revokeObjectURL(url);
+      toast(
+        `🚀 Đã tải school-data.json (${payload.students.length} HS · ${payload.classes.length} lớp · ${payload.customLessons.length} bài Lý thuyết · ${payload.customExams.length} đề thi)! Hãy tải file này vào thư mục data/ trên GitHub để đồng bộ lên mọi điện thoại.`,
+        'success'
+      );
+    };
+    $('#publishWebDataBtn')?.addEventListener('click', exportPublishedWebData);
+    $('#publishWebDataCardBtn')?.addEventListener('click', exportPublishedWebData);
+
     $('#exportJsonBtn').addEventListener('click', () => {
       const blob = new Blob([JSON.stringify(Store.getState(), null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -4820,6 +4857,14 @@
     renderHeader();
     const initialRoute = (window.location.hash || '#home').replace('#', '');
     navigate(initialRoute || 'home');
+
+    // Tự động đồng bộ danh sách tài khoản học sinh, bài Lý thuyết & Đề thi từ data/school-data.json trên Web/Vercel
+    Store.syncPublishedData().then((res) => {
+      if (res && res.synced) {
+        renderHeader();
+        renderCurrentView();
+      }
+    });
   }
 
   document.addEventListener('DOMContentLoaded', init);

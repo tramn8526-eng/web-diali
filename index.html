@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=202618" />
+  <link rel="stylesheet" href="css/styles.css?v=202619" />
 </head>
 <body>
   <!-- Header / Navigation -->
@@ -96,14 +96,16 @@
       <form id="studentLoginForm" class="stack-form compact-form">
         <div class="control-group">
           <label for="loginStudentId">Đăng nhập bằng ID học sinh</label>
-          <input type="text" id="loginStudentId" class="text-input mono-input" placeholder="VD: 27121701" autocomplete="username" />
+          <input type="text" id="loginStudentId" class="text-input mono-input" placeholder="VD: 27121701" inputmode="numeric" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" />
         </div>
         <div class="control-group">
           <label for="loginStudentPass">Mật khẩu</label>
-          <input type="password" id="loginStudentPass" class="text-input" placeholder="VD: pmt123@" autocomplete="current-password" />
+          <input type="password" id="loginStudentPass" class="text-input" placeholder="VD: pmt123@" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" />
         </div>
-        <button class="btn btn-primary btn-sm" type="submit" style="width:100%;">🔑 Đăng nhập tài khoản</button>
+        <button class="btn btn-primary" type="submit" style="width:100%;">🔑 Đăng nhập tài khoản</button>
       </form>
+
+      <div class="login-sync-info" id="loginSyncInfo"></div>
 
       <div class="divider-or">hoặc chọn nhanh để xem thử</div>
       <select id="studentSelect" class="select-input" aria-label="Chọn nhanh hồ sơ học sinh"></select>
@@ -700,9 +702,19 @@
             <p>Nhập danh sách học sinh từ Excel tự động cấp ID &amp; mật khẩu, giao bài tập, nhắc nhở và xuất báo cáo.</p>
           </div>
           <div class="teacher-header-actions">
-            <button class="btn btn-primary btn-sm" id="exportExcelBtn" type="button">📥 Xuất báo cáo Excel</button>
+            <button class="btn btn-primary btn-sm" id="publishWebDataBtn" type="button">🌐 Đồng bộ lên điện thoại HS</button>
+            <button class="btn btn-outline btn-sm" id="exportExcelBtn" type="button">📥 Xuất báo cáo Excel</button>
             <button class="btn btn-outline btn-sm" id="exportJsonBtn" type="button">💾 Sao lưu JSON</button>
           </div>
+        </div>
+
+        <!-- Khung hướng dẫn & nút xuất gói dữ liệu đồng bộ sang điện thoại học sinh -->
+        <div class="teacher-sync-banner" id="teacherSyncBanner">
+          <div class="teacher-sync-copy">
+            <strong>📱 Để toàn bộ tài khoản học sinh, bài Lý thuyết &amp; Đề thi hiện trên ĐIỆN THOẠI của học sinh:</strong>
+            <span>Sau khi nhập danh sách Excel hoặc tải bài Word trên máy tính, cô bấm nút <strong>Xuất file đồng bộ (<code>school-data.json</code>)</strong> rồi tải file đó vào thư mục <code>data/</code> trên GitHub (Vercel tự cập nhật sau 30 giây).</span>
+          </div>
+          <button class="btn btn-primary btn-sm" id="publishWebDataCardBtn" type="button">🚀 Xuất file school-data.json</button>
         </div>
 
         <!-- Teacher KPI Cards -->
@@ -1232,11 +1244,11 @@
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
 
   <!-- Data & Application Scripts -->
-  <script src="js/data-theory.js?v=202618"></script>
-  <script src="js/data-questions.js?v=202618"></script>
-  <script src="js/data-atlas-charts.js?v=202618"></script>
-  <script src="js/data-school.js?v=202618"></script>
-  <script src="js/docx-parser.js?v=202618"></script>
-  <script src="js/app.js?v=202618"></script>
+  <script src="js/data-theory.js?v=202619"></script>
+  <script src="js/data-questions.js?v=202619"></script>
+  <script src="js/data-atlas-charts.js?v=202619"></script>
+  <script src="js/data-school.js?v=202619"></script>
+  <script src="js/docx-parser.js?v=202619"></script>
+  <script src="js/app.js?v=202619"></script>
 </body>
 </html>
