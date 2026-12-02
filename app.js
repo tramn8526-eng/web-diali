@@ -180,6 +180,7 @@
     }
     $$('.page-view').forEach((v) => v.classList.toggle('active', v.dataset.view === route));
     $$('.nav-link').forEach((a) => a.classList.toggle('active', a.dataset.route === route));
+    syncSidebarTeacherActive();
 
     // Đồng bộ thanh điều hướng dưới cùng trên điện thoại
     const mobileMap = {
@@ -191,22 +192,75 @@
     $$('#mobileBottomNav .mb-item').forEach((b) => b.classList.toggle('active', b.dataset.route === activeMb));
 
     $('#mainNav').classList.remove('open');
+    $('#sidebarBackdrop')?.classList.add('hidden');
     window.scrollTo({ top: 0, behavior: 'smooth' });
     renderCurrentView();
+  }
+
+  function syncSidebarTeacherActive() {
+    $$('[data-tsub-jump]').forEach((btn) => {
+      btn.classList.toggle('active', ui.route === 'giao-vien' && btn.dataset.tsubJump === ui.teacherSub);
+    });
   }
 
   function renderHeader() {
     const st = Store.getState();
     const cur = Store.getCurrentStudent();
+    const streak = Store.calcStreak(cur.attendanceDates);
+    const avEl = $('#headerAvatar');
     if (st.role === 'teacher') {
-      $('#headerAvatar').textContent = 'GV';
+      avEl.classList.add('has-photo');
+      avEl.innerHTML = `<img src="assets/co-tram-chibi-avatar.png?v=202631" alt="Cô Trâm" class="avatar-mini-img" data-cotram-img="avatar" />`;
       $('#headerUserName').textContent = 'Cô Trâm';
       $('#headerUserRole').textContent = 'Giáo viên Địa lí';
     } else {
-      $('#headerAvatar').textContent = initials(cur.name);
+      avEl.classList.remove('has-photo');
+      avEl.textContent = initials(cur.name);
       $('#headerUserName').textContent = cur.name;
       $('#headerUserRole').textContent = `ID: ${cur.accountId} · ${cur.className}`;
     }
+
+    const greetSub = $('#headerGreetingSub');
+    if (greetSub) {
+      greetSub.textContent =
+        st.role === 'teacher'
+          ? 'Xin chào, Cô Nguyễn Thị Ngọc Trâm · GV Địa lí'
+          : `Xin chào, ${cur.name} (${cur.className}) · Chuỗi ${streak} ngày`;
+    }
+
+    const roleSwitchBtn = $('#quickRoleSwitchBtn');
+    if (roleSwitchBtn) {
+      if (st.role === 'teacher') {
+        roleSwitchBtn.textContent = '🎓 Giao diện HS';
+        roleSwitchBtn.classList.add('is-teacher');
+      } else {
+        roleSwitchBtn.textContent = '👩‍🏫 Giao diện GV';
+        roleSwitchBtn.classList.remove('is-teacher');
+      }
+    }
+
+    // Cập nhật các huy hiệu đếm số trực tiếp ở Sidebar trái
+    const allLessons = getAllTheoryLessons();
+    const totalExams = (st.customExams || []).length + 3;
+    const pendingVios = (st.examViolations || []).filter((v) => v.status === 'pending').length;
+    const today = Store.getToday();
+    const activeToday = st.students.filter((s) => (s.attendanceDates || []).includes(today)).length;
+    const homePct =
+      st.role === 'teacher'
+        ? Math.min(100, Math.round((Math.max(1, activeToday) / Math.max(1, st.students.length)) * 100))
+        : Math.min(100, Math.round((Math.min(cur.completedCount, 12) / 12) * 100));
+
+    if ($('#sbBadgeHome')) $('#sbBadgeHome').textContent = `${homePct}%`;
+    if ($('#sbBadgeExams')) $('#sbBadgeExams').textContent = `${totalExams} đề`;
+    if ($('#sbBadgeLessons')) $('#sbBadgeLessons').textContent = `${allLessons.length}`;
+    if ($('#sbBadgeStreak')) $('#sbBadgeStreak').textContent = `🔥 ${streak}`;
+    if ($('#sbBadgeStudents')) $('#sbBadgeStudents').textContent = `${st.students.length}`;
+    const vioPill = $('#sbBadgeViolations');
+    if (vioPill) {
+      vioPill.textContent = `${pendingVios}`;
+      vioPill.classList.toggle('is-zero', pendingVios === 0);
+    }
+    syncSidebarTeacherActive();
 
     const curBox = $('#currentAccountBox');
     if (curBox) {
@@ -833,7 +887,203 @@
     });
   }
 
+  function renderHomeDashboardWidgets() {
+    const st = Store.getState();
+    const cur = Store.getCurrentStudent();
+    const allLessons = getAllTheoryLessons();
+    const classes = Store.getUniqueClasses();
+    const customLessonsCount = (st.customLessons || []).length;
+    const customExamsCount = (st.customExams || []).length;
+    const totalQuestions = MCQ.length + TF.length * 4 + SA.length;
+
+    if ($('#heroStatLessons')) $('#heroStatLessons').textContent = `${allLessons.length}`;
+    if ($('#heroStatQuestions')) $('#heroStatQuestions').textContent = `${totalQuestions}+`;
+    if ($('#heroStatStudents')) $('#heroStatStudents').textContent = `${st.students.length}`;
+    if ($('#heroStatClasses')) $('#heroStatClasses').textContent = `${classes.length}`;
+    if ($('#heroLiveChip')) {
+      $('#heroLiveChip').textContent =
+        st.role === 'teacher'
+          ? `👩‍🏫 Trung tâm Giáo viên · ${st.students.length} HS · ${classes.length} lớp`
+          : `🎓 ${cur.name} · Lớp ${cur.className}`;
+    }
+
+    // 1. Thẻ Vòng tròn tiến độ trong Banner chính
+    const ringEl = $('#dashHeroRingCard');
+    if (ringEl) {
+      const totalSub = (st.examResults || []).length + st.students.reduce((acc, s) => acc + (s.completedCount || 0), 0);
+      const totalRead = Object.keys(st.theoryLogs || {}).reduce((acc, k) => acc + Object.keys(st.theoryLogs[k] || {}).length, 0);
+      let ringPct = 82;
+      let ringEyebrow = 'TỈ LỆ HOÀN THÀNH';
+      let ringMain = `${cur.completedCount} bài`;
+      let ringSub = `Điểm TB: ${cur.avgScore}/10 · Chuỗi ${Store.calcStreak(cur.attendanceDates)} ngày`;
+
+      if (st.role === 'teacher') {
+        const doneCount = st.students.filter((s) => (s.completedCount || 0) > 0).length;
+        ringPct = Math.max(12, Math.min(100, Math.round((doneCount / Math.max(1, st.students.length)) * 100)));
+        ringEyebrow = 'TIẾN ĐỘ TOÀN TRƯỜNG';
+        ringMain = `${totalSub} lượt`;
+        ringSub = `${st.students.length} HS · ${totalRead} lượt học Lý thuyết`;
+      } else {
+        const groups = buildStudentMissions(cur, st);
+        const allM = [...groups.today, ...groups.week, ...groups.month];
+        const doneM = allM.filter((m) => m.done).length;
+        ringPct = Math.round((doneM / Math.max(1, allM.length)) * 100);
+        ringEyebrow = 'TIẾN ĐỘ NHIỆM VỤ';
+        ringMain = `${doneM} / ${allM.length}`;
+        ringSub = `Điểm tuần: ${cur.weeklyPoints}đ · TB ${cur.avgScore}`;
+      }
+
+      const r = 26;
+      const circ = 2 * Math.PI * r;
+      const offset = circ * (1 - ringPct / 100);
+      ringEl.innerHTML = `
+        <div class="dash-ring-svg-wrap" aria-hidden="true">
+          <svg viewBox="0 0 68 68">
+            <circle cx="34" cy="34" r="${r}" fill="none" stroke="#e2f2e9" stroke-width="6.5"/>
+            <circle cx="34" cy="34" r="${r}" fill="none" stroke="#1e7a50" stroke-width="6.5" stroke-linecap="round"
+              stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}"/>
+          </svg>
+          <span class="dash-ring-pct">${ringPct}%</span>
+        </div>
+        <div class="dash-ring-info">
+          <small>${ringEyebrow}</small>
+          <strong>${ringMain}</strong>
+          <span>${ringSub}</span>
+        </div>
+      `;
+    }
+
+    // 2. Hàng 4 Thẻ KPI phẳng có thanh tiến độ mỏng
+    const kpiRow = $('#homeDashKpiRow');
+    if (kpiRow) {
+      const totalExamRuns = st.students.reduce((sum, s) => sum + (s.completedCount || 0), 0);
+      const activePct = Math.min(100, Math.round((st.students.filter((s) => (s.attendanceDates || []).length > 0).length / Math.max(1, st.students.length)) * 100));
+      kpiRow.innerHTML = `
+        <button class="dash-kpi-card" data-goto="ly-thuyet" type="button">
+          <div class="dash-kpi-top">
+            <span class="dash-kpi-title">THƯ VIỆN LÝ THUYẾT</span>
+            <span class="dash-kpi-icon k-green" aria-hidden="true">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5A2 2 0 0 1 4.5 2.5H9a2.5 2.5 0 0 1 2.5 2.5v12.5a1.5 1.5 0 0 0-1.5-1.5H4.5a2 2 0 0 1-2-2V4.5Z"/><path d="M17.5 4.5a2 2 0 0 0-2-2H11a2.5 2.5 0 0 0-2.5 2.5v12.5a1.5 1.5 0 0 1 1.5-1.5h5.5a2 2 0 0 0 2-2V4.5Z"/></svg>
+            </span>
+          </div>
+          <div class="dash-kpi-val-row">
+            <span class="dash-kpi-num">${allLessons.length}<small>/ ${allLessons.length} bài</small></span>
+            <span class="dash-kpi-pct k-green">100%</span>
+          </div>
+          <div class="dash-kpi-bar k-green"><span style="width:100%;"></span></div>
+          <span class="dash-kpi-sub">${customLessonsCount ? `Gồm ${customLessonsCount} bài Word Cô Trâm đăng` : 'Công khai đủ Khối 10 · 11 · 12'}</span>
+        </button>
+
+        <button class="dash-kpi-card" data-goto="trac-nghiem" type="button">
+          <div class="dash-kpi-top">
+            <span class="dash-kpi-title">ĐỀ THI &amp; LUYỆN TẬP</span>
+            <span class="dash-kpi-icon k-blue" aria-hidden="true">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="2.5" width="13" height="15" rx="2"/><path d="M7 7h6M7 10.5h6M7 14h3.5"/></svg>
+            </span>
+          </div>
+          <div class="dash-kpi-val-row">
+            <span class="dash-kpi-num">${totalExamRuns}<small>lượt làm</small></span>
+            <span class="dash-kpi-pct k-blue">${customExamsCount + 3} bộ đề</span>
+          </div>
+          <div class="dash-kpi-bar k-blue"><span style="width:76%;"></span></div>
+          <span class="dash-kpi-sub">Chuẩn 18–4–6 · Thi thử 35 phút</span>
+        </button>
+
+        <button class="dash-kpi-card" data-tsub-jump="classes" type="button">
+          <div class="dash-kpi-top">
+            <span class="dash-kpi-title">HỌC SINH &amp; LỚP HỌC</span>
+            <span class="dash-kpi-icon k-orange" aria-hidden="true">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 16.5v-1.5a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v1.5"/><circle cx="8.5" cy="7" r="3"/><path d="M17 16.5v-1.5a3 3 0 0 0-2.2-2.9"/></svg>
+            </span>
+          </div>
+          <div class="dash-kpi-val-row">
+            <span class="dash-kpi-num">${st.students.length}<small>HS / ${classes.length} lớp</small></span>
+            <span class="dash-kpi-pct k-orange">${activePct}%</span>
+          </div>
+          <div class="dash-kpi-bar k-orange"><span style="width:${Math.max(18, activePct)}%;"></span></div>
+          <span class="dash-kpi-sub">Quản lý tài khoản &amp; báo cáo lớp</span>
+        </button>
+
+        <button class="dash-kpi-card" data-goto="kho-hinh-anh" type="button">
+          <div class="dash-kpi-top">
+            <span class="dash-kpi-title">ATLAT 2025 &amp; BIỂU ĐỒ</span>
+            <span class="dash-kpi-icon k-teal" aria-hidden="true">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="2.5 5 7.5 2.8 12.5 5 17.5 2.8 17.5 15 12.5 17.2 7.5 15 2.5 17.2"/><line x1="7.5" y1="2.8" x2="7.5" y2="15"/><line x1="12.5" y1="5" x2="12.5" y2="17.2"/></svg>
+            </span>
+          </div>
+          <div class="dash-kpi-val-row">
+            <span class="dash-kpi-num">${ATLAS.length}<small>trang số hóa</small></span>
+            <span class="dash-kpi-pct k-teal">100%</span>
+          </div>
+          <div class="dash-kpi-bar k-teal"><span style="width:100%;"></span></div>
+          <span class="dash-kpi-sub">Zoom 300% · ${CHARTS.length} mẫu biểu đồ Địa lí</span>
+        </button>
+      `;
+    }
+
+    // 3. Thẻ Biểu đồ phân bố Lý thuyết theo Khối (Vòng tròn + 3 thanh ngang Khối 12 / 11 / 10)
+    const distEl = $('#homeGradeDistCard');
+    if (distEl) {
+      const g12 = allLessons.filter((l) => String(l.grade) === '12');
+      const g11 = allLessons.filter((l) => String(l.grade) === '11');
+      const g10 = allLessons.filter((l) => String(l.grade) === '10');
+      const totalL = Math.max(1, allLessons.length);
+      const maxG = Math.max(1, g12.length, g11.length, g10.length);
+      const pctBar = (n) => Math.max(12, Math.round((n / maxG) * 100));
+
+      const rD = 30;
+      const circD = 2 * Math.PI * rD;
+
+      distEl.innerHTML = `
+        <div class="dash-dist-left">
+          <div class="dash-dist-donut" aria-hidden="true">
+            <svg viewBox="0 0 78 78">
+              <circle cx="39" cy="39" r="${rD}" fill="none" stroke="#e3f3ea" stroke-width="7.5"/>
+              <circle cx="39" cy="39" r="${rD}" fill="none" stroke="#1e7a50" stroke-width="7.5" stroke-linecap="round"
+                stroke-dasharray="${circD.toFixed(1)}" stroke-dashoffset="0"/>
+            </svg>
+            <span>100%</span>
+          </div>
+          <div class="dash-dist-left-copy">
+            <strong>${allLessons.length}/${allLessons.length} bài đang công bố</strong>
+            <p>${customLessonsCount ? `Có ${customLessonsCount} bài Word do Cô Trâm tải lên cùng ${THEORY.length} chuyên đề chuẩn THPT.` : 'Đầy đủ chuyên đề trọng tâm cho học sinh ôn thi TN THPT.'}</p>
+          </div>
+        </div>
+        <div class="dash-dist-right">
+          <div class="dash-dist-right-head">
+            <span class="dist-label">BIỂU ĐỒ PHÂN BỐ LÍ THUYẾT THEO KHỐI</span>
+            <span class="dash-dist-total-pill">${totalL} chuyên đề</span>
+          </div>
+          <div class="dash-dist-bars">
+            <div class="dash-dist-row" data-jump-grade="12" title="Bấm để mở Lý thuyết Khối 12">
+              <div class="dash-dist-row-meta">
+                <strong><span class="dist-dot d12"></span>Khối 12 · Địa lí Việt Nam</strong>
+                <span>${g12.length} bài (${Math.round((g12.length / totalL) * 100)}%)</span>
+              </div>
+              <div class="dash-dist-track"><div class="dash-dist-fill d12" style="width:${pctBar(g12.length)}%;"></div></div>
+            </div>
+            <div class="dash-dist-row" data-jump-grade="11" title="Bấm để mở Lý thuyết Khối 11">
+              <div class="dash-dist-row-meta">
+                <strong><span class="dist-dot d11"></span>Khối 11 · Địa lí Kinh tế – Xã hội TG</strong>
+                <span>${g11.length} bài (${Math.round((g11.length / totalL) * 100)}%)</span>
+              </div>
+              <div class="dash-dist-track"><div class="dash-dist-fill d11" style="width:${pctBar(g11.length)}%;"></div></div>
+            </div>
+            <div class="dash-dist-row" data-jump-grade="10" title="Bấm để mở Lý thuyết Khối 10">
+              <div class="dash-dist-row-meta">
+                <strong><span class="dist-dot d10"></span>Khối 10 · Địa lí Đại cương</strong>
+                <span>${g10.length} bài (${Math.round((g10.length / totalL) * 100)}%)</span>
+              </div>
+              <div class="dash-dist-track"><div class="dash-dist-fill d10" style="width:${pctBar(g10.length)}%;"></div></div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+  }
+
   function renderHome() {
+    renderHomeDashboardWidgets();
     renderHomeMissionBoard();
     const st = Store.getState();
     const cur = Store.getCurrentStudent();
@@ -841,9 +1091,6 @@
     const streak = Store.calcStreak(cur.attendanceDates);
     const checkedToday = cur.attendanceDates.includes(today);
     const pending = Store.getPendingAssignmentsFor(cur);
-
-    $('#heroStatLessons').textContent = getAllTheoryLessons().length + ' bài';
-    $('#heroStatQuestions').textContent = (MCQ.length + TF.length * 4 + SA.length) + '+';
 
     const topWeek = [...st.students].sort((a, b) => b.weeklyPoints - a.weeklyPoints)[0];
     const topBadges = (topWeek.badges || [])
@@ -4487,10 +4734,144 @@
       if (jumpGrade) {
         ui.theoryGrade = jumpGrade.dataset.jumpGrade;
         navigate('ly-thuyet');
+        return;
+      }
+      const tsubBtn = e.target.closest('[data-tsub-jump]');
+      if (tsubBtn) {
+        ui.teacherSub = tsubBtn.dataset.tsubJump;
+        navigate('giao-vien');
+        return;
+      }
+      if (!e.target.closest('.global-search-wrap')) {
+        $('#globalSearchResults')?.classList.add('hidden');
       }
     });
 
-    $('#mobileMenuBtn').addEventListener('click', () => $('#mainNav').classList.toggle('open'));
+    const closeMobileSidebar = () => {
+      $('#mainNav')?.classList.remove('open');
+      $('#sidebarBackdrop')?.classList.add('hidden');
+    };
+    $('#mobileMenuBtn').addEventListener('click', () => {
+      const opened = $('#mainNav').classList.toggle('open');
+      $('#sidebarBackdrop')?.classList.toggle('hidden', !opened);
+    });
+    $('#closeSidebarBtn')?.addEventListener('click', closeMobileSidebar);
+    $('#sidebarBackdrop')?.addEventListener('click', closeMobileSidebar);
+
+    // Các nút thao tác nhanh trên Top Bar (Tạo đề mới, Upload Lý thuyết, Đổi nhanh Giao diện GV <-> HS)
+    $('#topNewExamBtn')?.addEventListener('click', () => {
+      ui.teacherSub = 'upload-exam';
+      navigate('giao-vien');
+    });
+    $('#topUploadTheoryBtn')?.addEventListener('click', () => {
+      ui.teacherSub = 'upload-theory';
+      navigate('giao-vien');
+    });
+    $('#quickRoleSwitchBtn')?.addEventListener('click', () => {
+      const st = Store.getState();
+      st.role = st.role === 'teacher' ? 'student' : 'teacher';
+      Store.save();
+      renderHeader();
+      renderCurrentView();
+      toast(
+        st.role === 'teacher'
+          ? '👩‍🏫 Đã chuyển sang Giao diện Giáo viên!'
+          : `🎓 Đã chuyển sang Giao diện Học sinh (${Store.getCurrentStudent().name})!`,
+        'success'
+      );
+    });
+
+    // Tìm nhanh toàn trang (Lý thuyết, Đề thi GV, Trang Atlat 2025)
+    const gsInput = $('#globalSearchInput');
+    const gsDrop = $('#globalSearchResults');
+    if (gsInput && gsDrop) {
+      const runGlobalSearch = () => {
+        const q = stripAccents(gsInput.value.trim());
+        if (!q) {
+          gsDrop.classList.add('hidden');
+          gsDrop.innerHTML = '';
+          return;
+        }
+        const results = [];
+        getAllTheoryLessons().forEach((l) => {
+          if (stripAccents(`${l.title} ${l.chapter || ''} khoi ${l.grade}`).includes(q)) {
+            results.push({
+              type: 'theory',
+              id: l.id,
+              grade: String(l.grade),
+              title: l.title,
+              sub: `Lý thuyết Khối ${l.grade} · ${l.chapter || 'Chuyên đề'}`,
+              tag: 'Lý thuyết'
+            });
+          }
+        });
+        (Store.getState().customExams || []).forEach((ex) => {
+          if (stripAccents(ex.title).includes(q)) {
+            results.push({
+              type: 'exam',
+              id: ex.id,
+              title: ex.title,
+              sub: `Đề thi chuẩn 18–4–6 · Khối ${ex.grade}`,
+              tag: 'Đề thi'
+            });
+          }
+        });
+        ATLAS.forEach((a) => {
+          if (stripAccents(`${a.title} trang ${a.pageNumber} ${a.category}`).includes(q)) {
+            results.push({
+              type: 'atlas',
+              id: a.id,
+              title: `Trang ${a.pageNumber}: ${a.title}`,
+              sub: `Atlat Địa lí Việt Nam 2025 · ${a.category}`,
+              tag: 'Atlat'
+            });
+          }
+        });
+
+        if (!results.length) {
+          gsDrop.innerHTML = `<div class="small muted" style="padding:10px;">Không tìm thấy nội dung phù hợp với "${esc(gsInput.value)}".</div>`;
+        } else {
+          gsDrop.innerHTML = results
+            .slice(0, 8)
+            .map(
+              (r) => `
+              <button class="gs-item" type="button" data-gs-type="${esc(r.type)}" data-gs-id="${esc(r.id)}" data-gs-grade="${esc(r.grade || '')}">
+                <span>
+                  <span class="gs-item-title">${esc(r.title)}</span>
+                  <span class="gs-item-sub">${esc(r.sub)}</span>
+                </span>
+                <span class="gs-item-tag">${esc(r.tag)}</span>
+              </button>`
+            )
+            .join('');
+        }
+        gsDrop.classList.remove('hidden');
+      };
+
+      gsInput.addEventListener('input', runGlobalSearch);
+      gsInput.addEventListener('focus', runGlobalSearch);
+      gsDrop.addEventListener('click', (e) => {
+        const item = e.target.closest('.gs-item');
+        if (!item) return;
+        const tp = item.dataset.gsType;
+        const id = item.dataset.gsId;
+        gsDrop.classList.add('hidden');
+        gsInput.value = '';
+        if (tp === 'theory') {
+          ui.theoryGrade = item.dataset.gsGrade || '12';
+          ui.activeLessonId = id;
+          navigate('ly-thuyet');
+        } else if (tp === 'atlas') {
+          ui.mediaSub = 'atlas';
+          ui.activeAtlasId = id;
+          navigate('kho-hinh-anh');
+        } else if (tp === 'exam') {
+          const ex = (Store.getState().customExams || []).find((x) => x.id === id);
+          navigate('trac-nghiem');
+          if (ex) startCustomWordExam(ex);
+        }
+      });
+    }
 
     $('#notifBtn').addEventListener('click', () => {
       $('#accountPanel').classList.add('hidden');
@@ -4795,6 +5176,7 @@
     $$('#teacherSubTabs .tab-pill').forEach((b) => {
       b.addEventListener('click', () => {
         ui.teacherSub = b.dataset.tsub;
+        syncSidebarTeacherActive();
         renderTeacher();
       });
     });
