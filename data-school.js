@@ -505,18 +505,24 @@ window.SchoolStore = (function () {
     if (!Array.isArray(state.examLogs)) state.examLogs = [];
     const now = new Date();
     const timeStr = [now.getHours(), now.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
+    const startMs = Date.now() - Math.max(5, Math.round(elapsedSec || 0)) * 1000;
+    const startDt = new Date(startMs);
+    const startTimeStr = [startDt.getHours(), startDt.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
     state.examLogs.unshift({
       id: 'exlog-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
       studentId: st.id,
-      examTitle: meta.examTitle || (assignmentType === 'dung-sai' ? 'Bài luyện Đúng / Sai' : assignmentType === 'tra-loi-ngan' ? 'Bài luyện Trả lời ngắn' : 'Bài kiểm tra Trắc nghiệm'),
+      accountId: st.accountId,
+      examKey: meta.examKey || assignmentType || 'trac-nghiem',
+      examTitle: meta.examTitle || (assignmentType === 'dung-sai' ? 'Bài kiểm tra Đúng / Sai' : assignmentType === 'tra-loi-ngan' ? 'Bài kiểm tra Trả lời ngắn' : 'Bài kiểm tra Trắc nghiệm'),
       type: assignmentType || 'trac-nghiem',
       score: Number(scoreOn10),
       elapsedSec: Math.max(5, Math.round(elapsedSec || 0)),
       date: today,
+      startTime: startTimeStr,
       time: timeStr,
       violationCount: Number(meta.violationCount || 0)
     });
-    if (state.examLogs.length > 400) state.examLogs = state.examLogs.slice(0, 400);
+    if (state.examLogs.length > 600) state.examLogs = state.examLogs.slice(0, 600);
     markDailyActivity('practicedQuiz');
     save();
     return { earned, completedOnTime };
@@ -531,26 +537,128 @@ window.SchoolStore = (function () {
     const now = new Date();
     const timeStr = [now.getHours(), now.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
     const existing = state.theoryLogs.find(
-      (x) => x.studentId === st.id && x.lessonId === lesson.id && x.date === today
+      (x) => (x.studentId === st.id || (x.accountId && x.accountId === st.accountId)) && x.lessonId === lesson.id && x.date === today
     );
     if (existing) {
       existing.views = (existing.views || 1) + 1;
       existing.time = timeStr;
       existing.lessonTitle = lesson.title;
+      existing.accountId = st.accountId;
+      existing.durationSec = existing.durationSec || 5;
+      existing.readPercent = Math.max(existing.readPercent || 0, 15);
     } else {
       state.theoryLogs.unshift({
         studentId: st.id,
+        accountId: st.accountId,
         lessonId: lesson.id,
         lessonTitle: lesson.title,
         grade: lesson.grade || st.grade || '12',
         date: today,
         time: timeStr,
-        views: 1
+        views: 1,
+        durationSec: 5,
+        readPercent: 15
       });
-      if (state.theoryLogs.length > 500) state.theoryLogs = state.theoryLogs.slice(0, 500);
+      if (state.theoryLogs.length > 800) state.theoryLogs = state.theoryLogs.slice(0, 800);
     }
     markDailyActivity('studiedTheory');
     save();
+  }
+
+  function updateTheoryEngagement(lessonId, addSeconds, readPercent) {
+    if (!lessonId || state.role !== 'student') return;
+    const st = getCurrentStudent();
+    if (!st || !Array.isArray(state.theoryLogs)) return;
+    const today = getToday();
+    const rec = state.theoryLogs.find(
+      (x) => (x.studentId === st.id || (x.accountId && x.accountId === st.accountId)) && x.lessonId === lessonId && x.date === today
+    );
+    if (!rec) return;
+    if (addSeconds > 0) {
+      rec.durationSec = (rec.durationSec || 0) + Math.round(addSeconds);
+    }
+    if (typeof readPercent === 'number' && !isNaN(readPercent)) {
+      rec.readPercent = Math.max(rec.readPercent || 0, Math.min(100, Math.round(readPercent)));
+    }
+    save();
+  }
+
+  function getLessonReportRows(lessonId, lessonTitle) {
+    const logs = state.theoryLogs || [];
+    return (state.students || []).map((s) => {
+      const matched = logs.filter(
+        (x) =>
+          (x.studentId === s.id || (x.accountId && String(x.accountId) === String(s.accountId))) &&
+          (x.lessonId === lessonId || (lessonTitle && x.lessonTitle === lessonTitle))
+      );
+      if (!matched.length) {
+        return {
+          student: s,
+          done: false,
+          lastDate: '',
+          lastTime: '',
+          durationSec: 0,
+          readPercent: 0,
+          views: 0
+        };
+      }
+      const latest = matched[0];
+      const totalViews = matched.reduce((acc, x) => acc + (x.views || 1), 0);
+      const totalDurationSec = matched.reduce((acc, x) => acc + (x.durationSec || 60), 0);
+      const maxReadPercent = Math.max(...matched.map((x) => x.readPercent || 50));
+      return {
+        student: s,
+        done: true,
+        lastDate: latest.date || '',
+        lastTime: latest.time || '',
+        durationSec: totalDurationSec,
+        readPercent: Math.min(100, maxReadPercent),
+        views: totalViews
+      };
+    });
+  }
+
+  function getExamReportRows(examKey, examTitle, fallbackType) {
+    const logs = state.examLogs || [];
+    return (state.students || []).map((s) => {
+      const matched = logs.filter((x) => {
+        const sameStu = x.studentId === s.id || (x.accountId && String(x.accountId) === String(s.accountId));
+        if (!sameStu) return false;
+        if (examKey && x.examKey) return x.examKey === examKey;
+        if (examTitle && x.examTitle === examTitle) return true;
+        if (fallbackType && x.type === fallbackType) return true;
+        return false;
+      });
+      if (!matched.length) {
+        return {
+          student: s,
+          done: false,
+          lastDate: '',
+          startTime: '',
+          lastTime: '',
+          durationSec: 0,
+          attempts: 0,
+          bestScore: null,
+          lastScore: null,
+          violationCount: 0
+        };
+      }
+      const latest = matched[0];
+      const bestScore = Math.max(...matched.map((x) => Number(x.score) || 0));
+      const totalVio = matched.reduce((acc, x) => acc + (Number(x.violationCount) || 0), 0);
+      return {
+        student: s,
+        done: true,
+        lastDate: latest.date || '',
+        startTime: latest.startTime || latest.time || '',
+        lastTime: latest.time || '',
+        durationSec: latest.elapsedSec || 0,
+        attempts: matched.length,
+        bestScore,
+        lastScore: Number(latest.score) || 0,
+        violationCount: totalVio
+      };
+    });
   }
 
   function getDailyActivity(studentId, dateStr) {
@@ -1089,6 +1197,9 @@ window.SchoolStore = (function () {
     awardBadge,
     recordPracticeResult,
     recordTheoryVisit,
+    updateTheoryEngagement,
+    getLessonReportRows,
+    getExamReportRows,
     getDailyActivity,
     markDailyActivity,
     getPendingAssignmentsFor,
