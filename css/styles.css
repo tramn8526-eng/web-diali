@@ -4681,6 +4681,17 @@ code {
   text-align: center;
 }
 
+.login-error-box {
+  margin-top: 8px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: #fef2f2;
+  border: 1.5px solid #fca5a5;
+  color: #991b1b;
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
 .mission-switch-acc-btn {
   display: inline-flex;
   align-items: center;

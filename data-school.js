@@ -888,38 +888,8 @@ window.SchoolStore = (function () {
     };
   }
 
-  /**
-   * Tự động tải school-data.json từ máy chủ (Vercel / GitHub Pages) về điện thoại học sinh.
-   * Tự kiểm tra cả 3 vị trí phổ biến: data/school-data.json, school-data.json (thư mục gốc), js/school-data.json
-   * và chọn file thực sự có dữ liệu học sinh / bài học để tránh trường hợp tải file lên sai thư mục trên GitHub.
-   */
-  async function syncPublishedData() {
-    const candidates = ['data/school-data.json', 'school-data.json', 'js/school-data.json'];
-    let pub = null;
-    let loadedFrom = '';
-
-    for (const path of candidates) {
-      try {
-        const res = await fetch(`${path}?t=${Date.now()}`, { cache: 'no-store' });
-        if (!res.ok) continue;
-        const json = await res.json();
-        if (!json || typeof json !== 'object') continue;
-        const hasAny =
-          (Array.isArray(json.students) && json.students.length > 0) ||
-          (Array.isArray(json.customLessons) && json.customLessons.length > 0) ||
-          (Array.isArray(json.customExams) && json.customExams.length > 0);
-        if (hasAny) {
-          pub = json;
-          loadedFrom = path;
-          break;
-        }
-      } catch (e) {
-        // Bỏ qua đường dẫn không tồn tại, thử đường dẫn tiếp theo
-      }
-    }
-
-    if (!pub) return { synced: false, count: 0, loadedFrom: '' };
-
+  function mergePublishedPayload(pub, loadedFrom = '') {
+    if (!pub || typeof pub !== 'object') return { synced: false, count: 0, loadedFrom: '' };
     try {
       const hasStudents = Array.isArray(pub.students) && pub.students.length > 0;
       const hasLessons = Array.isArray(pub.customLessons) && pub.customLessons.length > 0;
@@ -1050,6 +1020,50 @@ window.SchoolStore = (function () {
     } catch (err) {
       return { synced: false, count: 0, loadedFrom: '' };
     }
+  }
+
+  // Nạp đồng bộ tức thì từ js/published-data.js ngay khi khởi tạo (không cần đợi mạng trên điện thoại!)
+  if (typeof window !== 'undefined' && window.PUBLISHED_SCHOOL_DATA) {
+    mergePublishedPayload(window.PUBLISHED_SCHOOL_DATA, 'js/published-data.js');
+  }
+
+  /**
+   * Tự động tải school-data.json từ máy chủ (Vercel / GitHub Pages) về điện thoại học sinh.
+   * Tự kiểm tra cả 3 vị trí phổ biến: data/school-data.json, school-data.json (thư mục gốc), js/school-data.json
+   */
+  async function syncPublishedData() {
+    const candidates = ['data/school-data.json', 'school-data.json', 'js/school-data.json'];
+    let pub = null;
+    let loadedFrom = '';
+
+    for (const path of candidates) {
+      try {
+        const res = await fetch(`${path}?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) continue;
+        const json = await res.json();
+        if (!json || typeof json !== 'object') continue;
+        const hasAny =
+          (Array.isArray(json.students) && json.students.length > 0) ||
+          (Array.isArray(json.customLessons) && json.customLessons.length > 0) ||
+          (Array.isArray(json.customExams) && json.customExams.length > 0);
+        if (hasAny) {
+          pub = json;
+          loadedFrom = path;
+          break;
+        }
+      } catch (e) {
+        // Bỏ qua đường dẫn không tồn tại, thử đường dẫn tiếp theo
+      }
+    }
+
+    if (!pub) {
+      if (typeof window !== 'undefined' && window.PUBLISHED_SCHOOL_DATA) {
+        return mergePublishedPayload(window.PUBLISHED_SCHOOL_DATA, 'js/published-data.js');
+      }
+      return { synced: false, count: 0, loadedFrom: '' };
+    }
+
+    return mergePublishedPayload(pub, loadedFrom);
   }
 
   return {
