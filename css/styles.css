@@ -4972,3 +4972,627 @@ body {
     grid-column: auto;
   }
 }
+
+/* ==================== GIAO DIỆN PHẲNG (FLAT DESIGN) & NÚT CAM BÁO KẾT QUẢ / NỘP BÀI ==================== */
+:root {
+  --shadow-sm: 0 1px 0 rgba(15, 23, 42, 0.04);
+  --shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+  --shadow-lg: 0 6px 18px rgba(15, 23, 42, 0.08);
+  --orange: #ea580c;
+  --orange-hover: #c2410c;
+  --orange-soft: #fff3eb;
+  --orange-border: #fb923c;
+  --blue-done: #0284c7;
+  --blue-done-bg: #eaf6ff;
+  --blue-done-border: #7dd3fc;
+  --purple-todo: #7c3aed;
+  --purple-todo-bg: #f4edff;
+  --purple-todo-border: #c4b5fd;
+}
+
+/* Phẳng, sạch, đường viền sắc nét dễ nhìn trên cả máy tính và điện thoại */
+.card,
+.module-card,
+.question-card,
+.status-tile,
+.kpi-card,
+.mission-board,
+.mission-card,
+.leaderboard-card-pro,
+.badges-card,
+.theory-lvl1-card,
+.theory-lvl2-card,
+.honor-banner {
+  box-shadow: none !important;
+  border-width: 1.5px;
+}
+
+.card,
+.module-card,
+.question-card,
+.status-tile,
+.kpi-card {
+  border-color: #dce5e0;
+}
+
+.module-card:hover,
+.mission-card:hover,
+.badge-medal-card:hover,
+.lb-pod-col:hover,
+.lb-row-pro:hover {
+  box-shadow: none !important;
+  border-color: var(--primary);
+}
+
+.site-header {
+  box-shadow: none;
+  border-bottom: 1.5px solid #dce5e0;
+}
+
+.mission-header,
+.lb-pro-head,
+.badges-showcase-head,
+.teacher-sync-banner {
+  background-image: none;
+}
+
+.mission-header {
+  background: #edf9f2;
+  border-bottom: 1.5px solid #cbe6d7;
+}
+
+.lb-pro-head {
+  background: #fff9e8;
+  border-bottom: 1.5px solid #ecdca8;
+}
+
+.badges-showcase-head {
+  background: #f4f0ff;
+  border-bottom: 1.5px solid #dcd2f7;
+}
+
+.teacher-sync-banner {
+  background: #edf9f2;
+  border: 1.5px solid #9dd6b6;
+}
+
+/* Nút màu CAM nổi bật: Báo kết quả & Nộp bài */
+.btn-orange {
+  background: var(--orange);
+  color: #ffffff;
+  border: 1.5px solid var(--orange-hover);
+  font-weight: 800;
+}
+
+.btn-orange:hover {
+  background: var(--orange-hover);
+  color: #ffffff;
+}
+
+.btn-orange-outline {
+  background: var(--orange-soft);
+  color: var(--orange-hover);
+  border: 1.5px solid var(--orange);
+  font-weight: 800;
+}
+
+.btn-orange-outline:hover {
+  background: var(--orange);
+  color: #ffffff;
+}
+
+/* Thanh hành động cuối mỗi bài Lý thuyết & cuối mỗi bài Kiểm tra */
+.lesson-bottom-action-bar,
+.exam-bottom-action-bar {
+  margin-top: 18px;
+  padding: 15px 18px;
+  border-radius: 14px;
+  background: #fff8f3;
+  border: 1.5px solid #fdba74;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.exam-bottom-note strong,
+.lesson-bottom-note strong {
+  display: block;
+  font-size: 0.94rem;
+  color: #9a3412;
+  margin-bottom: 2px;
+}
+
+/* Modal Báo kết quả (2 màu riêng biệt: Xanh lam đã vào/đã làm · Tím chưa vào/chưa làm) */
+.modal-backdrop {
+  z-index: 260;
+}
+
+.report-modal-card {
+  max-width: 980px;
+  width: min(980px, calc(100vw - 24px));
+  max-height: 90vh;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  border: 2px solid #ea580c;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.2) !important;
+}
+
+.report-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  background: #ea580c;
+  color: #ffffff;
+}
+
+.report-modal-eyebrow {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  background: rgba(255, 255, 255, 0.2);
+  padding: 2px 9px;
+  border-radius: 999px;
+  margin-bottom: 4px;
+}
+
+.report-modal-head h3 {
+  margin: 0;
+  color: #ffffff;
+  font-size: 1.12rem;
+}
+
+.report-modal-body {
+  padding: 16px 20px 20px;
+  overflow-y: auto;
+  background: #ffffff;
+  flex: 1;
+}
+
+.act-report-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.act-stat-tile {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1.5px solid #dce5e0;
+  background: #f8fafc;
+}
+
+.act-stat-tile.tile-blue {
+  background: var(--blue-done-bg);
+  border-color: var(--blue-done-border);
+  color: #0369a1;
+}
+
+.act-stat-tile.tile-purple {
+  background: var(--purple-todo-bg);
+  border-color: var(--purple-todo-border);
+  color: #6d28d9;
+}
+
+.act-stat-tile small {
+  display: block;
+  font-size: 0.74rem;
+  font-weight: 700;
+  opacity: 0.85;
+}
+
+.act-stat-tile strong {
+  display: block;
+  font-size: 1.32rem;
+  font-weight: 800;
+  margin-top: 2px;
+}
+
+.act-report-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1.5px solid #e2e8f0;
+}
+
+.act-filter-pills {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.act-filter-btn {
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.act-filter-btn.active {
+  background: #1e293b;
+  border-color: #1e293b;
+  color: #ffffff;
+}
+
+.act-filter-btn.f-blue.active {
+  background: var(--blue-done);
+  border-color: var(--blue-done);
+  color: #ffffff;
+}
+
+.act-filter-btn.f-purple.active {
+  background: var(--purple-todo);
+  border-color: var(--purple-todo);
+  color: #ffffff;
+}
+
+/* 2 màu riêng biệt trong bảng kết quả: XANH LAM (đã học/đã làm) vs TÍM (chưa học/chưa làm) */
+.act-report-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0 6px;
+}
+
+.act-report-table thead th {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #475569;
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1.5px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.act-report-table tbody tr.row-done-blue td {
+  background: var(--blue-done-bg);
+  border-top: 1.5px solid var(--blue-done-border);
+  border-bottom: 1.5px solid var(--blue-done-border);
+  color: #0c4a6e;
+  padding: 10px;
+  font-size: 0.85rem;
+}
+
+.act-report-table tbody tr.row-done-blue td:first-child {
+  border-left: 5px solid var(--blue-done);
+  border-top-left-radius: 10px;
+  border-bottom-left-radius: 10px;
+}
+
+.act-report-table tbody tr.row-done-blue td:last-child {
+  border-right: 1.5px solid var(--blue-done-border);
+  border-top-right-radius: 10px;
+  border-bottom-right-radius: 10px;
+}
+
+.act-report-table tbody tr.row-pending-purple td {
+  background: var(--purple-todo-bg);
+  border-top: 1.5px solid var(--purple-todo-border);
+  border-bottom: 1.5px solid var(--purple-todo-border);
+  color: #4c1d95;
+  padding: 10px;
+  font-size: 0.85rem;
+}
+
+.act-report-table tbody tr.row-pending-purple td:first-child {
+  border-left: 5px solid var(--purple-todo);
+  border-top-left-radius: 10px;
+  border-bottom-left-radius: 10px;
+}
+
+.act-report-table tbody tr.row-pending-purple td:last-child {
+  border-right: 1.5px solid var(--purple-todo-border);
+  border-top-right-radius: 10px;
+  border-bottom-right-radius: 10px;
+}
+
+.status-pill-blue {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  background: var(--blue-done);
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.status-pill-purple {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  background: var(--purple-todo);
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.read-pct-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 92px;
+}
+
+.read-pct-track {
+  flex: 1;
+  height: 7px;
+  border-radius: 999px;
+  background: #cde8fb;
+  overflow: hidden;
+}
+
+.read-pct-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--blue-done);
+}
+
+@media (max-width: 760px) {
+  .lesson-bottom-action-bar,
+  .exam-bottom-action-bar {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 13px;
+  }
+
+  .lesson-bottom-action-bar .btn-row,
+  .exam-bottom-action-bar .btn-row {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .lesson-bottom-action-bar .btn,
+  .exam-bottom-action-bar .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .act-report-stats {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .report-modal-head {
+    padding: 14px;
+  }
+
+  .report-modal-body {
+    padding: 12px;
+  }
+}
+
+/* ==================== FLAT UI 2.0 — PHẲNG HOÀN TOÀN, ĐỒNG BỘ, GỌN MẮT ==================== */
+body {
+  background: #f4f7f5;
+}
+
+.hero-section {
+  background: #dcf5e7 !important;
+  border-bottom: 1.5px solid #bfe6d0;
+}
+
+.card,
+.mission-board,
+.leaderboard-card-pro,
+.badges-card,
+.honor-banner,
+.theory-lvl1-card,
+.theory-lvl2-card,
+.question-card,
+.module-card,
+.status-tile,
+.kpi-card {
+  border-radius: 14px;
+  box-shadow: none !important;
+  background-image: none;
+}
+
+/* Khử gradient rườm rà ở các thành phần con -> màu phẳng sắc nét, tươi mắt */
+.mission-board,
+.leaderboard-card-pro,
+.badges-card {
+  background: #ffffff;
+}
+
+.mission-period-tabs,
+.mission-list-wrap,
+.leaderboard-card-pro #homeMiniLeaderboard,
+.badges-progress-strip,
+.badges-showcase-body {
+  background: #ffffff !important;
+}
+
+.mission-period-tab.period-today .mission-tab-art { background: #e6f9ef; }
+.mission-period-tab.period-week .mission-tab-art  { background: #e8f3fe; }
+.mission-period-tab.period-month .mission-tab-art { background: #feeee6; }
+
+.mission-period-tab.period-today.active { background: #eefbf4; border-color: #1f8a58; box-shadow: none; }
+.mission-period-tab.period-week.active  { background: #eff7fe; border-color: #25639a; box-shadow: none; }
+.mission-period-tab.period-month.active { background: #fef3ee; border-color: #c2410c; box-shadow: none; }
+
+.mission-card.is-done {
+  background: #effbf4;
+  border-color: #7dd3a8;
+}
+
+.mission-ico-wrap.m-mint   { background: #e5f9ee; }
+.mission-ico-wrap.m-sky    { background: #e8f4fe; }
+.mission-ico-wrap.m-amber  { background: #fef4dc; }
+.mission-ico-wrap.m-coral  { background: #fdece5; }
+.mission-ico-wrap.m-violet { background: #f1ecfe; }
+
+.mission-card-foot {
+  border-top: 1px solid #edf2ef;
+}
+
+/* Bục Podium Bảng Vàng phẳng & rực rỡ */
+.lb-pod-col.pod-1 { background: #fef7d8; border-color: #eab308; box-shadow: none; }
+.lb-pod-col.pod-2 { background: #eef5fe; border-color: #60a5fa; box-shadow: none; }
+.lb-pod-col.pod-3 { background: #fef1e6; border-color: #f4a261; box-shadow: none; }
+
+.pod-1 .lb-pod-avatar { background: #d97706; box-shadow: none; }
+.pod-2 .lb-pod-avatar { background: #2563eb; box-shadow: none; }
+.pod-3 .lb-pod-avatar { background: #c25927; box-shadow: none; }
+.pod-1 .lb-pod-score  { background: #d97706; }
+
+.lb-row-pro {
+  background: #fafcfb;
+  border-radius: 12px;
+}
+
+.lb-row-pro.is-me {
+  background: #ecfaf2;
+  border-color: #1f8a58;
+  box-shadow: none;
+}
+
+/* Huy hiệu động phẳng hiện đại */
+.badge-medal-card {
+  border-radius: 12px;
+}
+
+.badge-medal-card.b-atlat.unlocked    { background: #eafaf1; border-color: #22a06b; }
+.badge-medal-card.b-chart.unlocked    { background: #fef7de; border-color: #d99714; }
+.badge-medal-card.b-streak30.unlocked { background: #feeee7; border-color: #ea580c; }
+.badge-medal-card.b-streak7.unlocked  { background: #e8faf7; border-color: #0d9488; }
+.badge-medal-card.b-speed.unlocked    { background: #f2edff; border-color: #7c3aed; }
+.badge-medal-card.b-tfmaster.unlocked { background: #efeafe; border-color: #6d28d9; }
+
+.badge-medal-card.locked {
+  background: #f8fafc;
+  border-style: solid;
+  border-color: #dde3ee;
+}
+
+.badge-medal-orb {
+  box-shadow: none;
+}
+
+.b-atlat .badge-medal-orb    { background: #cff3df; }
+.b-chart .badge-medal-orb    { background: #fde9a9; }
+.b-streak30 .badge-medal-orb { background: #fed5be; }
+.b-streak7 .badge-medal-orb  { background: #ccf5ee; }
+.b-speed .badge-medal-orb    { background: #dfd5fe; }
+.b-tfmaster .badge-medal-orb { background: #e5d8fe; }
+
+.badge-detail-drawer {
+  background: #f5f3ff;
+  border: 1.5px solid #d5cbf5;
+}
+
+/* 6 Thẻ chức năng phẳng với thanh màu điểm nhấn phía trên */
+.module-card {
+  padding: 18px;
+  border-top: 4px solid #cbd5e1;
+  transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.module-card:hover {
+  transform: translateY(-2px);
+  background: #fcfefd;
+}
+
+.module-card.mc-12      { border-top-color: #9a3f2e; }
+.module-card.mc-11      { border-top-color: #255b8a; }
+.module-card.mc-10      { border-top-color: #2f6f4e; }
+.module-card.mc-warm    { border-top-color: #ea580c; }
+.module-card.mc-teal    { border-top-color: #0d9488; }
+.module-card.mc-violet  { border-top-color: #7c3aed; }
+.module-card.mc-teacher { border-top-color: #1e7a50; background: #f5fbf7; }
+
+.module-card h3 {
+  font-size: 1.02rem;
+  margin: 10px 0 5px;
+}
+
+.module-card p {
+  font-size: 0.85rem;
+  line-height: 1.5;
+  margin: 0 0 10px;
+}
+
+/* Thanh chỉ số nhanh phẳng đầu Trang chủ */
+.quick-status-strip {
+  margin-top: 0;
+  margin-bottom: 18px;
+}
+
+.status-tile {
+  background: #ffffff;
+  border: 1.5px solid #dce5e0;
+  padding: 13px 15px;
+}
+
+/* Lý thuyết phẳng, sạch, không dùng viền đứt rối mắt */
+.theory-lvl1-head {
+  background: var(--grade-main, #2f6f4e) !important;
+}
+
+.theory-lvl2-card {
+  background: #fafcfb;
+  border: 1.5px solid #e2e9e5;
+}
+
+.theory-lvl2-title {
+  border-bottom: 1px solid #e6ece9;
+}
+
+.theory-bullet {
+  background: #ffffff;
+  border: 1px solid #e6ece9;
+  border-left: 3.5px solid var(--grade-main, #2f6f4e);
+}
+
+.theory-bullet.is-sub-bullet {
+  border-style: solid;
+  border-left: 3px solid #94a3b8;
+  background: #f8fafc;
+}
+
+.report-export-toolbar {
+  border-style: solid;
+  border-color: #c5ded0;
+  background: #f3faf6;
+}
+
+.score-summary-card {
+  background: #1a5c3e;
+  box-shadow: none;
+}
+
+.exam-bar {
+  background: #1e293b;
+  box-shadow: none;
+}
+
+.exam-bar.is-violation {
+  background: #dc2626;
+  animation: none;
+  box-shadow: none;
+}
