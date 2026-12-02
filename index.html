@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=202632" />
+  <link rel="stylesheet" href="css/styles.css?v=202636" />
 </head>
 <body>
   <!-- Sticky Header -->
@@ -1259,6 +1259,15 @@
     </div>
   </div>
 
+  <!-- Vivid Score Celebration Popup Modal (Bảng điểm sinh động sau khi ấn Nộp bài) -->
+  <div class="modal-backdrop hidden" id="scoreCelebrationModal" role="dialog" aria-modal="true" aria-label="Bảng điểm kết quả làm bài">
+    <div class="modal-card score-popup-card" id="scorePopupCard">
+      <div class="score-confetti-layer" id="scoreConfettiLayer" aria-hidden="true"></div>
+      <button class="score-popup-close" id="closeScorePopupBtn" type="button" aria-label="Đóng bảng điểm">&times;</button>
+      <div id="scorePopupBody"></div>
+    </div>
+  </div>
+
   <!-- Footer -->
   <footer class="site-footer">
     <div class="container footer-inner">
@@ -1356,6 +1365,6 @@
   </script>
   <!-- INLINE_PUBLISHED_DATA_END -->
   <script src="js/docx-parser.js?v=202632"></script>
-  <script src="js/app.js?v=202632"></script>
+  <script src="js/app.js?v=202636"></script>
 </body>
 </html>

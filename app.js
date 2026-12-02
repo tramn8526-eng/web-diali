@@ -180,7 +180,6 @@
     }
     $$('.page-view').forEach((v) => v.classList.toggle('active', v.dataset.view === route));
     $$('.nav-link').forEach((a) => a.classList.toggle('active', a.dataset.route === route));
-    syncSidebarTeacherActive();
 
     // Đồng bộ thanh điều hướng dưới cùng trên điện thoại
     const mobileMap = {
@@ -192,75 +191,22 @@
     $$('#mobileBottomNav .mb-item').forEach((b) => b.classList.toggle('active', b.dataset.route === activeMb));
 
     $('#mainNav').classList.remove('open');
-    $('#sidebarBackdrop')?.classList.add('hidden');
     window.scrollTo({ top: 0, behavior: 'smooth' });
     renderCurrentView();
-  }
-
-  function syncSidebarTeacherActive() {
-    $$('[data-tsub-jump]').forEach((btn) => {
-      btn.classList.toggle('active', ui.route === 'giao-vien' && btn.dataset.tsubJump === ui.teacherSub);
-    });
   }
 
   function renderHeader() {
     const st = Store.getState();
     const cur = Store.getCurrentStudent();
-    const streak = Store.calcStreak(cur.attendanceDates);
-    const avEl = $('#headerAvatar');
     if (st.role === 'teacher') {
-      avEl.classList.add('has-photo');
-      avEl.innerHTML = `<img src="assets/co-tram-chibi-avatar.png?v=202631" alt="Cô Trâm" class="avatar-mini-img" data-cotram-img="avatar" />`;
+      $('#headerAvatar').textContent = 'GV';
       $('#headerUserName').textContent = 'Cô Trâm';
       $('#headerUserRole').textContent = 'Giáo viên Địa lí';
     } else {
-      avEl.classList.remove('has-photo');
-      avEl.textContent = initials(cur.name);
+      $('#headerAvatar').textContent = initials(cur.name);
       $('#headerUserName').textContent = cur.name;
       $('#headerUserRole').textContent = `ID: ${cur.accountId} · ${cur.className}`;
     }
-
-    const greetSub = $('#headerGreetingSub');
-    if (greetSub) {
-      greetSub.textContent =
-        st.role === 'teacher'
-          ? 'Xin chào, Cô Nguyễn Thị Ngọc Trâm · GV Địa lí'
-          : `Xin chào, ${cur.name} (${cur.className}) · Chuỗi ${streak} ngày`;
-    }
-
-    const roleSwitchBtn = $('#quickRoleSwitchBtn');
-    if (roleSwitchBtn) {
-      if (st.role === 'teacher') {
-        roleSwitchBtn.textContent = '🎓 Giao diện HS';
-        roleSwitchBtn.classList.add('is-teacher');
-      } else {
-        roleSwitchBtn.textContent = '👩‍🏫 Giao diện GV';
-        roleSwitchBtn.classList.remove('is-teacher');
-      }
-    }
-
-    // Cập nhật các huy hiệu đếm số trực tiếp ở Sidebar trái
-    const allLessons = getAllTheoryLessons();
-    const totalExams = (st.customExams || []).length + 3;
-    const pendingVios = (st.examViolations || []).filter((v) => v.status === 'pending').length;
-    const today = Store.getToday();
-    const activeToday = st.students.filter((s) => (s.attendanceDates || []).includes(today)).length;
-    const homePct =
-      st.role === 'teacher'
-        ? Math.min(100, Math.round((Math.max(1, activeToday) / Math.max(1, st.students.length)) * 100))
-        : Math.min(100, Math.round((Math.min(cur.completedCount, 12) / 12) * 100));
-
-    if ($('#sbBadgeHome')) $('#sbBadgeHome').textContent = `${homePct}%`;
-    if ($('#sbBadgeExams')) $('#sbBadgeExams').textContent = `${totalExams} đề`;
-    if ($('#sbBadgeLessons')) $('#sbBadgeLessons').textContent = `${allLessons.length}`;
-    if ($('#sbBadgeStreak')) $('#sbBadgeStreak').textContent = `🔥 ${streak}`;
-    if ($('#sbBadgeStudents')) $('#sbBadgeStudents').textContent = `${st.students.length}`;
-    const vioPill = $('#sbBadgeViolations');
-    if (vioPill) {
-      vioPill.textContent = `${pendingVios}`;
-      vioPill.classList.toggle('is-zero', pendingVios === 0);
-    }
-    syncSidebarTeacherActive();
 
     const curBox = $('#currentAccountBox');
     if (curBox) {
@@ -887,203 +833,7 @@
     });
   }
 
-  function renderHomeDashboardWidgets() {
-    const st = Store.getState();
-    const cur = Store.getCurrentStudent();
-    const allLessons = getAllTheoryLessons();
-    const classes = Store.getUniqueClasses();
-    const customLessonsCount = (st.customLessons || []).length;
-    const customExamsCount = (st.customExams || []).length;
-    const totalQuestions = MCQ.length + TF.length * 4 + SA.length;
-
-    if ($('#heroStatLessons')) $('#heroStatLessons').textContent = `${allLessons.length}`;
-    if ($('#heroStatQuestions')) $('#heroStatQuestions').textContent = `${totalQuestions}+`;
-    if ($('#heroStatStudents')) $('#heroStatStudents').textContent = `${st.students.length}`;
-    if ($('#heroStatClasses')) $('#heroStatClasses').textContent = `${classes.length}`;
-    if ($('#heroLiveChip')) {
-      $('#heroLiveChip').textContent =
-        st.role === 'teacher'
-          ? `👩‍🏫 Trung tâm Giáo viên · ${st.students.length} HS · ${classes.length} lớp`
-          : `🎓 ${cur.name} · Lớp ${cur.className}`;
-    }
-
-    // 1. Thẻ Vòng tròn tiến độ trong Banner chính
-    const ringEl = $('#dashHeroRingCard');
-    if (ringEl) {
-      const totalSub = (st.examResults || []).length + st.students.reduce((acc, s) => acc + (s.completedCount || 0), 0);
-      const totalRead = Object.keys(st.theoryLogs || {}).reduce((acc, k) => acc + Object.keys(st.theoryLogs[k] || {}).length, 0);
-      let ringPct = 82;
-      let ringEyebrow = 'TỈ LỆ HOÀN THÀNH';
-      let ringMain = `${cur.completedCount} bài`;
-      let ringSub = `Điểm TB: ${cur.avgScore}/10 · Chuỗi ${Store.calcStreak(cur.attendanceDates)} ngày`;
-
-      if (st.role === 'teacher') {
-        const doneCount = st.students.filter((s) => (s.completedCount || 0) > 0).length;
-        ringPct = Math.max(12, Math.min(100, Math.round((doneCount / Math.max(1, st.students.length)) * 100)));
-        ringEyebrow = 'TIẾN ĐỘ TOÀN TRƯỜNG';
-        ringMain = `${totalSub} lượt`;
-        ringSub = `${st.students.length} HS · ${totalRead} lượt học Lý thuyết`;
-      } else {
-        const groups = buildStudentMissions(cur, st);
-        const allM = [...groups.today, ...groups.week, ...groups.month];
-        const doneM = allM.filter((m) => m.done).length;
-        ringPct = Math.round((doneM / Math.max(1, allM.length)) * 100);
-        ringEyebrow = 'TIẾN ĐỘ NHIỆM VỤ';
-        ringMain = `${doneM} / ${allM.length}`;
-        ringSub = `Điểm tuần: ${cur.weeklyPoints}đ · TB ${cur.avgScore}`;
-      }
-
-      const r = 26;
-      const circ = 2 * Math.PI * r;
-      const offset = circ * (1 - ringPct / 100);
-      ringEl.innerHTML = `
-        <div class="dash-ring-svg-wrap" aria-hidden="true">
-          <svg viewBox="0 0 68 68">
-            <circle cx="34" cy="34" r="${r}" fill="none" stroke="#e2f2e9" stroke-width="6.5"/>
-            <circle cx="34" cy="34" r="${r}" fill="none" stroke="#1e7a50" stroke-width="6.5" stroke-linecap="round"
-              stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}"/>
-          </svg>
-          <span class="dash-ring-pct">${ringPct}%</span>
-        </div>
-        <div class="dash-ring-info">
-          <small>${ringEyebrow}</small>
-          <strong>${ringMain}</strong>
-          <span>${ringSub}</span>
-        </div>
-      `;
-    }
-
-    // 2. Hàng 4 Thẻ KPI phẳng có thanh tiến độ mỏng
-    const kpiRow = $('#homeDashKpiRow');
-    if (kpiRow) {
-      const totalExamRuns = st.students.reduce((sum, s) => sum + (s.completedCount || 0), 0);
-      const activePct = Math.min(100, Math.round((st.students.filter((s) => (s.attendanceDates || []).length > 0).length / Math.max(1, st.students.length)) * 100));
-      kpiRow.innerHTML = `
-        <button class="dash-kpi-card" data-goto="ly-thuyet" type="button">
-          <div class="dash-kpi-top">
-            <span class="dash-kpi-title">THƯ VIỆN LÝ THUYẾT</span>
-            <span class="dash-kpi-icon k-green" aria-hidden="true">
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5A2 2 0 0 1 4.5 2.5H9a2.5 2.5 0 0 1 2.5 2.5v12.5a1.5 1.5 0 0 0-1.5-1.5H4.5a2 2 0 0 1-2-2V4.5Z"/><path d="M17.5 4.5a2 2 0 0 0-2-2H11a2.5 2.5 0 0 0-2.5 2.5v12.5a1.5 1.5 0 0 1 1.5-1.5h5.5a2 2 0 0 0 2-2V4.5Z"/></svg>
-            </span>
-          </div>
-          <div class="dash-kpi-val-row">
-            <span class="dash-kpi-num">${allLessons.length}<small>/ ${allLessons.length} bài</small></span>
-            <span class="dash-kpi-pct k-green">100%</span>
-          </div>
-          <div class="dash-kpi-bar k-green"><span style="width:100%;"></span></div>
-          <span class="dash-kpi-sub">${customLessonsCount ? `Gồm ${customLessonsCount} bài Word Cô Trâm đăng` : 'Công khai đủ Khối 10 · 11 · 12'}</span>
-        </button>
-
-        <button class="dash-kpi-card" data-goto="trac-nghiem" type="button">
-          <div class="dash-kpi-top">
-            <span class="dash-kpi-title">ĐỀ THI &amp; LUYỆN TẬP</span>
-            <span class="dash-kpi-icon k-blue" aria-hidden="true">
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="2.5" width="13" height="15" rx="2"/><path d="M7 7h6M7 10.5h6M7 14h3.5"/></svg>
-            </span>
-          </div>
-          <div class="dash-kpi-val-row">
-            <span class="dash-kpi-num">${totalExamRuns}<small>lượt làm</small></span>
-            <span class="dash-kpi-pct k-blue">${customExamsCount + 3} bộ đề</span>
-          </div>
-          <div class="dash-kpi-bar k-blue"><span style="width:76%;"></span></div>
-          <span class="dash-kpi-sub">Chuẩn 18–4–6 · Thi thử 35 phút</span>
-        </button>
-
-        <button class="dash-kpi-card" data-tsub-jump="classes" type="button">
-          <div class="dash-kpi-top">
-            <span class="dash-kpi-title">HỌC SINH &amp; LỚP HỌC</span>
-            <span class="dash-kpi-icon k-orange" aria-hidden="true">
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 16.5v-1.5a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v1.5"/><circle cx="8.5" cy="7" r="3"/><path d="M17 16.5v-1.5a3 3 0 0 0-2.2-2.9"/></svg>
-            </span>
-          </div>
-          <div class="dash-kpi-val-row">
-            <span class="dash-kpi-num">${st.students.length}<small>HS / ${classes.length} lớp</small></span>
-            <span class="dash-kpi-pct k-orange">${activePct}%</span>
-          </div>
-          <div class="dash-kpi-bar k-orange"><span style="width:${Math.max(18, activePct)}%;"></span></div>
-          <span class="dash-kpi-sub">Quản lý tài khoản &amp; báo cáo lớp</span>
-        </button>
-
-        <button class="dash-kpi-card" data-goto="kho-hinh-anh" type="button">
-          <div class="dash-kpi-top">
-            <span class="dash-kpi-title">ATLAT 2025 &amp; BIỂU ĐỒ</span>
-            <span class="dash-kpi-icon k-teal" aria-hidden="true">
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="2.5 5 7.5 2.8 12.5 5 17.5 2.8 17.5 15 12.5 17.2 7.5 15 2.5 17.2"/><line x1="7.5" y1="2.8" x2="7.5" y2="15"/><line x1="12.5" y1="5" x2="12.5" y2="17.2"/></svg>
-            </span>
-          </div>
-          <div class="dash-kpi-val-row">
-            <span class="dash-kpi-num">${ATLAS.length}<small>trang số hóa</small></span>
-            <span class="dash-kpi-pct k-teal">100%</span>
-          </div>
-          <div class="dash-kpi-bar k-teal"><span style="width:100%;"></span></div>
-          <span class="dash-kpi-sub">Zoom 300% · ${CHARTS.length} mẫu biểu đồ Địa lí</span>
-        </button>
-      `;
-    }
-
-    // 3. Thẻ Biểu đồ phân bố Lý thuyết theo Khối (Vòng tròn + 3 thanh ngang Khối 12 / 11 / 10)
-    const distEl = $('#homeGradeDistCard');
-    if (distEl) {
-      const g12 = allLessons.filter((l) => String(l.grade) === '12');
-      const g11 = allLessons.filter((l) => String(l.grade) === '11');
-      const g10 = allLessons.filter((l) => String(l.grade) === '10');
-      const totalL = Math.max(1, allLessons.length);
-      const maxG = Math.max(1, g12.length, g11.length, g10.length);
-      const pctBar = (n) => Math.max(12, Math.round((n / maxG) * 100));
-
-      const rD = 30;
-      const circD = 2 * Math.PI * rD;
-
-      distEl.innerHTML = `
-        <div class="dash-dist-left">
-          <div class="dash-dist-donut" aria-hidden="true">
-            <svg viewBox="0 0 78 78">
-              <circle cx="39" cy="39" r="${rD}" fill="none" stroke="#e3f3ea" stroke-width="7.5"/>
-              <circle cx="39" cy="39" r="${rD}" fill="none" stroke="#1e7a50" stroke-width="7.5" stroke-linecap="round"
-                stroke-dasharray="${circD.toFixed(1)}" stroke-dashoffset="0"/>
-            </svg>
-            <span>100%</span>
-          </div>
-          <div class="dash-dist-left-copy">
-            <strong>${allLessons.length}/${allLessons.length} bài đang công bố</strong>
-            <p>${customLessonsCount ? `Có ${customLessonsCount} bài Word do Cô Trâm tải lên cùng ${THEORY.length} chuyên đề chuẩn THPT.` : 'Đầy đủ chuyên đề trọng tâm cho học sinh ôn thi TN THPT.'}</p>
-          </div>
-        </div>
-        <div class="dash-dist-right">
-          <div class="dash-dist-right-head">
-            <span class="dist-label">BIỂU ĐỒ PHÂN BỐ LÍ THUYẾT THEO KHỐI</span>
-            <span class="dash-dist-total-pill">${totalL} chuyên đề</span>
-          </div>
-          <div class="dash-dist-bars">
-            <div class="dash-dist-row" data-jump-grade="12" title="Bấm để mở Lý thuyết Khối 12">
-              <div class="dash-dist-row-meta">
-                <strong><span class="dist-dot d12"></span>Khối 12 · Địa lí Việt Nam</strong>
-                <span>${g12.length} bài (${Math.round((g12.length / totalL) * 100)}%)</span>
-              </div>
-              <div class="dash-dist-track"><div class="dash-dist-fill d12" style="width:${pctBar(g12.length)}%;"></div></div>
-            </div>
-            <div class="dash-dist-row" data-jump-grade="11" title="Bấm để mở Lý thuyết Khối 11">
-              <div class="dash-dist-row-meta">
-                <strong><span class="dist-dot d11"></span>Khối 11 · Địa lí Kinh tế – Xã hội TG</strong>
-                <span>${g11.length} bài (${Math.round((g11.length / totalL) * 100)}%)</span>
-              </div>
-              <div class="dash-dist-track"><div class="dash-dist-fill d11" style="width:${pctBar(g11.length)}%;"></div></div>
-            </div>
-            <div class="dash-dist-row" data-jump-grade="10" title="Bấm để mở Lý thuyết Khối 10">
-              <div class="dash-dist-row-meta">
-                <strong><span class="dist-dot d10"></span>Khối 10 · Địa lí Đại cương</strong>
-                <span>${g10.length} bài (${Math.round((g10.length / totalL) * 100)}%)</span>
-              </div>
-              <div class="dash-dist-track"><div class="dash-dist-fill d10" style="width:${pctBar(g10.length)}%;"></div></div>
-            </div>
-          </div>
-        </div>
-      `;
-    }
-  }
-
   function renderHome() {
-    renderHomeDashboardWidgets();
     renderHomeMissionBoard();
     const st = Store.getState();
     const cur = Store.getCurrentStudent();
@@ -1091,6 +841,9 @@
     const streak = Store.calcStreak(cur.attendanceDates);
     const checkedToday = cur.attendanceDates.includes(today);
     const pending = Store.getPendingAssignmentsFor(cur);
+
+    $('#heroStatLessons').textContent = getAllTheoryLessons().length + ' bài';
+    $('#heroStatQuestions').textContent = (MCQ.length + TF.length * 4 + SA.length) + '+';
 
     const topWeek = [...st.students].sort((a, b) => b.weeklyPoints - a.weeklyPoints)[0];
     const topBadges = (topWeek.badges || [])
@@ -2205,6 +1958,469 @@
     Store.save();
   }
 
+  // ==================== BẢNG ĐIỂM SINH ĐỘNG SAU KHI NỘP BÀI ====================
+  let activeScoreRetryFn = null;
+
+  function openScoreCelebrationModal(opts) {
+    const modal = $('#scoreCelebrationModal');
+    const body = $('#scorePopupBody');
+    const confettiLayer = $('#scoreConfettiLayer');
+    if (!modal || !body) return;
+
+    const scoreOn10 = Math.max(0, Math.min(10, Number(opts.scoreOn10) || 0));
+    const pct = Math.round((scoreOn10 / 10) * 100);
+    const cur = Store.getCurrentStudent();
+    const st = Store.getState();
+    const studentLabel = st.role === 'teacher' ? 'Cô Trâm (Xem thử bài thi)' : `${cur.name} · Lớp ${cur.className}`;
+
+    let tier = 'try';
+    let rankLabel = 'Cần cố gắng thêm';
+    let headline = '💪 Cố lên nào, em làm được!';
+    let bakhiBadgeHtml = '';
+    let cheerMsg = 'Đừng nản chí nhé! Em hãy xem kỹ phần giải thích chi tiết từng câu, ôn lại mục Lý thuyết rồi thử sức lại ngay để tăng điểm vượt bậc!';
+    let cheerIco = '📚';
+    let starCount = scoreOn10 >= 3 ? 2 : scoreOn10 > 0 ? 1 : 0;
+    let showConfetti = false;
+    // Hình minh họa sinh động: Sách Địa lí + Bóng đèn ý tưởng cổ vũ
+    let trophySvg = `
+      <svg viewBox="0 0 96 96" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="48" cy="48" r="42" fill="rgba(255,255,255,0.14)"/>
+        <path d="M18 36c0-4 3-7 7-7h20v40H25c-4 0-7 2-7 5V36Z" fill="#EDE9FE" stroke="#FFFFFF" stroke-width="2.6" stroke-linejoin="round"/>
+        <path d="M78 36c0-4-3-7-7-7H51v40h20c4 0 7 2 7 5V36Z" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="2.6" stroke-linejoin="round"/>
+        <path d="M26 42h12M26 50h12M26 58h9M58 42h12M58 50h12M58 58h9" stroke="#7C3AED" stroke-width="2.6" stroke-linecap="round"/>
+        <circle cx="48" cy="22" r="11" fill="#FDE047" stroke="#FFFFFF" stroke-width="2.5"/>
+        <path d="M44 33h8v4a4 4 0 0 1-8 0v-4Z" fill="#F59E0B"/>
+        <path d="M48 6v4M32 14l3 2M64 14l-3 2" stroke="#FEF08A" stroke-width="2.6" stroke-linecap="round"/>
+        <path d="M48 16v8M44 20h8" stroke="#B45309" stroke-width="2.4" stroke-linecap="round"/>
+      </svg>`;
+
+    if (scoreOn10 >= 9.0) {
+      tier = 'excellent';
+      rankLabel = '🔥 Siêu đỉnh · 9–10 điểm';
+      headline = '🏆 Xuất sắc tuyệt đối!';
+      bakhiBadgeHtml = `<div class="score-bakhi-ribbon">🔥 Bá khí quá! 👑</div>`;
+      cheerMsg = 'Bá khí quá! Em làm chủ kiến thức Địa lí như một thủ khoa thực thụ! Giữ vững phong độ rực rỡ này cho kỳ thi TN THPT nhé!';
+      cheerIco = '🔥';
+      starCount = 5;
+      showConfetti = true;
+      // Cúp Vô Địch Vàng 3D sang trọng lấp lánh kèm vòng nguyệt quế & kim cương tỏa sáng (9-10đ)
+      trophySvg = `
+        <svg viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="cupGoldMain" x1="28" y1="18" x2="92" y2="86" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#FFFBEB"/>
+              <stop offset="22%" stop-color="#FDE047"/>
+              <stop offset="55%" stop-color="#F59E0B"/>
+              <stop offset="85%" stop-color="#B45309"/>
+              <stop offset="100%" stop-color="#FEF08A"/>
+            </linearGradient>
+            <linearGradient id="cupGoldRim" x1="25" y1="20" x2="95" y2="20" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#D97706"/>
+              <stop offset="35%" stop-color="#FFFBEB"/>
+              <stop offset="65%" stop-color="#FDE047"/>
+              <stop offset="100%" stop-color="#B45309"/>
+            </linearGradient>
+            <linearGradient id="cupBase" x1="36" y1="88" x2="84" y2="112" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#7C2D12"/>
+              <stop offset="50%" stop-color="#451A03"/>
+              <stop offset="100%" stop-color="#78350F"/>
+            </linearGradient>
+            <linearGradient id="cupLaurel" x1="12" y1="30" x2="108" y2="95" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#FEF08A"/>
+              <stop offset="100%" stop-color="#EAB308"/>
+            </linearGradient>
+          </defs>
+
+          <!-- Vòng nguyệt quế vàng ôm 2 bên cúp -->
+          <path d="M27 84 C14 70 13 46 25 28" stroke="url(#cupLaurel)" stroke-width="2.6" stroke-linecap="round" fill="none"/>
+          <path d="M93 84 C106 70 107 46 95 28" stroke="url(#cupLaurel)" stroke-width="2.6" stroke-linecap="round" fill="none"/>
+          <ellipse cx="19" cy="40" rx="5.5" ry="2.6" transform="rotate(-35 19 40)" fill="#FDE047"/>
+          <ellipse cx="16" cy="54" rx="5.8" ry="2.6" transform="rotate(-12 16 54)" fill="#FACC15"/>
+          <ellipse cx="18" cy="68" rx="5.5" ry="2.6" transform="rotate(15 18 68)" fill="#FDE047"/>
+          <ellipse cx="25" cy="80" rx="5.2" ry="2.4" transform="rotate(38 25 80)" fill="#EAB308"/>
+          <ellipse cx="101" cy="40" rx="5.5" ry="2.6" transform="rotate(35 101 40)" fill="#FDE047"/>
+          <ellipse cx="104" cy="54" rx="5.8" ry="2.6" transform="rotate(12 104 54)" fill="#FACC15"/>
+          <ellipse cx="102" cy="68" rx="5.5" ry="2.6" transform="rotate(-15 102 68)" fill="#FDE047"/>
+          <ellipse cx="95" cy="80" rx="5.2" ry="2.4" transform="rotate(-38 95 80)" fill="#EAB308"/>
+
+          <!-- Tay cầm uốn lượn đối xứng kiểu Cúp vô địch -->
+          <path d="M35 30 C19 30 18 52 29 60 C34 64 40 62 43 58" stroke="url(#cupGoldRim)" stroke-width="5.2" stroke-linecap="round" fill="none"/>
+          <path d="M85 30 C101 30 102 52 91 60 C86 64 80 62 77 58" stroke="url(#cupGoldRim)" stroke-width="5.2" stroke-linecap="round" fill="none"/>
+
+          <!-- Thân cúp vàng kim loại 3D mượt mà -->
+          <path d="M32 23 H88 L85 48 C83 66 72 76 60 77 C48 76 37 66 35 48 L32 23 Z" fill="url(#cupGoldMain)" stroke="#FFFBEB" stroke-width="1.8" stroke-linejoin="round"/>
+          <!-- Vành miệng cúp ánh sáng -->
+          <rect x="29" y="19" width="62" height="7" rx="3.5" fill="url(#cupGoldRim)" stroke="#FFFBEB" stroke-width="1.4"/>
+          <!-- Vệt bóng sáng lấp lánh dọc thân cúp -->
+          <path d="M40 29 C41 46 44 60 51 69" stroke="#FFFFFF" stroke-opacity="0.72" stroke-width="4.2" stroke-linecap="round"/>
+          <path d="M47 30 C48 42 50 53 54 61" stroke="#FFFFFF" stroke-opacity="0.38" stroke-width="2" stroke-linecap="round"/>
+
+          <!-- Huy hiệu Ngôi sao vương giả nổi giữa thân cúp -->
+          <path d="M60 35 L64.2 43.6 L73.7 45 L66.8 51.7 L68.4 61.1 L60 56.6 L51.6 61.1 L53.2 51.7 L46.3 45 L55.8 43.6 Z" fill="#FFFBEB" stroke="#B45309" stroke-width="1.6" stroke-linejoin="round"/>
+          <path d="M60 39 L62.6 44.5 L68.6 45.4 L64.3 49.6 L65.3 55.6 L60 52.8 L54.7 55.6 L55.7 49.6 L51.4 45.4 L57.4 44.5 Z" fill="#F59E0B"/>
+
+          <!-- Cổ cúp điêu khắc + đế cúp sang trọng kèm bảng vàng -->
+          <path d="M53 76 H67 L65 89 H55 Z" fill="url(#cupGoldRim)" stroke="#B45309" stroke-width="1.2"/>
+          <ellipse cx="60" cy="89" rx="14" ry="4" fill="#FDE047" stroke="#B45309" stroke-width="1.3"/>
+          <path d="M42 92 H78 L83 108 H37 Z" fill="url(#cupBase)" stroke="#FACC15" stroke-width="1.8" stroke-linejoin="round"/>
+          <rect x="33" y="106" width="54" height="6" rx="3" fill="url(#cupGoldRim)"/>
+          <rect x="49" y="96" width="22" height="7" rx="2" fill="#FEF08A" stroke="#B45309" stroke-width="1"/>
+          <path d="M53 99.5 H67" stroke="#92400E" stroke-width="1.6" stroke-linecap="round"/>
+
+          <!-- Sao kim cương lấp lánh quanh cúp -->
+          <path class="score-stage-twinkle" d="M24 14 L26 20 L32 22 L26 24 L24 30 L22 24 L16 22 L22 20 Z" fill="#FFFFFF"/>
+          <path class="score-stage-twinkle d2" d="M97 12 L99 17 L104 19 L99 21 L97 26 L95 21 L90 19 L95 17 Z" fill="#FEF08A"/>
+          <path class="score-stage-twinkle d3" d="M60 4 L61.6 8.5 L66 10 L61.6 11.5 L60 16 L58.4 11.5 L54 10 L58.4 8.5 Z" fill="#FFFFFF"/>
+          <circle cx="96" cy="92" r="2.6" fill="#FEF08A"/>
+          <circle cx="23" cy="94" r="2.2" fill="#FFFFFF"/>
+        </svg>`;
+    } else if (scoreOn10 >= 8.0) {
+      tier = 'excellent';
+      rankLabel = '🌟 Xuất sắc · Rất đỉnh';
+      headline = '🎉 Xuất sắc tuyệt vời!';
+      cheerMsg = 'Tuyệt vời! Em nắm rất chắc kiến thức Địa lí. Chỉ cần thêm chút bứt phá nữa là chạm mốc 9–10 điểm siêu đỉnh nhé!';
+      cheerIco = '🌟';
+      starCount = 5;
+      showConfetti = true;
+      // Hình minh họa sinh động 8-8.9đ: Tên lửa chinh phục đỉnh cao & sao vàng
+      trophySvg = `
+        <svg viewBox="0 0 96 96" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="48" cy="48" r="40" fill="rgba(255,255,255,0.16)"/>
+          <path d="M58 14c12 1 18 7 19 19-8 14-20 26-34 34L26 50c8-14 20-26 32-36Z" fill="#FFFFFF" stroke="#16653E" stroke-width="2.6" stroke-linejoin="round"/>
+          <path d="M58 14c12 1 18 7 19 19l-14-5-5-14Z" fill="#EF4444"/>
+          <circle cx="53" cy="39" r="8" fill="#38BDF8" stroke="#16653E" stroke-width="2.4"/>
+          <path d="M26 50l-11 4 8-16M43 67l-4 11 16-8" fill="#FACC15" stroke="#B45309" stroke-width="2.2" stroke-linejoin="round"/>
+          <path d="M25 65c-7 4-11 12-11 16 4 0 12-4 16-11l-5-5Z" fill="#FB923C" stroke="#FEF08A" stroke-width="2"/>
+          <path d="M24 22l2 4.2 4.6.7-3.3 3.2.8 4.6-4.1-2.1-4.1 2.1.8-4.6-3.3-3.2 4.6-.7 2-4.2Z" fill="#FDE047"/>
+          <circle cx="76" cy="68" r="4" fill="#FDE047"/>
+        </svg>`;
+    } else if (scoreOn10 >= 6.5) {
+      tier = 'good';
+      rankLabel = 'Khá giỏi · Rất tốt';
+      headline = '👏 Làm bài rất tốt!';
+      cheerMsg = 'Kết quả rất đáng khen! Chỉ cần rà soát thêm vài câu chưa đúng trong phần giải thích chi tiết là em sẽ bứt phá lên mốc 9–10 điểm!';
+      cheerIco = '🚀';
+      starCount = 4;
+      showConfetti = true;
+      // Hình minh họa sinh động 6.5-7.9đ: Huy chương vàng lấp lánh + Đỉnh núi cắm cờ
+      trophySvg = `
+        <svg viewBox="0 0 96 96" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="48" cy="48" r="40" fill="rgba(255,255,255,0.16)"/>
+          <path d="M30 14h36l-7 25H37L30 14Z" fill="#93C5FD" stroke="#FFFFFF" stroke-width="2.6" stroke-linejoin="round"/>
+          <path d="M42 14h12l-3 25h-6l-3-25Z" fill="#EF4444"/>
+          <circle cx="48" cy="58" r="23" fill="#FACC15" stroke="#FFFFFF" stroke-width="3"/>
+          <circle cx="48" cy="58" r="17" fill="#FEF08A" stroke="#D97706" stroke-width="1.8"/>
+          <path d="M48 45l3.9 7.9 8.7 1.3-6.3 6.1 1.5 8.7L48 64.9 40.2 69l1.5-8.7-6.3-6.1 8.7-1.3L48 45Z" fill="#EA580C"/>
+          <circle cx="76" cy="28" r="4" fill="#FDE047"/>
+          <circle cx="20" cy="34" r="3" fill="#FEF08A"/>
+        </svg>`;
+    } else if (scoreOn10 >= 5.0) {
+      tier = 'pass';
+      rankLabel = 'Đạt yêu cầu';
+      headline = '👍 Hoàn thành bài tốt!';
+      cheerMsg = 'Em đã nắm được kiến thức cơ bản! Hãy xem ngay giải thích các câu còn nhầm lẫn để lần làm lại đạt điểm thật cao nhé!';
+      cheerIco = '🧭';
+      starCount = 3;
+      showConfetti = false;
+      // Hình minh họa sinh động 5-6.4đ: Bản đồ Atlat + La bàn định hướng
+      trophySvg = `
+        <svg viewBox="0 0 96 96" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="48" cy="48" r="40" fill="rgba(255,255,255,0.16)"/>
+          <polygon points="14,30 36,22 60,31 82,23 82,70 60,78 36,69 14,77" fill="#FEF3C7" stroke="#FFFFFF" stroke-width="2.6" stroke-linejoin="round"/>
+          <path d="M36 22v47M60 31v47" stroke="#D97706" stroke-width="2.2"/>
+          <circle cx="52" cy="49" r="17" fill="#FFFFFF" stroke="#B45309" stroke-width="2.8"/>
+          <polygon points="52,36 57,49 52,62 47,49" fill="#EA580C"/>
+          <polygon points="52,36 57,49 47,49" fill="#EF4444"/>
+          <circle cx="52" cy="49" r="3.2" fill="#FFFFFF" stroke="#7C2D12" stroke-width="1.5"/>
+        </svg>`;
+    }
+
+    const r = 52;
+    const circ = 2 * Math.PI * r;
+    const targetOffset = circ * (1 - pct / 100);
+
+    const starSvg = (lit, i) => `
+      <svg class="score-star ${lit ? 'lit' : ''}" style="--st-delay:${(0.18 + i * 0.1).toFixed(2)}s;" viewBox="0 0 24 24" fill="${lit ? '#FDE047' : 'rgba(255,255,255,0.4)'}">
+        <path d="M12 2l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 16.9 6.1 20l1.2-6.5L2.5 8.9 9.1 8 12 2Z"/>
+      </svg>`;
+
+    const breakdownHtml =
+      Array.isArray(opts.parts) && opts.parts.length
+        ? `<div class="score-breakdown-box">
+            ${opts.parts
+              .map((p, idx) => {
+                const pPct = p.max ? Math.min(100, Math.round((p.score / p.max) * 100)) : 0;
+                return `
+                  <div class="score-breakdown-row">
+                    <div class="score-bd-meta">
+                      <span>${esc(p.label)}</span>
+                      <span>${p.score.toFixed(2)} / ${p.max.toFixed(2)} đ</span>
+                    </div>
+                    <div class="score-bd-track">
+                      <div class="score-bd-fill p${(idx % 3) + 1}" data-target-w="${pPct}%" style="width:0%;"></div>
+                    </div>
+                  </div>`;
+              })
+              .join('')}
+          </div>`
+        : `<div class="score-breakdown-box">
+            <div class="score-breakdown-row">
+              <div class="score-bd-meta">
+                <span>🎯 Độ chính xác bài làm</span>
+                <span>${pct}% (${esc(opts.rightLabel)})</span>
+              </div>
+              <div class="score-bd-track">
+                <div class="score-bd-fill p1" data-target-w="${pct}%" style="width:0%;"></div>
+              </div>
+            </div>
+          </div>`;
+
+    const violationHtml =
+      opts.violationCount > 0
+        ? `<div class="score-vio-warning">🚨 Ghi nhận ${opts.violationCount} lần rời trang thi / chuyển tab — Biên bản đã tự động gửi về Giáo viên (Cô Trâm).</div>`
+        : '';
+
+    activeScoreRetryFn = typeof opts.onRetry === 'function' ? opts.onRetry : null;
+
+    // Hình nền sân khấu LONG LANH rực rỡ: rèm nhung xếp nếp, dây đèn lấp lánh, 5 luồng đèn spotlight, sao kim cương & bục sàn LED phát sáng
+    const curtainMain = scoreOn10 >= 9.0 ? '#991B1B' : tier === 'excellent' ? '#115E3B' : tier === 'good' ? '#1E3A8A' : tier === 'pass' ? '#9A3412' : '#4C1D95';
+    const curtainDark = scoreOn10 >= 9.0 ? '#5C0B0B' : tier === 'excellent' ? '#083320' : tier === 'good' ? '#112152' : tier === 'pass' ? '#5A1B06' : '#2A0D5E';
+    const curtainHighlight = scoreOn10 >= 9.0 ? '#DC2626' : tier === 'excellent' ? '#1E8E5A' : tier === 'good' ? '#2563EB' : tier === 'pass' ? '#C2410C' : '#6D28D9';
+    const stageBackdropSvg = `
+      <div class="score-stage-backdrop" aria-hidden="true">
+        <svg viewBox="0 0 540 360" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="sbBeamGold" x1="0" y1="0" x2="0.35" y2="1">
+              <stop offset="0%" stop-color="#FFFBEB" stop-opacity="0.7"/>
+              <stop offset="45%" stop-color="#FDE047" stop-opacity="0.28"/>
+              <stop offset="100%" stop-color="#FDE047" stop-opacity="0"/>
+            </linearGradient>
+            <linearGradient id="sbBeamAqua" x1="0.5" y1="0" x2="0.5" y2="1">
+              <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.55"/>
+              <stop offset="55%" stop-color="#A7F3D0" stop-opacity="0.22"/>
+              <stop offset="100%" stop-color="#FEF08A" stop-opacity="0"/>
+            </linearGradient>
+            <radialGradient id="sbCenterAura" cx="50%" cy="46%" r="48%">
+              <stop offset="0%" stop-color="#FEF08A" stop-opacity="0.34"/>
+              <stop offset="55%" stop-color="#34D399" stop-opacity="0.1"/>
+              <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+            </radialGradient>
+            <radialGradient id="sbFloorGlow" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#FFFBEB" stop-opacity="0.88"/>
+              <stop offset="42%" stop-color="#FDE047" stop-opacity="0.42"/>
+              <stop offset="100%" stop-color="#FACC15" stop-opacity="0"/>
+            </radialGradient>
+            <linearGradient id="sbDeck" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#1E293B" stop-opacity="0.9"/>
+              <stop offset="100%" stop-color="#060B14" stop-opacity="0.98"/>
+            </linearGradient>
+          </defs>
+
+          <!-- Hào quang sân khấu trung tâm -->
+          <rect x="0" y="0" width="540" height="360" fill="url(#sbCenterAura)"/>
+
+          <!-- 5 Luồng đèn spotlight rực rỡ quét chéo & hội tụ -->
+          <polygon class="score-stage-beam-left" points="80,0 124,0 375,335 165,335" fill="url(#sbBeamGold)"/>
+          <polygon class="score-stage-beam-right" points="416,0 460,0 375,335 165,335" fill="url(#sbBeamGold)"/>
+          <polygon class="score-stage-beam-left" points="165,0 198,0 320,335 215,335" fill="url(#sbBeamAqua)"/>
+          <polygon class="score-stage-beam-right" points="342,0 375,0 325,335 220,335" fill="url(#sbBeamAqua)"/>
+          <polygon points="246,0 294,0 410,335 130,335" fill="url(#sbBeamAqua)"/>
+
+          <!-- Mưa ánh sáng bokeh & ngôi sao 4 cánh lấp lánh lung linh khắp sân khấu -->
+          <circle cx="132" cy="82" r="7" fill="#FEF08A" fill-opacity="0.24"/>
+          <circle cx="132" cy="82" r="3" fill="#FFFBEB" fill-opacity="0.85"/>
+          <circle cx="412" cy="74" r="8" fill="#FDE047" fill-opacity="0.24"/>
+          <circle cx="412" cy="74" r="3.2" fill="#FFFBEB" fill-opacity="0.85"/>
+          <circle cx="164" cy="192" r="6" fill="#A7F3D0" fill-opacity="0.26"/>
+          <circle cx="382" cy="182" r="7" fill="#FEF08A" fill-opacity="0.26"/>
+          <circle cx="116" cy="248" r="5" fill="#FDE047" fill-opacity="0.32"/>
+          <circle cx="426" cy="244" r="5.5" fill="#FFFBEB" fill-opacity="0.35"/>
+          <circle cx="204" cy="122" r="3" fill="#FFFFFF" fill-opacity="0.7"/>
+          <circle cx="340" cy="116" r="3" fill="#FEF08A" fill-opacity="0.75"/>
+
+          <!-- Các ngôi sao kim cương 4 cánh nhấp nháy long lanh -->
+          <path class="score-stage-twinkle" d="M118,128 L121,137 L130,140 L121,143 L118,152 L115,143 L106,140 L115,137 Z" fill="#FFFBEB"/>
+          <path class="score-stage-twinkle d2" d="M424,124 L427,133 L436,136 L427,139 L424,148 L421,139 L412,136 L421,133 Z" fill="#FEF08A"/>
+          <path class="score-stage-twinkle d3" d="M150,250 L152,256 L158,258 L152,260 L150,266 L148,260 L142,258 L148,256 Z" fill="#FDE047"/>
+          <path class="score-stage-twinkle" d="M396,246 L398,252 L404,254 L398,256 L396,262 L394,256 L388,254 L394,252 Z" fill="#FFFFFF"/>
+          <path class="score-stage-twinkle d2" d="M196,64 L198,69 L203,71 L198,73 L196,78 L194,73 L189,71 L194,69 Z" fill="#FEF08A"/>
+          <path class="score-stage-twinkle d3" d="M348,60 L350,65 L355,67 L350,69 L348,74 L346,69 L341,67 L346,65 Z" fill="#FFFFFF"/>
+
+          <!-- Mặt sàn sân khấu LED đa vòng phát sáng lung linh -->
+          <ellipse cx="270" cy="336" rx="292" ry="56" fill="url(#sbDeck)"/>
+          <ellipse cx="270" cy="324" rx="268" ry="33" fill="none" stroke="#FDE047" stroke-opacity="0.72" stroke-width="2.8"/>
+          <ellipse cx="270" cy="316" rx="212" ry="25" fill="none" stroke="#FFFBEB" stroke-opacity="0.35" stroke-width="1.6"/>
+          <ellipse cx="270" cy="312" rx="176" ry="26" fill="url(#sbFloorGlow)"/>
+
+          <!-- Dãy bóng đèn chân sân khấu (footlights) phát hào quang -->
+          <circle cx="116" cy="338" r="7" fill="#FDE047" fill-opacity="0.28"/><circle cx="116" cy="338" r="3.4" fill="#FFFBEB"/>
+          <circle cx="168" cy="346" r="7.5" fill="#FDE047" fill-opacity="0.32"/><circle cx="168" cy="346" r="3.8" fill="#FEF08A"/>
+          <circle cx="220" cy="350" r="8" fill="#FDE047" fill-opacity="0.35"/><circle cx="220" cy="350" r="4" fill="#FFFBEB"/>
+          <circle cx="270" cy="352" r="8.5" fill="#FDE047" fill-opacity="0.4"/><circle cx="270" cy="352" r="4.2" fill="#FFFFFF"/>
+          <circle cx="320" cy="350" r="8" fill="#FDE047" fill-opacity="0.35"/><circle cx="320" cy="350" r="4" fill="#FFFBEB"/>
+          <circle cx="372" cy="346" r="7.5" fill="#FDE047" fill-opacity="0.32"/><circle cx="372" cy="346" r="3.8" fill="#FEF08A"/>
+          <circle cx="424" cy="338" r="7" fill="#FDE047" fill-opacity="0.28"/><circle cx="424" cy="338" r="3.4" fill="#FFFBEB"/>
+
+          <!-- Rèm nhung sân khấu xếp nếp vén 2 bên + ánh highlight + dây tua vàng -->
+          <path d="M0,0 L114,0 C86,82 70,148 52,226 C35,280 18,320 0,360 Z" fill="${curtainMain}"/>
+          <path d="M0,0 L86,0 C66,80 54,148 39,226 C26,280 13,320 0,360 Z" fill="${curtainHighlight}" fill-opacity="0.32"/>
+          <path d="M0,0 L64,0 C48,84 38,154 24,234 C14,284 7,322 0,360 Z" fill="${curtainDark}" fill-opacity="0.72"/>
+          <path d="M540,0 L426,0 C454,82 470,148 488,226 C505,280 522,320 540,360 Z" fill="${curtainMain}"/>
+          <path d="M540,0 L454,0 C474,80 486,148 501,226 C514,280 527,320 540,360 Z" fill="${curtainHighlight}" fill-opacity="0.32"/>
+          <path d="M540,0 L476,0 C492,84 502,154 516,234 C526,284 533,322 540,360 Z" fill="${curtainDark}" fill-opacity="0.72"/>
+          <!-- Viền dây tua vàng ánh kim vén rèm -->
+          <path d="M16,208 Q42,220 54,206" stroke="#FEF08A" stroke-width="5" stroke-linecap="round" fill="none"/>
+          <path d="M524,208 Q498,220 486,206" stroke="#FEF08A" stroke-width="5" stroke-linecap="round" fill="none"/>
+          <circle cx="54" cy="208" r="4.5" fill="#FACC15"/>
+          <circle cx="486" cy="208" r="4.5" fill="#FACC15"/>
+
+          <!-- Rèm lượn sóng trên đỉnh + dây đèn led vàng long lanh -->
+          <path d="M0,0 H540 V20 Q472,38 405,20 Q338,38 270,20 Q202,38 135,20 Q68,38 0,20 Z" fill="${curtainDark}"/>
+          <path d="M0,20 Q68,38 135,20 Q202,38 270,20 Q338,38 405,20 Q472,38 540,20" fill="none" stroke="#FDE047" stroke-opacity="0.7" stroke-width="2"/>
+          <circle cx="68" cy="28" r="6" fill="#FDE047" fill-opacity="0.35"/><circle cx="68" cy="28" r="3" fill="#FFFBEB"/>
+          <circle cx="135" cy="19" r="6" fill="#FDE047" fill-opacity="0.35"/><circle cx="135" cy="19" r="3" fill="#FFFFFF"/>
+          <circle cx="202" cy="28" r="6" fill="#FDE047" fill-opacity="0.35"/><circle cx="202" cy="28" r="3" fill="#FFFBEB"/>
+          <circle cx="270" cy="18" r="7" fill="#FDE047" fill-opacity="0.45"/><circle cx="270" cy="18" r="3.6" fill="#FFFFFF"/>
+          <circle cx="338" cy="28" r="6" fill="#FDE047" fill-opacity="0.35"/><circle cx="338" cy="28" r="3" fill="#FFFBEB"/>
+          <circle cx="405" cy="19" r="6" fill="#FDE047" fill-opacity="0.35"/><circle cx="405" cy="19" r="3" fill="#FFFFFF"/>
+          <circle cx="472" cy="28" r="6" fill="#FDE047" fill-opacity="0.35"/><circle cx="472" cy="28" r="3" fill="#FFFBEB"/>
+        </svg>
+      </div>`;
+
+    body.innerHTML = `
+      <div class="score-popup-hero tier-${tier}">
+        ${stageBackdropSvg}
+        <div class="score-stage-foreground">
+          <span class="score-popup-eyebrow">⚔️ CHIẾN BINH ĐỊA LÍ</span>
+          <h3 class="score-popup-title">${headline}</h3>
+          ${bakhiBadgeHtml}
+
+          <div class="score-gauge-stage">
+            <div class="score-trophy-orb" aria-hidden="true">${trophySvg}</div>
+            <div class="score-ring-box">
+              <svg viewBox="0 0 128 128" aria-hidden="true">
+                <circle cx="64" cy="64" r="${r}" fill="none" stroke="rgba(255,255,255,0.24)" stroke-width="10"/>
+                <circle class="score-ring-arc" id="scoreRingArc" cx="64" cy="64" r="${r}" fill="none" stroke="#FDE047" stroke-width="10" stroke-linecap="round"
+                  stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${circ.toFixed(1)}"/>
+              </svg>
+              <div class="score-ring-center">
+                <span class="score-ring-num" id="scoreAnimatedNum">0.0</span>
+                <span class="score-ring-den">/ 10 điểm</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="score-stars-row" aria-label="${starCount} trên 5 sao">
+            ${[0, 1, 2, 3, 4].map((i) => starSvg(i < starCount, i)).join('')}
+          </div>
+        </div>
+      </div>
+
+      <div class="score-popup-content">
+        <div class="score-student-strip">
+          <span>🎓 <strong>${esc(studentLabel)}</strong></span>
+          <span class="score-rank-badge tier-${tier}">${rankLabel}</span>
+        </div>
+
+        <div class="score-stats-4grid">
+          <div class="score-stat-tile st-right">
+            <span class="score-stat-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8.5 12.5l2.5 2.5 4.8-5"/></svg></span>
+            <small>Đạt / Đúng</small>
+            <strong>${esc(opts.rightLabel)}</strong>
+          </div>
+          <div class="score-stat-tile st-wrong">
+            <span class="score-stat-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5l5 5M14.5 9.5l-5 5"/></svg></span>
+            <small>Chưa đúng</small>
+            <strong>${esc(opts.wrongLabel)}</strong>
+          </div>
+          <div class="score-stat-tile st-time">
+            <span class="score-stat-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.8M9 2h6"/></svg></span>
+            <small>Thời gian</small>
+            <strong>${formatTime(opts.elapsedSec || 0)}</strong>
+          </div>
+          <div class="score-stat-tile st-bonus">
+            <span class="score-stat-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.1 8.3 22 9.3 17 14.1 18.2 21 12 17.7 5.8 21 7 14.1 2 9.3 8.9 8.3 12 2"/></svg></span>
+            <small>Thưởng BXH</small>
+            <strong>+${opts.earned || 0}đ${opts.completedOnTime ? ' ⚡' : ''}</strong>
+          </div>
+        </div>
+
+        ${breakdownHtml}
+        ${violationHtml}
+
+        <div class="score-cheer-box">
+          <span class="score-cheer-ico">${cheerIco}</span>
+          <span>${cheerMsg}</span>
+        </div>
+
+        <div class="score-popup-actions">
+          <button class="btn btn-primary btn-full-span" id="scoreReviewAnswersBtn" type="button">🔍 Xem chi tiết bài làm &amp; lời giải</button>
+          <button class="btn btn-outline" id="scoreRetryExamBtn" type="button">↺ Làm lại đề này</button>
+          <button class="btn btn-warm" id="scoreGoLeaderboardBtn" type="button">🏆 Xem Bảng Vàng</button>
+        </div>
+      </div>
+    `;
+
+    // Pháo giấy màu sinh động khi đạt từ 6.5 điểm trở lên
+    if (confettiLayer) {
+      confettiLayer.innerHTML = '';
+      if (showConfetti) {
+        const colors = ['#FDE047', '#34D399', '#60A5FA', '#FB923C', '#F472B6', '#A78BFA', '#FFFFFF'];
+        const frag = document.createDocumentFragment();
+        for (let i = 0; i < 34; i++) {
+          const piece = document.createElement('span');
+          piece.className = 'confetti-piece';
+          piece.style.left = `${(i * 3 + Math.random() * 6) % 98}%`;
+          piece.style.background = colors[i % colors.length];
+          piece.style.setProperty('--dur', `${(1.8 + Math.random() * 1.4).toFixed(2)}s`);
+          piece.style.setProperty('--delay', `${(Math.random() * 0.45).toFixed(2)}s`);
+          piece.style.setProperty('--drift', `${Math.round((Math.random() - 0.5) * 90)}px`);
+          piece.style.setProperty('--rot', `${Math.round(240 + Math.random() * 480)}deg`);
+          frag.appendChild(piece);
+        }
+        confettiLayer.appendChild(frag);
+      }
+    }
+
+    modal.classList.remove('hidden');
+
+    // Hiệu ứng chạy vòng tròn + thanh điểm + đếm số mượt mà
+    requestAnimationFrame(() => {
+      const arc = $('#scoreRingArc');
+      if (arc) arc.style.strokeDashoffset = targetOffset.toFixed(1);
+      $$('.score-bd-fill[data-target-w]', body).forEach((el) => {
+        el.style.width = el.dataset.targetW;
+      });
+    });
+
+    const numEl = $('#scoreAnimatedNum');
+    if (numEl) {
+      const startTs = performance.now();
+      const duration = 760;
+      const step = (now) => {
+        const p = Math.min(1, (now - startTs) / duration);
+        const eased = 1 - Math.pow(1 - p, 3);
+        const curVal = scoreOn10 * eased;
+        numEl.textContent = Number.isInteger(scoreOn10) && p === 1 ? String(scoreOn10) : curVal.toFixed(2).replace(/\.00$/, '');
+        if (p < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    }
+
+    $('#scoreReviewAnswersBtn', body)?.addEventListener('click', () => {
+      modal.classList.add('hidden');
+      window.scrollTo({ top: 140, behavior: 'smooth' });
+    });
+    $('#scoreRetryExamBtn', body)?.addEventListener('click', () => {
+      modal.classList.add('hidden');
+      if (activeScoreRetryFn) activeScoreRetryFn();
+    });
+    $('#scoreGoLeaderboardBtn', body)?.addEventListener('click', () => {
+      modal.classList.add('hidden');
+      navigate('hoc-sinh');
+    });
+  }
+
   function submitMcqExam() {
     if (ui.mcqSubmitted) return;
     stopMcqTimer();
@@ -2219,30 +2435,50 @@
     });
 
     let scoreOn10 = 0;
+    let partsBreakdown = null;
+    let totalRightCount = correctMcq;
+    let totalItemCount = ui.mcqList.length;
+
     if (ui.isFullMock) {
       // Chuẩn ma trận 18-4-6: Phần 1 (18 × 0.25 = 4.5đ) + Phần 2 (4 × 1.0 = 4.0đ) + Phần 3 (6 × 0.25 = 1.5đ) = 10.0đ
       const part1 = correctMcq * 0.25;
+      const tfList = ui.mockTfList || TF;
+      const saList = ui.mockSaList || SA;
       let part2 = 0;
-      (ui.mockTfList || TF).forEach((q) => {
+      let tfFullRight = 0;
+      tfList.forEach((q) => {
         const ansObj = ui.mockTfAnswers[q.id] || {};
         let c = 0;
         q.statements.forEach((s) => {
           if (ansObj[s.key] === s.answer) c++;
         });
+        if (c === 4) tfFullRight++;
         part2 += tfScoreForCount(c);
       });
       let part3 = 0;
-      (ui.mockSaList || SA).forEach((q) => {
-        if (checkShortAnswer(q, ui.mockSaAnswers[q.id] || '')) part3 += 0.25;
+      let saRight = 0;
+      saList.forEach((q) => {
+        if (checkShortAnswer(q, ui.mockSaAnswers[q.id] || '')) {
+          part3 += 0.25;
+          saRight++;
+        }
       });
       scoreOn10 = Number((part1 + part2 + part3).toFixed(2));
+      totalRightCount = correctMcq + tfFullRight + saRight;
+      totalItemCount = ui.mcqList.length + tfList.length + saList.length;
+      partsBreakdown = [
+        { label: `Phần 1 · Trắc nghiệm (${correctMcq}/${ui.mcqList.length} câu)`, score: part1, max: ui.mcqList.length * 0.25 },
+        { label: `Phần 2 · Đúng / Sai (${tfList.length} câu · 4 ý/câu)`, score: part2, max: tfList.length * 1.0 },
+        { label: `Phần 3 · Trả lời ngắn (${saRight}/${saList.length} câu)`, score: part3, max: saList.length * 0.25 }
+      ];
     } else {
       scoreOn10 = ui.mcqList.length ? Number(((correctMcq / ui.mcqList.length) * 10).toFixed(2)) : 0;
     }
 
+    const examTitle = getActiveExamTitle();
     const res = Store.recordPracticeResult(scoreOn10, elapsedSec, 'trac-nghiem', {
       examKey: getActiveExamKey(),
-      examTitle: getActiveExamTitle(),
+      examTitle,
       violationCount: ui.examViolationCount
     });
     if (ui.examViolationRecordId) {
@@ -2257,6 +2493,22 @@
     renderHeader();
     renderMcqWorkspace(scoreOn10, elapsedSec);
     renderMcqAnalytics();
+
+    openScoreCelebrationModal({
+      examTitle,
+      scoreOn10,
+      rightLabel: `${totalRightCount}/${totalItemCount}`,
+      wrongLabel: `${Math.max(0, totalItemCount - totalRightCount)} câu`,
+      elapsedSec,
+      earned: res.earned,
+      completedOnTime: res.completedOnTime,
+      violationCount: ui.examViolationCount,
+      parts: partsBreakdown,
+      onRetry: () => {
+        if (ui.activeCustomExam) startCustomWordExam(ui.activeCustomExam);
+        else startMcqSession(ui.isFullMock);
+      }
+    });
   }
 
   function renderMcqWorkspace(finalScore = null, elapsedSec = 0) {
@@ -2646,20 +2898,25 @@
     let totalScore = 0;
     let maxScore = list.length;
     let perfectAny = false;
+    let totalRightStmts = 0;
+    let totalStmts = 0;
 
     list.forEach((q) => {
       ui.tfGraded[q.id] = true;
       const ansObj = ui.tfAnswers[q.id] || {};
       const c = q.statements.filter((s) => ansObj[s.key] === s.answer).length;
+      totalRightStmts += c;
+      totalStmts += q.statements.length;
       if (c === 4) perfectAny = true;
       totalScore += tfScoreForCount(c);
     });
 
     const on10 = maxScore ? Number(((totalScore / maxScore) * 10).toFixed(2)) : 0;
     const tfElapsed = Math.max(10, Math.round((Date.now() - (ui.tfStartTime || Date.now())) / 1000));
+    const examTitle = `Bài kiểm tra Đúng / Sai (${ui.tfGrade === 'all' ? 'Tất cả khối' : 'Địa lí ' + ui.tfGrade})`;
     const res = Store.recordPracticeResult(on10, tfElapsed, 'dung-sai', {
       examKey: 'dung-sai-' + ui.tfGrade,
-      examTitle: `Bài kiểm tra Đúng / Sai (${ui.tfGrade === 'all' ? 'Tất cả khối' : 'Địa lí ' + ui.tfGrade})`
+      examTitle
     });
     if (perfectAny) Store.awardBadge('tfmaster');
 
@@ -2676,6 +2933,23 @@
     renderHeader();
     renderTrueFalse();
     toast(`Đã chấm Đúng/Sai: ${totalScore.toFixed(2)}/${maxScore} điểm!`, 'success');
+
+    openScoreCelebrationModal({
+      examTitle,
+      scoreOn10: on10,
+      rightLabel: `${totalRightStmts}/${totalStmts} ý`,
+      wrongLabel: `${Math.max(0, totalStmts - totalRightStmts)} ý`,
+      elapsedSec: tfElapsed,
+      earned: res.earned,
+      completedOnTime: res.completedOnTime,
+      onRetry: () => {
+        ui.tfAnswers = {};
+        ui.tfGraded = {};
+        ui.tfStartTime = Date.now();
+        $('#tfScoreSummary').classList.add('hidden');
+        renderTrueFalse();
+      }
+    });
   }
 
   // ==================== 5. BÀI TẬP TRẢ LỜI NGẮN ====================
@@ -2774,9 +3048,10 @@
     });
     const on10 = list.length ? Number(((right / list.length) * 10).toFixed(2)) : 0;
     const saElapsed = Math.max(10, Math.round((Date.now() - (ui.saStartTime || Date.now())) / 1000));
+    const examTitle = `Bài kiểm tra Trả lời ngắn (${ui.saCategory === 'all' ? 'Tất cả dạng bài' : ui.saCategory})`;
     const res = Store.recordPracticeResult(on10, saElapsed, 'tra-loi-ngan', {
       examKey: 'tra-loi-ngan-' + ui.saCategory,
-      examTitle: `Bài kiểm tra Trả lời ngắn (${ui.saCategory === 'all' ? 'Tất cả dạng bài' : ui.saCategory})`
+      examTitle
     });
     const sumEl = $('#saScoreSummary');
     sumEl.className = 'score-summary-card';
@@ -2791,6 +3066,23 @@
     renderHeader();
     renderShortAnswer();
     toast(`Đúng ${right}/${list.length} câu Trả lời ngắn!`, 'success');
+
+    openScoreCelebrationModal({
+      examTitle,
+      scoreOn10: on10,
+      rightLabel: `${right}/${list.length} câu`,
+      wrongLabel: `${Math.max(0, list.length - right)} câu`,
+      elapsedSec: saElapsed,
+      earned: res.earned,
+      completedOnTime: res.completedOnTime,
+      onRetry: () => {
+        ui.saInputs = {};
+        ui.saGraded = {};
+        ui.saStartTime = Date.now();
+        $('#saScoreSummary').classList.add('hidden');
+        renderShortAnswer();
+      }
+    });
   }
 
   // ==================== 6. KHO HÌNH ẢNH (ATLAT 31 TRANG 2025 & BIỂU ĐỒ) ====================
@@ -4734,144 +5026,10 @@
       if (jumpGrade) {
         ui.theoryGrade = jumpGrade.dataset.jumpGrade;
         navigate('ly-thuyet');
-        return;
-      }
-      const tsubBtn = e.target.closest('[data-tsub-jump]');
-      if (tsubBtn) {
-        ui.teacherSub = tsubBtn.dataset.tsubJump;
-        navigate('giao-vien');
-        return;
-      }
-      if (!e.target.closest('.global-search-wrap')) {
-        $('#globalSearchResults')?.classList.add('hidden');
       }
     });
 
-    const closeMobileSidebar = () => {
-      $('#mainNav')?.classList.remove('open');
-      $('#sidebarBackdrop')?.classList.add('hidden');
-    };
-    $('#mobileMenuBtn').addEventListener('click', () => {
-      const opened = $('#mainNav').classList.toggle('open');
-      $('#sidebarBackdrop')?.classList.toggle('hidden', !opened);
-    });
-    $('#closeSidebarBtn')?.addEventListener('click', closeMobileSidebar);
-    $('#sidebarBackdrop')?.addEventListener('click', closeMobileSidebar);
-
-    // Các nút thao tác nhanh trên Top Bar (Tạo đề mới, Upload Lý thuyết, Đổi nhanh Giao diện GV <-> HS)
-    $('#topNewExamBtn')?.addEventListener('click', () => {
-      ui.teacherSub = 'upload-exam';
-      navigate('giao-vien');
-    });
-    $('#topUploadTheoryBtn')?.addEventListener('click', () => {
-      ui.teacherSub = 'upload-theory';
-      navigate('giao-vien');
-    });
-    $('#quickRoleSwitchBtn')?.addEventListener('click', () => {
-      const st = Store.getState();
-      st.role = st.role === 'teacher' ? 'student' : 'teacher';
-      Store.save();
-      renderHeader();
-      renderCurrentView();
-      toast(
-        st.role === 'teacher'
-          ? '👩‍🏫 Đã chuyển sang Giao diện Giáo viên!'
-          : `🎓 Đã chuyển sang Giao diện Học sinh (${Store.getCurrentStudent().name})!`,
-        'success'
-      );
-    });
-
-    // Tìm nhanh toàn trang (Lý thuyết, Đề thi GV, Trang Atlat 2025)
-    const gsInput = $('#globalSearchInput');
-    const gsDrop = $('#globalSearchResults');
-    if (gsInput && gsDrop) {
-      const runGlobalSearch = () => {
-        const q = stripAccents(gsInput.value.trim());
-        if (!q) {
-          gsDrop.classList.add('hidden');
-          gsDrop.innerHTML = '';
-          return;
-        }
-        const results = [];
-        getAllTheoryLessons().forEach((l) => {
-          if (stripAccents(`${l.title} ${l.chapter || ''} khoi ${l.grade}`).includes(q)) {
-            results.push({
-              type: 'theory',
-              id: l.id,
-              grade: String(l.grade),
-              title: l.title,
-              sub: `Lý thuyết Khối ${l.grade} · ${l.chapter || 'Chuyên đề'}`,
-              tag: 'Lý thuyết'
-            });
-          }
-        });
-        (Store.getState().customExams || []).forEach((ex) => {
-          if (stripAccents(ex.title).includes(q)) {
-            results.push({
-              type: 'exam',
-              id: ex.id,
-              title: ex.title,
-              sub: `Đề thi chuẩn 18–4–6 · Khối ${ex.grade}`,
-              tag: 'Đề thi'
-            });
-          }
-        });
-        ATLAS.forEach((a) => {
-          if (stripAccents(`${a.title} trang ${a.pageNumber} ${a.category}`).includes(q)) {
-            results.push({
-              type: 'atlas',
-              id: a.id,
-              title: `Trang ${a.pageNumber}: ${a.title}`,
-              sub: `Atlat Địa lí Việt Nam 2025 · ${a.category}`,
-              tag: 'Atlat'
-            });
-          }
-        });
-
-        if (!results.length) {
-          gsDrop.innerHTML = `<div class="small muted" style="padding:10px;">Không tìm thấy nội dung phù hợp với "${esc(gsInput.value)}".</div>`;
-        } else {
-          gsDrop.innerHTML = results
-            .slice(0, 8)
-            .map(
-              (r) => `
-              <button class="gs-item" type="button" data-gs-type="${esc(r.type)}" data-gs-id="${esc(r.id)}" data-gs-grade="${esc(r.grade || '')}">
-                <span>
-                  <span class="gs-item-title">${esc(r.title)}</span>
-                  <span class="gs-item-sub">${esc(r.sub)}</span>
-                </span>
-                <span class="gs-item-tag">${esc(r.tag)}</span>
-              </button>`
-            )
-            .join('');
-        }
-        gsDrop.classList.remove('hidden');
-      };
-
-      gsInput.addEventListener('input', runGlobalSearch);
-      gsInput.addEventListener('focus', runGlobalSearch);
-      gsDrop.addEventListener('click', (e) => {
-        const item = e.target.closest('.gs-item');
-        if (!item) return;
-        const tp = item.dataset.gsType;
-        const id = item.dataset.gsId;
-        gsDrop.classList.add('hidden');
-        gsInput.value = '';
-        if (tp === 'theory') {
-          ui.theoryGrade = item.dataset.gsGrade || '12';
-          ui.activeLessonId = id;
-          navigate('ly-thuyet');
-        } else if (tp === 'atlas') {
-          ui.mediaSub = 'atlas';
-          ui.activeAtlasId = id;
-          navigate('kho-hinh-anh');
-        } else if (tp === 'exam') {
-          const ex = (Store.getState().customExams || []).find((x) => x.id === id);
-          navigate('trac-nghiem');
-          if (ex) startCustomWordExam(ex);
-        }
-      });
-    }
+    $('#mobileMenuBtn').addEventListener('click', () => $('#mainNav').classList.toggle('open'));
 
     $('#notifBtn').addEventListener('click', () => {
       $('#accountPanel').classList.add('hidden');
@@ -5176,7 +5334,6 @@
     $$('#teacherSubTabs .tab-pill').forEach((b) => {
       b.addEventListener('click', () => {
         ui.teacherSub = b.dataset.tsub;
-        syncSidebarTeacherActive();
         renderTeacher();
       });
     });
@@ -5563,10 +5720,19 @@
       if (e.target.id === 'reminderModal') $('#reminderModal').classList.add('hidden');
     });
 
-    // Modal Báo kết quả (Lý thuyết & Kiểm tra) + Nút Nộp bài / Báo kết quả ở Đúng-Sai & Trả lời ngắn
+    // Modal Báo kết quả (Lý thuyết & Kiểm tra) + Bảng điểm sinh động sau khi nộp bài
     $('#closeActReportModal')?.addEventListener('click', () => $('#activityReportModal')?.classList.add('hidden'));
     $('#activityReportModal')?.addEventListener('click', (e) => {
       if (e.target.id === 'activityReportModal') $('#activityReportModal').classList.add('hidden');
+    });
+    $('#closeScorePopupBtn')?.addEventListener('click', () => $('#scoreCelebrationModal')?.classList.add('hidden'));
+    $('#scoreCelebrationModal')?.addEventListener('click', (e) => {
+      if (e.target.id === 'scoreCelebrationModal') $('#scoreCelebrationModal').classList.add('hidden');
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        $('#scoreCelebrationModal')?.classList.add('hidden');
+      }
     });
     $('#tfSubmitBottomBtn')?.addEventListener('click', gradeAllTrueFalse);
     $('#tfReportResultBtn')?.addEventListener('click', () => {
