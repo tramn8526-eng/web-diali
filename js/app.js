@@ -1314,6 +1314,61 @@
       label: sec.heading.length > 34 ? sec.heading.slice(0, 32) + '…' : sec.heading
     }));
 
+    // Xây dựng các chặng Trọng tâm khoa học trực tiếp từ normSections (tự bỏ mục rỗng trùng tiêu đề bài)
+    const isBareLabel = (txt) => {
+      const t = String(txt || '').trim();
+      return t.length < 28 && (/^[a-zA-Z][\.\)]\s+/.test(t) || /:$/.test(t));
+    };
+    const trimTakeaway = (txt, maxLen = 175) => {
+      const clean = String(txt || '').replace(/^[-+•*◦▪=>→\s]+/, '').trim();
+      return clean.length > maxLen ? clean.slice(0, maxLen - 1).trimEnd() + '…' : clean;
+    };
+    const focusStages = normSections.map((sec, sIdx) => {
+      const subTopics = (sec.subgroups || []).map((g) => String(g.title || '').trim()).filter(Boolean);
+      const keyPoints = [];
+
+      if (sec.subgroups && sec.subgroups.length > 0) {
+        sec.subgroups.forEach((sg) => {
+          if (keyPoints.length >= 4) return;
+          const items = (sg.items || []).map((x) => String(x || '').trim()).filter(Boolean);
+          const substantive = items.find((x) => !isBareLabel(x)) || items[0] || '';
+          const sgTitle = String(sg.title || '').replace(/:$/, '').trim();
+          if (substantive && sgTitle) {
+            keyPoints.push(`${sgTitle}: ${trimTakeaway(substantive, 150)}`);
+          } else if (sgTitle) {
+            keyPoints.push(sgTitle);
+          }
+        });
+      }
+
+      if (keyPoints.length < 4 && sec.bullets && sec.bullets.length > 0) {
+        for (let i = 0; i < sec.bullets.length && keyPoints.length < 4; i++) {
+          const cur = String(sec.bullets[i] || '').trim();
+          if (!cur) continue;
+          if (isBareLabel(cur) && i + 1 < sec.bullets.length && !isBareLabel(sec.bullets[i + 1])) {
+            const nxt = String(sec.bullets[i + 1] || '').trim();
+            keyPoints.push(`${cur.replace(/:$/, '')}: ${trimTakeaway(nxt, 150)}`);
+            i++;
+          } else if (!isBareLabel(cur)) {
+            keyPoints.push(trimTakeaway(cur, 170));
+          }
+        }
+      }
+
+      const totalPoints =
+        (sec.subgroups || []).reduce((acc, g) => acc + Math.max(1, (g.items || []).length), 0) +
+        (sec.bullets || []).length;
+
+      return {
+        secId: `tsec-${sIdx}`,
+        num: String(sIdx + 1).padStart(2, '0'),
+        title: sec.heading,
+        subTopics,
+        keyPoints: keyPoints.length ? keyPoints : ['Nắm vững khái niệm, đặc điểm và liên hệ Atlat Địa lí Việt Nam.'],
+        totalPoints: Math.max(1, totalPoints)
+      };
+    });
+
     // Cập nhật Sơ đồ tư duy sinh động từ chính cấu trúc phân cấp chuẩn hóa
     const mmBranches =
       lesson.mindmap && lesson.mindmap.branches && lesson.mindmap.branches.length > 1
@@ -1350,7 +1405,7 @@
         </div>
       </div>`;
 
-    return { sectionsHtml, mmHtml, tocItems };
+    return { sectionsHtml, mmHtml, tocItems, focusStages };
   }
 
   function formatDurationVN(sec) {
@@ -1644,7 +1699,7 @@
     startTheoryEngagementTracker(lesson.id);
     const hlSet = new Set(st.highlights[lesson.id] || []);
     const noteText = st.notes[lesson.id] || '';
-    const { sectionsHtml, mmHtml, tocItems } = buildTheoryBodyHtml(lesson, hlSet, ui.highlightMode);
+    const { sectionsHtml, mmHtml, tocItems, focusStages } = buildTheoryBodyHtml(lesson, hlSet, ui.highlightMode);
 
     // Đảm bảo câu mô tả sạch gọn: thay hoàn toàn câu tự động cũ của file Word bằng "Nắm vững kiến thức lí thuyết."
     const rawSummary = String(lesson.summary || '').trim();
@@ -1662,32 +1717,110 @@
     const showMindmap = mode === 'all' || mode === 'mindmap';
     const showNotes = mode === 'all' || mode === 'notes';
 
-    const vSteps = lesson.videoSteps && lesson.videoSteps.length ? lesson.videoSteps : [{ time: 'Tóm tắt', title: lesson.title, script: displaySummary }];
-    const activeStep = vSteps[ui.activeVideoStep] || vSteps[0];
+    const stages =
+      focusStages && focusStages.length
+        ? focusStages
+        : (lesson.videoSteps && lesson.videoSteps.length
+            ? lesson.videoSteps.map((vs, idx) => ({
+                secId: '',
+                num: String(idx + 1).padStart(2, '0'),
+                title: vs.title,
+                subTopics: [],
+                keyPoints: [vs.script || displaySummary],
+                totalPoints: 1
+              }))
+            : [
+                {
+                  secId: '',
+                  num: '01',
+                  title: lesson.title,
+                  subTopics: [],
+                  keyPoints: [displaySummary],
+                  totalPoints: 1
+                }
+              ]);
+    if (ui.activeVideoStep < 0 || ui.activeVideoStep >= stages.length) {
+      ui.activeVideoStep = 0;
+    }
+    const curStageIdx = ui.activeVideoStep;
+    const activeStage = stages[curStageIdx] || stages[0];
+    const stagePct = Math.round(((curStageIdx + 1) / stages.length) * 100);
+
     const videoHtml = `
-      <div class="mini-video-box">
-        <div class="mini-video-head">
-          <div>
-            <strong>🎬 Tóm tắt nhanh theo chặng</strong>
-            <div class="small" style="color:#94a3b8;">Chạm từng phân đoạn để ôn nhanh trọng tâm</div>
+      <section class="sci-focus-summary" aria-label="Trọng tâm bài học theo chặng">
+        <div class="sci-fs-head">
+          <div class="sci-fs-title-wrap">
+            <span class="sci-fs-icon" aria-hidden="true">🎯</span>
+            <div>
+              <strong>Trọng tâm bài học theo chặng</strong>
+              <p>Chạm từng chặng để nắm nhanh kiến thức cốt lõi cần nhớ</p>
+            </div>
           </div>
-          <span class="pill-soft" style="background:rgba(243,213,165,0.18);color:#f3d5a5;">Micro-learning</span>
+          <div class="sci-fs-progress-box">
+            <span class="sci-fs-step-pill">Chặng ${curStageIdx + 1} / ${stages.length}</span>
+            <div class="sci-fs-bar" aria-hidden="true"><span style="width:${stagePct}%"></span></div>
+          </div>
         </div>
-        <div class="video-timeline">
-          ${vSteps
+
+        <div class="sci-stage-tabs" role="tablist">
+          ${stages
             .map(
-              (vs, i) => `
-              <div class="v-step ${i === ui.activeVideoStep ? 'active' : ''}" data-vstep="${i}">
-                <span>⏱ ${esc(vs.time)}</span>
-                <strong>${esc(vs.title)}</strong>
-              </div>`
+              (stItem, i) => `
+              <button class="sci-stage-tab ${i === curStageIdx ? 'active' : ''}" data-vstep="${i}" type="button" role="tab" aria-selected="${i === curStageIdx ? 'true' : 'false'}">
+                <span class="sci-stage-num">${esc(stItem.num)}</span>
+                <span class="sci-stage-meta">
+                  <small>Chặng ${i + 1} · ${stItem.totalPoints} ý</small>
+                  <strong>${esc(stItem.title)}</strong>
+                </span>
+              </button>`
             )
             .join('')}
         </div>
-        <div class="video-script-preview">
-          <strong>▶ "${esc(activeStep.title)}":</strong> ${esc(activeStep.script)}
+
+        <div class="sci-stage-spotlight">
+          <div class="sci-spot-top">
+            <div class="sci-spot-heading">
+              <span class="sci-spot-badge">⭐ TRỌNG TÂM CHẶNG ${curStageIdx + 1}</span>
+              <h4>${esc(activeStage.title)}</h4>
+            </div>
+            ${
+              activeStage.secId
+                ? `<button class="sci-spot-jump" data-scroll-sec="${esc(activeStage.secId)}" type="button">↗ Xem chi tiết mục này</button>`
+                : ''
+            }
+          </div>
+
+          ${
+            activeStage.subTopics && activeStage.subTopics.length
+              ? `<div class="sci-spot-branches">
+                  <span class="sci-branch-lbl">Ý chính:</span>
+                  ${activeStage.subTopics.map((sb) => `<span class="sci-branch-chip">• ${esc(sb)}</span>`).join('')}
+                </div>`
+              : ''
+          }
+
+          <ul class="sci-focus-points">
+            ${activeStage.keyPoints
+              .map(
+                (pt) => `
+                <li>
+                  <span class="sci-pt-mark" aria-hidden="true">✦</span>
+                  <span>${formatBoldLeadIn(pt)}</span>
+                </li>`
+              )
+              .join('')}
+          </ul>
+
+          ${
+            stages.length > 1
+              ? `<div class="sci-spot-nav">
+                  <button class="sci-snav-btn" data-vstep="${Math.max(0, curStageIdx - 1)}" type="button" ${curStageIdx === 0 ? 'disabled' : ''}>← Chặng trước</button>
+                  <button class="sci-snav-btn is-next" data-vstep="${Math.min(stages.length - 1, curStageIdx + 1)}" type="button" ${curStageIdx === stages.length - 1 ? 'disabled' : ''}>Chặng tiếp theo →</button>
+                </div>`
+              : ''
+          }
         </div>
-      </div>`;
+      </section>`;
 
     const tocStripHtml =
       showContent && tocItems && tocItems.length
