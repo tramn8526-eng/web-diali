@@ -7560,3 +7560,118 @@ body {
     padding: 12px 13px;
   }
 }
+
+/* ==================== THẺ ĐỀ KIỂM TRA: CHƯA LÀM = CAM · ĐÃ LÀM = XANH NHẠT ==================== */
+.teacher-exams-banner {
+  background: #fffaf5 !important;
+  border: 1.5px solid #fed7aa !important;
+  border-radius: 15px !important;
+  padding: 14px 18px !important;
+  margin-bottom: 16px;
+}
+
+.teacher-exams-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.teacher-exams-head strong {
+  color: #7c2d12;
+  font-size: 0.92rem;
+}
+
+.exam-status-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.exam-legend-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+.exam-legend-pill.is-todo {
+  background: #ffedd5;
+  border: 1px solid #fb923c;
+  color: #c2410c;
+}
+
+.exam-legend-pill.is-done {
+  background: #e6f7ee;
+  border: 1px solid #86d3aa;
+  color: #15603b;
+}
+
+.exam-chip-btn {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  padding: 9px 15px !important;
+  border-radius: 12px !important;
+  font-weight: 800 !important;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
+}
+
+.exam-chip-btn:hover {
+  transform: translateY(-1px);
+}
+
+/* Chưa làm: Màu cam nổi bật */
+.exam-chip-btn.exam-chip-todo {
+  background: linear-gradient(135deg, #ea580c 0%, #f97316 100%) !important;
+  border: 1.5px solid #c2410c !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 12px rgba(234, 88, 12, 0.24);
+}
+
+.exam-chip-btn.exam-chip-todo:hover {
+  background: linear-gradient(135deg, #c2410c 0%, #ea580c 100%) !important;
+  box-shadow: 0 6px 16px rgba(194, 65, 12, 0.32);
+}
+
+/* Đã làm: Chuyển sang xanh nhạt dịu mắt */
+.exam-chip-btn.exam-chip-done {
+  background: #e6f7ee !important;
+  border: 1.5px solid #7fd3a6 !important;
+  color: #145c39 !important;
+  box-shadow: 0 2px 8px rgba(20, 92, 57, 0.1);
+}
+
+.exam-chip-btn.exam-chip-done:hover {
+  background: #d3f2e2 !important;
+  border-color: #34b375 !important;
+}
+
+.exam-chip-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.exam-chip-badge.is-todo {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.42);
+}
+
+.exam-chip-badge.is-done {
+  background: #ffffff;
+  color: #146c43;
+  border: 1px solid #86d3aa;
+}

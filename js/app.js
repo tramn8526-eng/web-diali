@@ -2096,22 +2096,50 @@
   function renderTeacherExamsBanner() {
     const wrap = $('#teacherExamsBannerWrap');
     if (!wrap) return;
-    const exams = Store.getState().customExams || [];
+    const st = Store.getState();
+    const exams = st.customExams || [];
     if (!exams.length) {
       wrap.innerHTML = '';
       return;
     }
+    const curStudent = Store.getCurrentStudent();
+    const examLogs = st.examLogs || [];
+    const getDoneInfo = (ex) => {
+      if (!curStudent) return null;
+      const exKey = 'custom-exam-' + ex.id;
+      const matched = examLogs.filter(
+        (lg) =>
+          (lg.studentId === curStudent.id || (curStudent.accountId && lg.accountId === curStudent.accountId)) &&
+          (lg.examKey === exKey || (lg.examTitle && lg.examTitle === ex.title))
+      );
+      if (!matched.length) return null;
+      const bestScore = matched.reduce((mx, r) => Math.max(mx, Number(r.score) || 0), 0);
+      return { count: matched.length, bestScore: Number(bestScore.toFixed(2)) };
+    };
+
     wrap.innerHTML = `
       <div class="teacher-exams-banner">
-        <strong>📚 Đề thi 3 phần (18–4–6) giáo viên đã tải lên:</strong>
+        <div class="teacher-exams-head">
+          <strong>📚 Đề thi 3 phần (18–4–6) giáo viên đã tải lên:</strong>
+          <div class="exam-status-legend">
+            <span class="exam-legend-pill is-todo">● Chưa làm</span>
+            <span class="exam-legend-pill is-done">✓ Đã làm</span>
+          </div>
+        </div>
         <div class="exam-chip-list">
           ${exams
-            .map(
-              (ex) => `
-              <button class="btn btn-primary btn-sm" data-start-custom-exam="${esc(ex.id)}" type="button">
-                📝 ${esc(ex.title)} (Địa ${esc(ex.grade)} · ${ex.part1.length}-${ex.part2.length}-${ex.part3.length})
-              </button>`
-            )
+            .map((ex) => {
+              const doneInfo = getDoneInfo(ex);
+              const isDone = Boolean(doneInfo);
+              const statusTag = isDone
+                ? `<span class="exam-chip-badge is-done">✓ Đã làm · ${doneInfo.bestScore}đ</span>`
+                : `<span class="exam-chip-badge is-todo">Chưa làm</span>`;
+              return `
+              <button class="btn btn-sm exam-chip-btn ${isDone ? 'exam-chip-done' : 'exam-chip-todo'}" data-start-custom-exam="${esc(ex.id)}" type="button">
+                <span>${isDone ? '✅' : '📝'} ${esc(ex.title)} (Địa ${esc(ex.grade)} · ${ex.part1.length}-${ex.part2.length}-${ex.part3.length})</span>
+                ${statusTag}
+              </button>`;
+            })
             .join('')}
         </div>
       </div>`;
@@ -2850,6 +2878,7 @@
       ui.examViolationCount > 0 ? 'warn' : 'success'
     );
     renderHeader();
+    renderTeacherExamsBanner();
     renderMcqWorkspace(scoreOn10, elapsedSec);
     renderMcqAnalytics();
 
@@ -4570,7 +4599,7 @@
                   <div class="muted small">P1: ${ex.part1.length} TN · P2: ${ex.part2.length} Đ/S · P3: ${ex.part3.length} TLN (4 kí tự)</div>
                 </div>
                 <div class="btn-row">
-                  <button class="btn btn-primary btn-sm" data-run-custom-exam="${esc(ex.id)}" type="button">▶ Thi thử ngay</button>
+                  <button class="btn btn-orange btn-sm" data-run-custom-exam="${esc(ex.id)}" type="button">▶ Thi thử ngay</button>
                   <button class="btn btn-danger-outline btn-sm" data-del-custom-exam="${esc(ex.id)}" type="button">Xóa</button>
                 </div>
               </div>`
