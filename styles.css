@@ -6129,3 +6129,617 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+/* ==================== THƯ VIỆN LÝ THUYẾT — THIẾT KẾ KHOA HỌC, ĐẸP & DỄ HỌC ==================== */
+.theory-hero-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding: 20px 24px;
+  border-radius: 18px;
+  background: #dcf5e7;
+  border: 1.5px solid #a8dfc1;
+  margin-bottom: 18px;
+}
+
+.theory-hero-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #9bdcb8;
+  color: #16653e;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  margin-bottom: 8px;
+}
+
+.theory-hero-copy h1 {
+  margin: 0 0 4px;
+  font-size: clamp(1.38rem, 2.3vw, 1.85rem);
+  color: #0e3824;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.theory-hero-copy p {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: #21573c;
+}
+
+.theory-grade-pills {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.theory-grade-pills .tab-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  font-weight: 700;
+}
+
+.theory-grade-pills .tg-cnt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.theory-grade-pills .tab-pill.active .tg-cnt {
+  background: rgba(255, 255, 255, 0.25);
+  color: #ffffff;
+}
+
+/* Bố cục 2 cột khoa học: Mục lục trái 300px dính gọn + Không gian bài học rộng bên phải */
+.theory-layout-sci {
+  display: grid;
+  grid-template-columns: 304px minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.theory-sidebar-sci {
+  position: sticky;
+  top: 78px;
+  padding: 14px !important;
+  background: #ffffff;
+  border: 1.5px solid #dce8e1 !important;
+  border-radius: 16px !important;
+  max-height: calc(100vh - 96px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.theory-sb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1.5px solid #edf3ef;
+}
+
+.theory-sb-head strong {
+  font-size: 0.92rem;
+  color: #123624;
+}
+
+.theory-sb-count {
+  font-size: 0.74rem;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #e6f7ee;
+  color: #16653e;
+}
+
+.theory-sb-search {
+  position: relative;
+  margin-bottom: 0 !important;
+}
+
+.theory-sb-search .tsb-search-ico {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #6b8577;
+  pointer-events: none;
+}
+
+.theory-sb-search .text-input {
+  padding-left: 34px;
+  height: 38px;
+  border-radius: 10px;
+  background: #f5f9f7;
+  border: 1.5px solid #dfe9e3;
+  font-size: 0.85rem;
+}
+
+.theory-sb-search .text-input:focus {
+  background: #ffffff;
+  border-color: var(--grade-accent, #1e7a50);
+}
+
+.theory-lesson-list-sci {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  overflow-y: auto;
+  padding: 2px 3px 4px 1px;
+  max-height: calc(100vh - 220px);
+}
+
+.lesson-item-sci {
+  width: 100%;
+  display: flex !important;
+  align-items: flex-start !important;
+  gap: 10px;
+  padding: 10px 11px !important;
+  border-radius: 12px !important;
+  border: 1.5px solid #e6eee9 !important;
+  background: #fbfdfc !important;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+}
+
+.lesson-item-sci:hover {
+  border-color: var(--grade-accent, #1e7a50) !important;
+  background: #f2faf5 !important;
+}
+
+.lesson-item-sci.active {
+  background: var(--grade-accent, #1e7a50) !important;
+  border-color: var(--grade-accent, #1e7a50) !important;
+  color: #ffffff !important;
+}
+
+.lesson-num-badge {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: #e8f2ec;
+  color: #1c4e35;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.lesson-item-sci.active .lesson-num-badge {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.lesson-item-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.lesson-item-copy strong {
+  font-size: 0.855rem;
+  line-height: 1.35;
+  font-weight: 700;
+  color: #132d20;
+}
+
+.lesson-item-sci.active .lesson-item-copy strong {
+  color: #ffffff;
+}
+
+.lesson-item-copy small {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.73rem;
+  color: #5b7568;
+}
+
+.lesson-item-sci.active .lesson-item-copy small {
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.lesson-read-dot {
+  font-size: 0.69rem;
+  font-weight: 800;
+  color: #15803d;
+  background: #dcfce7;
+  padding: 1px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.lesson-item-sci.active .lesson-read-dot {
+  background: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+}
+
+/* Cột bài học bên phải khoa học & thoáng sạch */
+.theory-detail-sci {
+  padding: 20px 22px !important;
+  border: 1.5px solid #dce8e1 !important;
+  border-radius: 16px !important;
+  background: #ffffff;
+}
+
+.lesson-masthead {
+  padding: 18px 20px;
+  border-radius: 14px;
+  background: #f4faf6;
+  border: 1.5px solid #d1e9dc;
+  border-left: 5px solid var(--grade-accent, #1e7a50);
+  margin-bottom: 14px;
+}
+
+.lesson-masthead-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.lesson-meta-pills {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.lesson-sec-count-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: #ffffff;
+  border: 1px solid #d5e4dc;
+  color: #365746;
+}
+
+.lesson-hl-count-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: #fef3c7;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+}
+
+.lesson-main-title {
+  margin: 0 0 6px !important;
+  font-size: clamp(1.2rem, 2vw, 1.52rem);
+  line-height: 1.28;
+  color: #102a1d;
+  letter-spacing: -0.015em;
+}
+
+.lesson-lead-summary {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: #2f5b44;
+}
+
+/* Thanh công cụ học tập hợp nhất */
+.lesson-study-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: #f6f9f7;
+  border: 1.5px solid #e3ece7;
+  margin-bottom: 14px;
+}
+
+.lesson-mode-tabs {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.lm-tab {
+  padding: 6px 12px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #3d594b;
+  font-size: 0.81rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.lm-tab:hover {
+  background: #eaf4ee;
+  color: #155c3a;
+}
+
+.lm-tab.active {
+  background: #ffffff;
+  color: #145c39;
+  border-color: #bfe0ce;
+}
+
+.lesson-tool-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.font-size-stepper {
+  display: inline-flex;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid #cfdcd5;
+  background: #ffffff;
+}
+
+.font-size-stepper button {
+  padding: 5px 9px;
+  border: none;
+  background: transparent;
+  color: #1d4330;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.font-size-stepper button:first-child {
+  border-right: 1px solid #dce7e1;
+}
+
+.font-size-stepper button:hover {
+  background: #eaf6ef;
+}
+
+/* Mục lục nhảy nhanh ngang */
+.lesson-toc-strip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fbfdfc;
+  border: 1.5px solid #e4ede8;
+  margin-bottom: 16px;
+}
+
+.lesson-toc-label {
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: #5b7568;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  margin-right: 2px;
+}
+
+.lesson-toc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid #d5e4dc;
+  background: #ffffff;
+  color: #1b432f;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.lesson-toc-chip span {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: #e6f6ed;
+  color: #16653e;
+}
+
+.lesson-toc-chip:hover {
+  background: #edf9f2;
+  border-color: #1e7a50;
+}
+
+.lesson-toc-chip.is-mm {
+  background: #f4f2ff;
+  border-color: #d6ccfa;
+  color: #5b21b6;
+}
+
+/* Thẻ Từ khóa vàng khoa học */
+.kw-scientific-card {
+  padding: 13px 15px;
+  border-radius: 13px;
+  background: #fffdf5;
+  border: 1.5px solid #f5dfa8;
+  margin-bottom: 16px;
+}
+
+.kw-sci-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 9px;
+}
+
+.kw-sci-head strong {
+  font-size: 0.88rem;
+  color: #8a4b08;
+}
+
+/* Thẻ mục lớn cấp 1 có số thứ tự & thu gọn/mở rộng */
+.theory-lvl1-card {
+  border: 1.5px solid #dce8e1 !important;
+  margin-bottom: 14px;
+  overflow: hidden;
+  scroll-margin-top: 84px;
+}
+
+.theory-lvl1-head {
+  cursor: pointer;
+  user-select: none;
+  padding: 12px 15px !important;
+}
+
+.theory-lvl1-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.theory-lvl1-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.theory-sec-chevron {
+  font-size: 0.95rem;
+  color: #ffffff;
+  transition: transform 0.2s ease;
+}
+
+.theory-lvl1-card.is-collapsed .theory-lvl1-body {
+  display: none;
+}
+
+.theory-lvl1-card.is-collapsed .theory-sec-chevron {
+  transform: rotate(-90deg);
+}
+
+/* Thanh chuyển Bài trước / Bài tiếp theo */
+.lesson-prev-next {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 16px 0 14px;
+}
+
+.lesson-nav-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1.5px solid #dce8e1;
+  background: #f8fbf9;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.lesson-nav-card:hover {
+  border-color: #1e7a50;
+  background: #eef9f2;
+}
+
+.lesson-nav-card.is-next {
+  text-align: right;
+}
+
+.lesson-nav-card small {
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #1e7a50;
+}
+
+.lesson-nav-card strong {
+  font-size: 0.86rem;
+  color: #132d20;
+  line-height: 1.3;
+}
+
+@media (max-width: 960px) {
+  .theory-layout-sci {
+    grid-template-columns: 1fr;
+  }
+
+  .theory-sidebar-sci {
+    position: static;
+    max-height: none;
+  }
+
+  .theory-lesson-list-sci {
+    max-height: 260px;
+  }
+}
+
+@media (max-width: 640px) {
+  .theory-hero-bar {
+    padding: 15px 14px;
+    border-radius: 14px;
+  }
+
+  .theory-detail-sci {
+    padding: 14px !important;
+  }
+
+  .lesson-masthead {
+    padding: 14px;
+  }
+
+  .lesson-study-toolbar {
+    padding: 8px;
+  }
+
+  .lesson-prev-next {
+    grid-template-columns: 1fr;
+  }
+
+  .lesson-nav-card.is-next {
+    text-align: left;
+  }
+}

@@ -141,17 +141,25 @@ window.DocxParser = (function () {
   }
 
   // ==================== 1. PHÂN TÍCH BÀI LÝ THUYẾT TỪ WORD ====================
-  function detectTheoryLevel(p) {
+  function detectTheoryLevel(p, hasRomanHeadings) {
     const st = (p.style || '').toLowerCase();
     const t = p.text;
     if (st.includes('title') || st === 'heading1' || st === 'heading 1') return 1;
     if (st === 'heading2' || st === 'heading 2') return 2;
     if (st === 'heading3' || st === 'heading 3') return 3;
 
-    // Nhận diện theo quy ước đánh số phân bậc
+    // Bậc 1: Phần / Chương / Số La Mã; nếu bài không dùng số La Mã (kiểu SGK mới) thì 1., 2., 3. là Bậc 1
     if (/^(PHẦN|CHƯƠNG|BÀI)\s+[IVX0-9]+/i.test(t) || /^[IVX]+\.\s+/.test(t)) return 1;
-    if (/^\d+\.\s+/.test(t) || (p.isAllBold && t.length < 95 && !/^[-+•*]/.test(t))) return 2;
-    if (/^[a-z]\)\s+|^[a-z]\.\s+|^[-+•*–]\s+/.test(t) || p.ilvl >= 1) return 3;
+    if (!hasRomanHeadings && /^\d+\.\s+/.test(t)) return 1;
+
+    // Bậc 2: 1., 2. (khi có số La Mã), hoặc a), b), a., b., hoặc tiêu đề in đậm ngắn, hoặc dòng ngắn kết thúc bằng dấu ':'
+    if (/^\d+\.\s+/.test(t) || /^\d+\.\d+[\.\)]\s+/.test(t)) return 2;
+    if (/^[a-zA-Z]\)\s+|^[a-z]\.\s+/.test(t) && t.length < 110) return 2;
+    if (p.isAllBold && t.length < 105 && !/^[-+•*–]/.test(t)) return 2;
+    if (/^[^:]{4,68}:$/.test(t.replace(/^[-+•*–]\s+/, '').trim())) return 2;
+
+    // Bậc 3 phụ (ý con lùi vào)
+    if (/^[+•*◦▪=>→]\s*/.test(t) || p.ilvl >= 2) return 4;
     return 3;
   }
 
@@ -167,6 +175,8 @@ window.DocxParser = (function () {
     }
     if (!title) title = 'Bài giảng Lý thuyết Địa lí ' + grade;
 
+    const hasRomanHeadings = work.some((p) => /^[IVX]+\.\s+/.test(p.text) || /^(PHẦN|CHƯƠNG)\s+[IVX0-9]+/i.test(p.text));
+
     const sections = [];
     let curSec = null;
     let curSub = null;
@@ -179,7 +189,6 @@ window.DocxParser = (function () {
     };
 
     work.forEach((p) => {
-      // Thu thập từ khóa vàng từ chữ in đậm/gạch chân ngắn trong đoạn
       (p.runs || []).forEach((r) => {
         const cleaned = r.text.trim().replace(/^[-+•*:,;.\s]+|[:,;.\s]+$/g, '');
         if ((r.bold || r.underline) && cleaned.length >= 3 && cleaned.length <= 36 && !/^(I+|V|X|\d+|[a-d])[\.\)]?$/i.test(cleaned)) {
@@ -187,15 +196,21 @@ window.DocxParser = (function () {
         }
       });
 
-      const lvl = detectTheoryLevel(p);
-      const cleanLine = p.text.replace(/^[-+•*–]\s+/, '').trim();
+      const lvl = detectTheoryLevel(p, hasRomanHeadings);
+      const rawClean = p.text.trim();
+      const cleanLine = rawClean.replace(/^[-–]\s+/, '').trim();
 
       if (lvl === 1) {
-        ensureSec(cleanLine);
+        ensureSec(cleanLine.replace(/^[+•*]\s+/, ''));
       } else if (lvl === 2) {
         if (!curSec) ensureSec('I. Kiến thức trọng tâm');
-        curSub = { title: cleanLine, items: [] };
+        curSub = { title: cleanLine.replace(/^[+•*]\s+/, ''), items: [] };
         curSec.subgroups.push(curSub);
+      } else if (lvl === 4) {
+        if (!curSec) ensureSec('I. Kiến thức trọng tâm');
+        const subText = '+ ' + rawClean.replace(/^[+•*◦▪=>→\-–]\s*/, '').trim();
+        if (curSub) curSub.items.push(subText);
+        else curSec.bullets.push(subText);
       } else {
         if (!curSec) ensureSec('I. Kiến thức trọng tâm');
         if (curSub) {
@@ -240,7 +255,7 @@ window.DocxParser = (function () {
       topic,
       title,
       duration: 'Bài giảng GV',
-      summary: `Bài lý thuyết do giáo viên tải lên từ file Word — đã tự động phân bậc ${sections.length} ý lớn và dựng Sơ đồ tư duy.`,
+      summary: 'Nắm vững kiến thức lí thuyết.',
       sections,
       keywords,
       memoryTip: 'Ôn theo thứ tự: Nhìn Sơ đồ tư duy để nhớ khung ý lớn (Bậc 1) → Ý chính (Bậc 2) → Dùng nút Highlight đánh dấu ý phụ dễ nhầm!',
