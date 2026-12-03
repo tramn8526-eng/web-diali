@@ -255,7 +255,7 @@ window.DocxParser = (function () {
       topic,
       title,
       duration: 'Bài giảng GV',
-      summary: `Bài lý thuyết do giáo viên tải lên từ file Word — đã tự động phân bậc ${sections.length} ý lớn và dựng Sơ đồ tư duy.`,
+      summary: 'Nắm vững kiến thức lí thuyết.',
       sections,
       keywords,
       memoryTip: 'Ôn theo thứ tự: Nhìn Sơ đồ tư duy để nhớ khung ý lớn (Bậc 1) → Ý chính (Bậc 2) → Dùng nút Highlight đánh dấu ý phụ dễ nhầm!',

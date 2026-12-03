@@ -16,6 +16,8 @@
     missionTab: 'today',
     theoryGrade: '12',
     theorySearch: '',
+    theoryViewMode: 'all', // 'all' | 'content' | 'mindmap' | 'notes'
+    theoryFontScale: 1,
     activeLessonId: THEORY[0] ? THEORY[0].id : null,
     highlightMode: false,
     activeVideoStep: 0,
@@ -1240,7 +1242,9 @@
 
   function buildTheoryBodyHtml(lesson, hlSet, interactiveHl) {
     let bulletCounter = 0;
-    const normSections = normalizeLessonSections(lesson.sections);
+    const rawNorm = normalizeLessonSections(lesson.sections);
+    const nonEmpty = rawNorm.filter((sec) => (sec.subgroups && sec.subgroups.length > 0) || (sec.bullets && sec.bullets.length > 0));
+    const normSections = nonEmpty.length ? nonEmpty : rawNorm;
 
     const renderBulletItem = (b) => {
       const idx = bulletCounter++;
@@ -1284,13 +1288,17 @@
           : '';
 
         return `
-          <div class="theory-lvl1-card">
-            <div class="theory-lvl1-head">
+          <div class="theory-lvl1-card" id="tsec-${sIdx}">
+            <div class="theory-lvl1-head" data-toggle-sec="tsec-${sIdx}" role="button" tabindex="0" title="Chạm để thu gọn / mở rộng mục này">
               <div class="theory-lvl1-title-wrap">
+                <span class="theory-lvl1-num">${String(sIdx + 1).padStart(2, '0')}</span>
                 <span class="theory-lvl1-icon" aria-hidden="true">${secIcon.svg}</span>
                 <span>${esc(sec.heading)}</span>
               </div>
-              <span class="pill-soft" style="background:rgba(255,255,255,0.22);color:#fff;flex-shrink:0;">Phần ${sIdx + 1}</span>
+              <span class="theory-lvl1-right">
+                <span class="pill-soft" style="background:rgba(255,255,255,0.22);color:#fff;">Phần ${sIdx + 1}</span>
+                <span class="theory-sec-chevron" aria-hidden="true">▾</span>
+              </span>
             </div>
             <div class="theory-lvl1-body">
               ${subHtml}
@@ -1299,6 +1307,12 @@
           </div>`;
       })
       .join('');
+
+    const tocItems = normSections.map((sec, sIdx) => ({
+      id: `tsec-${sIdx}`,
+      num: String(sIdx + 1).padStart(2, '0'),
+      label: sec.heading.length > 34 ? sec.heading.slice(0, 32) + '…' : sec.heading
+    }));
 
     // Cập nhật Sơ đồ tư duy sinh động từ chính cấu trúc phân cấp chuẩn hóa
     const mmBranches =
@@ -1336,7 +1350,7 @@
         </div>
       </div>`;
 
-    return { sectionsHtml, mmHtml };
+    return { sectionsHtml, mmHtml, tocItems };
   }
 
   function formatDurationVN(sec) {
@@ -1564,6 +1578,11 @@
     if (layoutWrap) layoutWrap.dataset.gradeTheme = ui.theoryGrade;
 
     const allLessons = getAllTheoryLessons();
+    ['12', '11', '10'].forEach((g) => {
+      const cntEl = $(`#theoryCnt${g}`);
+      if (cntEl) cntEl.textContent = allLessons.filter((l) => String(l.grade) === g).length;
+    });
+
     const q = stripAccents(ui.theorySearch);
     const filtered = allLessons.filter((l) => {
       if (String(l.grade) !== String(ui.theoryGrade)) return false;
@@ -1576,18 +1595,37 @@
       ui.activeVideoStep = 0;
     }
 
+    const sbCnt = $('#theorySidebarCount');
+    if (sbCnt) sbCnt.textContent = `${filtered.length} bài`;
+
+    const st = Store.getState();
+    const curStudentId = st.currentStudentId;
+    const visitedIds = new Set(
+      (st.theoryLogs || [])
+        .filter((lg) => lg.studentId === curStudentId)
+        .map((lg) => lg.lessonId)
+    );
+
     const listEl = $('#theoryLessonList');
     if (!filtered.length) {
-      listEl.innerHTML = '<p class="muted small">Không tìm thấy chuyên đề phù hợp.</p>';
+      listEl.innerHTML = '<p class="muted small" style="padding:10px 4px;">Không tìm thấy bài học phù hợp.</p>';
     } else {
       listEl.innerHTML = filtered
-        .map(
-          (l) => `
-          <button class="lesson-item ${l.id === ui.activeLessonId ? 'active' : ''}" data-lesson="${esc(l.id)}" type="button">
-            <strong>${l.isCustom ? '<svg style="width:14px;height:14px;vertical-align:-2px;margin-right:4px;opacity:0.85;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>' : ''}${esc(l.title)}</strong>
-            <small>${esc(l.topic)} · ${esc(l.duration)}</small>
-          </button>`
-        )
+        .map((l, idx) => {
+          const isActive = l.id === ui.activeLessonId;
+          const isRead = visitedIds.has(l.id);
+          return `
+            <button class="lesson-item lesson-item-sci ${isActive ? 'active' : ''}" data-lesson="${esc(l.id)}" type="button">
+              <span class="lesson-num-badge">${String(idx + 1).padStart(2, '0')}</span>
+              <span class="lesson-item-copy">
+                <strong>${esc(l.title)}</strong>
+                <small>
+                  <span>${esc(l.topic || 'Chuyên đề')}</span>
+                  ${isRead ? '<span class="lesson-read-dot">✓ Đã xem</span>' : ''}
+                </small>
+              </span>
+            </button>`;
+        })
         .join('');
     }
 
@@ -1598,7 +1636,6 @@
       return;
     }
 
-    const st = Store.getState();
     const visitKey = `${st.currentStudentId}_${lesson.id}_${Store.getToday()}`;
     if (st.role === 'student' && ui.lastLoggedTheoryKey !== visitKey) {
       ui.lastLoggedTheoryKey = visitKey;
@@ -1607,15 +1644,31 @@
     startTheoryEngagementTracker(lesson.id);
     const hlSet = new Set(st.highlights[lesson.id] || []);
     const noteText = st.notes[lesson.id] || '';
-    const { sectionsHtml, mmHtml } = buildTheoryBodyHtml(lesson, hlSet, ui.highlightMode);
+    const { sectionsHtml, mmHtml, tocItems } = buildTheoryBodyHtml(lesson, hlSet, ui.highlightMode);
 
-    const vSteps = lesson.videoSteps && lesson.videoSteps.length ? lesson.videoSteps : [{ time: 'Tóm tắt', title: lesson.title, script: lesson.summary }];
+    // Đảm bảo câu mô tả sạch gọn: thay hoàn toàn câu tự động cũ của file Word bằng "Nắm vững kiến thức lí thuyết."
+    const rawSummary = String(lesson.summary || '').trim();
+    const displaySummary =
+      !rawSummary || rawSummary.includes('tải lên từ file Word') || rawSummary.includes('tự động phân bậc')
+        ? 'Nắm vững kiến thức lí thuyết.'
+        : rawSummary;
+
+    const activeIdx = filtered.findIndex((l) => l.id === lesson.id);
+    const prevLesson = activeIdx > 0 ? filtered[activeIdx - 1] : null;
+    const nextLesson = activeIdx >= 0 && activeIdx < filtered.length - 1 ? filtered[activeIdx + 1] : null;
+
+    const mode = ui.theoryViewMode || 'all';
+    const showContent = mode === 'all' || mode === 'content';
+    const showMindmap = mode === 'all' || mode === 'mindmap';
+    const showNotes = mode === 'all' || mode === 'notes';
+
+    const vSteps = lesson.videoSteps && lesson.videoSteps.length ? lesson.videoSteps : [{ time: 'Tóm tắt', title: lesson.title, script: displaySummary }];
     const activeStep = vSteps[ui.activeVideoStep] || vSteps[0];
     const videoHtml = `
       <div class="mini-video-box">
         <div class="mini-video-head">
           <div>
-            <strong>🎬 Tóm tắt nhanh theo chặng (${esc(lesson.duration)})</strong>
+            <strong>🎬 Tóm tắt nhanh theo chặng</strong>
             <div class="small" style="color:#94a3b8;">Chạm từng phân đoạn để ôn nhanh trọng tâm</div>
           </div>
           <span class="pill-soft" style="background:rgba(243,213,165,0.18);color:#f3d5a5;">Micro-learning</span>
@@ -1636,52 +1689,124 @@
         </div>
       </div>`;
 
+    const tocStripHtml =
+      showContent && tocItems && tocItems.length
+        ? `<div class="lesson-toc-strip" aria-label="Đi nhanh tới các mục trong bài">
+            <span class="lesson-toc-label">Mục lục nhanh:</span>
+            ${tocItems
+              .map(
+                (it) => `<button class="lesson-toc-chip" data-scroll-sec="${esc(it.id)}" type="button"><span>${it.num}</span> ${esc(it.label)}</button>`
+              )
+              .join('')}
+            ${showMindmap ? `<button class="lesson-toc-chip is-mm" data-scroll-sec="theoryMindmapAnchor" type="button">🧠 Sơ đồ tư duy</button>` : ''}
+          </div>`
+        : '';
+
+    const prevNextHtml =
+      prevLesson || nextLesson
+        ? `<div class="lesson-prev-next">
+            ${
+              prevLesson
+                ? `<button class="lesson-nav-card" data-jump-lesson="${esc(prevLesson.id)}" type="button">
+                     <small>← Bài trước</small>
+                     <strong>${esc(prevLesson.title)}</strong>
+                   </button>`
+                : '<div></div>'
+            }
+            ${
+              nextLesson
+                ? `<button class="lesson-nav-card is-next" data-jump-lesson="${esc(nextLesson.id)}" type="button">
+                     <small>Bài tiếp theo →</small>
+                     <strong>${esc(nextLesson.title)}</strong>
+                   </button>`
+                : '<div></div>'
+            }
+          </div>`
+        : '';
+
     detailEl.innerHTML = `
-      <div class="lesson-top-bar">
-        <div>
-          <span class="pill-soft ${gradePillClass(lesson.grade)}">Địa lí ${esc(lesson.grade)} · ${esc(lesson.topic)}</span>
-          <h2>${esc(lesson.title)}</h2>
-          <p class="muted" style="margin:0;">${esc(lesson.summary)}</p>
+      <div class="lesson-masthead">
+        <div class="lesson-masthead-top">
+          <div class="lesson-meta-pills">
+            <span class="pill-soft ${gradePillClass(lesson.grade)}">Địa lí ${esc(lesson.grade)} · ${esc(lesson.topic)}</span>
+            <span class="lesson-sec-count-pill">📑 ${(tocItems || []).length} phần kiến thức</span>
+            ${hlSet.size ? `<span class="lesson-hl-count-pill">🖍️ ${hlSet.size} ý đã đánh dấu</span>` : ''}
+          </div>
+          <button class="btn btn-warm btn-sm" id="practiceNowBtn" data-topic="${esc(lesson.topic)}" data-grade="${esc(lesson.grade)}" type="button">
+            ⚡ Luyện tập ngay →
+          </button>
         </div>
-        <button class="btn btn-warm" id="practiceNowBtn" data-topic="${esc(lesson.topic)}" data-grade="${esc(lesson.grade)}" type="button">
-          ⚡ Luyện tập ngay →
-        </button>
+        <h2 class="lesson-main-title">${esc(lesson.title)}</h2>
+        <p class="lesson-lead-summary">${esc(displaySummary)}</p>
       </div>
 
-      <div class="lesson-tools">
-        <button class="btn ${ui.highlightMode ? 'btn-warm' : 'btn-outline'} btn-sm" id="toggleHighlightBtn" type="button">
-          🖍️ ${ui.highlightMode ? 'Đang bật Highlight (chạm ý để tô vàng)' : 'Bật Highlight ghi chú'}
-        </button>
-        <button class="btn btn-outline btn-sm" id="clearHighlightsBtn" type="button">Xóa Highlight</button>
+      <div class="lesson-study-toolbar">
+        <div class="lesson-mode-tabs" role="tablist" aria-label="Chế độ xem bài học">
+          <button class="lm-tab ${mode === 'all' ? 'active' : ''}" data-tmode="all" type="button">📑 Toàn bộ</button>
+          <button class="lm-tab ${mode === 'content' ? 'active' : ''}" data-tmode="content" type="button">📖 Kiến thức</button>
+          <button class="lm-tab ${mode === 'mindmap' ? 'active' : ''}" data-tmode="mindmap" type="button">🧠 Sơ đồ tư duy</button>
+          <button class="lm-tab ${mode === 'notes' ? 'active' : ''}" data-tmode="notes" type="button">📝 Ghi chú</button>
+        </div>
+        <div class="lesson-tool-right">
+          <button class="btn ${ui.highlightMode ? 'btn-warm' : 'btn-outline'} btn-sm" id="toggleHighlightBtn" type="button">
+            🖍️ ${ui.highlightMode ? 'Đang Highlight' : 'Highlight'}
+          </button>
+          ${hlSet.size ? '<button class="btn btn-outline btn-sm" id="clearHighlightsBtn" type="button">Xóa</button>' : ''}
+          <div class="font-size-stepper" aria-label="Chỉnh cỡ chữ">
+            <button type="button" id="theoryFontDec" title="Giảm cỡ chữ">A-</button>
+            <button type="button" id="theoryFontInc" title="Tăng cỡ chữ">A+</button>
+          </div>
+        </div>
       </div>
 
       ${ui.highlightMode ? '<div class="highlight-active-banner">💡 Chế độ <strong>Highlight</strong> đang bật: Chạm trực tiếp vào bất kỳ dòng kiến thức nào bên dưới để đánh dấu vàng.</div>' : ''}
 
-      <div class="theory-section-block">
-        <h3>✨ Từ khóa vàng</h3>
-        <div class="golden-keywords">
-          ${lesson.keywords.map((kw) => `<span class="keyword-chip">★ ${esc(kw)}</span>`).join('')}
-        </div>
+      ${tocStripHtml}
+
+      <div class="theory-reading-body" style="font-size:${(ui.theoryFontScale || 1).toFixed(2)}em;">
+        ${
+          showContent && (lesson.keywords || []).length
+            ? `<div class="kw-scientific-card">
+                <div class="kw-sci-head">
+                  <strong>✨ Từ khóa trọng tâm cần nhớ</strong>
+                  <span class="small muted">${lesson.keywords.length} từ khóa</span>
+                </div>
+                <div class="golden-keywords">
+                  ${lesson.keywords.map((kw) => `<span class="keyword-chip">★ ${esc(kw)}</span>`).join('')}
+                </div>
+              </div>`
+            : ''
+        }
+
+        ${showContent ? sectionsHtml : ''}
+
+        ${
+          showContent || showNotes
+            ? `<div class="memory-tip-box">
+                <h4>💡 Mẹo nhớ nhanh</h4>
+                <p style="margin:0;">${esc(lesson.memoryTip || 'Gạch chân các từ khóa quan trọng và liên hệ trực tiếp với Atlat Địa lí Việt Nam.')}</p>
+              </div>`
+            : ''
+        }
+
+        ${showMindmap ? `<div id="theoryMindmapAnchor">${mmHtml}</div>` : ''}
+        ${mode === 'all' ? videoHtml : ''}
+
+        ${
+          showNotes
+            ? `<div class="notes-box">
+                <h4>📝 Ghi chú cá nhân của em</h4>
+                <textarea id="lessonNoteInput" class="notes-textarea" placeholder="Ghi lại công thức, bẫy đề thi hoặc thắc mắc cần hỏi cô...">${esc(noteText)}</textarea>
+                <div class="btn-row" style="justify-content:space-between;">
+                  <button class="btn btn-primary btn-sm" id="saveLessonNoteBtn" type="button">💾 Lưu ghi chú</button>
+                  <button class="btn btn-warm btn-sm" id="practiceNowBtnBottom" data-topic="${esc(lesson.topic)}" data-grade="${esc(lesson.grade)}" type="button">⚡ Luyện bộ câu hỏi bài này →</button>
+                </div>
+              </div>`
+            : ''
+        }
       </div>
 
-      ${sectionsHtml}
-
-      <div class="memory-tip-box">
-        <h4>💡 Mẹo nhớ nhanh</h4>
-        <p style="margin:0;">${esc(lesson.memoryTip)}</p>
-      </div>
-
-      ${mmHtml}
-      ${videoHtml}
-
-      <div class="notes-box">
-        <h4>📝 Ghi chú cá nhân của em</h4>
-        <textarea id="lessonNoteInput" class="notes-textarea" placeholder="Ghi lại công thức, bẫy đề thi hoặc thắc mắc cần hỏi cô...">${esc(noteText)}</textarea>
-        <div class="btn-row" style="justify-content:space-between;">
-          <button class="btn btn-primary btn-sm" id="saveLessonNoteBtn" type="button">💾 Lưu ghi chú</button>
-          <button class="btn btn-warm btn-sm" id="practiceNowBtnBottom" data-topic="${esc(lesson.topic)}" data-grade="${esc(lesson.grade)}" type="button">⚡ Luyện bộ câu hỏi bài này →</button>
-        </div>
-      </div>
+      ${prevNextHtml}
 
       <div class="lesson-bottom-action-bar">
         <div class="lesson-bottom-note">
@@ -1703,12 +1828,55 @@
       })
     );
 
-    $('#toggleHighlightBtn').addEventListener('click', () => {
+    $$('[data-jump-lesson]', detailEl).forEach((btn) =>
+      btn.addEventListener('click', () => {
+        ui.activeLessonId = btn.dataset.jumpLesson;
+        ui.activeVideoStep = 0;
+        renderTheory();
+        $('#theoryDetail')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      })
+    );
+
+    $$('[data-tmode]', detailEl).forEach((btn) =>
+      btn.addEventListener('click', () => {
+        ui.theoryViewMode = btn.dataset.tmode;
+        renderTheory();
+      })
+    );
+
+    $$('[data-scroll-sec]', detailEl).forEach((btn) =>
+      btn.addEventListener('click', () => {
+        const target = document.getElementById(btn.dataset.scrollSec);
+        if (target) {
+          target.classList.remove('is-collapsed');
+          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      })
+    );
+
+    $$('[data-toggle-sec]', detailEl).forEach((head) =>
+      head.addEventListener('click', () => {
+        const card = document.getElementById(head.dataset.toggleSec);
+        if (card) card.classList.toggle('is-collapsed');
+      })
+    );
+
+    $('#theoryFontDec', detailEl)?.addEventListener('click', () => {
+      ui.theoryFontScale = Math.max(0.88, Number(((ui.theoryFontScale || 1) - 0.08).toFixed(2)));
+      renderTheory();
+    });
+
+    $('#theoryFontInc', detailEl)?.addEventListener('click', () => {
+      ui.theoryFontScale = Math.min(1.24, Number(((ui.theoryFontScale || 1) + 0.08).toFixed(2)));
+      renderTheory();
+    });
+
+    $('#toggleHighlightBtn', detailEl)?.addEventListener('click', () => {
       ui.highlightMode = !ui.highlightMode;
       renderTheory();
     });
 
-    $('#clearHighlightsBtn').addEventListener('click', () => {
+    $('#clearHighlightsBtn', detailEl)?.addEventListener('click', () => {
       delete st.highlights[lesson.id];
       Store.save();
       toast('Đã xóa các đoạn highlight của bài này.');
@@ -1736,13 +1904,13 @@
       });
     });
 
-    $('#saveLessonNoteBtn').addEventListener('click', () => {
+    $('#saveLessonNoteBtn', detailEl)?.addEventListener('click', () => {
       st.notes[lesson.id] = $('#lessonNoteInput').value;
       Store.save();
       toast('Đã lưu ghi chú cá nhân!', 'success');
     });
 
-    $('#theoryReportResultBtn')?.addEventListener('click', () => {
+    $('#theoryReportResultBtn', detailEl)?.addEventListener('click', () => {
       openActivityReportModal({
         kind: 'theory',
         id: lesson.id,
@@ -1760,8 +1928,8 @@
       navigate('trac-nghiem');
       startMcqSession(false);
     };
-    $('#practiceNowBtn').addEventListener('click', (e) => goPractice(e.currentTarget));
-    $('#practiceNowBtnBottom').addEventListener('click', (e) => goPractice(e.currentTarget));
+    $('#practiceNowBtn')?.addEventListener('click', (e) => goPractice(e.currentTarget));
+    $('#practiceNowBtnBottom')?.addEventListener('click', (e) => goPractice(e.currentTarget));
   }
 
   // ==================== 3. TRẮC NGHIỆM & THI THỬ ====================
