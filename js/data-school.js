@@ -1196,6 +1196,80 @@ window.SchoolStore = (function () {
     return mergePublishedPayload(pub, loadedFrom);
   }
 
+  function upsertLiveExamSession(payload) {
+    if (!payload || !payload.examKey) return null;
+    const st = getCurrentStudent();
+    if (!st) return null;
+    if (!Array.isArray(state.liveSessions)) state.liveSessions = [];
+    const now = Date.now();
+    const idx = state.liveSessions.findIndex(
+      (s) => (s.studentId === st.id || (st.accountId && s.accountId === st.accountId)) && s.examKey === payload.examKey
+    );
+    const existing = idx >= 0 ? state.liveSessions[idx] : null;
+    const rec = {
+      id: existing ? existing.id : 'live-' + st.id + '-' + payload.examKey,
+      studentId: st.id,
+      accountId: st.accountId,
+      studentName: st.name,
+      className: st.className || '12A15',
+      examKey: payload.examKey,
+      examTitle: payload.examTitle || (existing ? existing.examTitle : 'Đề thi Địa lí'),
+      startedAt: payload.startedAt || (existing ? existing.startedAt : now),
+      lastActiveAt: now,
+      answeredCount: Math.max(0, Number(payload.answeredCount) || 0),
+      totalCount: Math.max(1, Number(payload.totalCount) || 28),
+      liveScore: Number(Number(payload.liveScore || 0).toFixed(2)),
+      violationCount: Math.max(0, Number(payload.violationCount) || 0),
+      leftTabSince: payload.leftTabSince !== undefined ? payload.leftTabSince : (existing ? existing.leftTabSince : null),
+      status: payload.status || 'in_progress'
+    };
+    if (idx >= 0) state.liveSessions[idx] = rec;
+    else state.liveSessions.unshift(rec);
+    // Giữ các phiên hoạt động trong vòng 4 giờ gần nhất
+    const cutoff = now - 4 * 3600 * 1000;
+    state.liveSessions = state.liveSessions.filter((s) => (s.lastActiveAt || 0) >= cutoff);
+    save();
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const ch = new BroadcastChannel('diali_live_monitor');
+        ch.postMessage({ type: 'live_update', examKey: rec.examKey, ts: now });
+        ch.close();
+      }
+    } catch (e) {}
+    return rec;
+  }
+
+  function clearLiveExamSession(studentId, examKey) {
+    if (!Array.isArray(state.liveSessions)) return;
+    const st = studentId ? null : getCurrentStudent();
+    const sid = studentId || (st ? st.id : '');
+    if (!sid) return;
+    state.liveSessions = state.liveSessions.filter((s) => !(s.studentId === sid && (!examKey || s.examKey === examKey)));
+    save();
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const ch = new BroadcastChannel('diali_live_monitor');
+        ch.postMessage({ type: 'live_update', examKey: examKey || '', ts: Date.now() });
+        ch.close();
+      }
+    } catch (e) {}
+  }
+
+  function reloadFromStorage() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return false;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        if (Array.isArray(parsed.liveSessions)) state.liveSessions = parsed.liveSessions;
+        if (Array.isArray(parsed.examLogs)) state.examLogs = parsed.examLogs;
+        if (Array.isArray(parsed.examViolations)) state.examViolations = parsed.examViolations;
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
   return {
     BADGE_CATALOG,
     getState: () => state,
@@ -1217,6 +1291,9 @@ window.SchoolStore = (function () {
     updateTheoryEngagement,
     getLessonReportRows,
     getExamReportRows,
+    upsertLiveExamSession,
+    clearLiveExamSession,
+    reloadFromStorage,
     getDailyActivity,
     markDailyActivity,
     getPendingAssignmentsFor,

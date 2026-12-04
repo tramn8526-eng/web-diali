@@ -2248,9 +2248,65 @@
     return activeEl;
   }
 
+  function computeLiveExamSnapshot() {
+    const mcqList = ui.mcqList || [];
+    const tfList = ui.isFullMock ? (ui.mockTfList && ui.mockTfList.length ? ui.mockTfList : TF) : [];
+    const saList = ui.isFullMock ? (ui.mockSaList && ui.mockSaList.length ? ui.mockSaList : SA) : [];
+
+    const p1Ans = mcqList.filter((q) => ui.mcqAnswers[q.id] !== undefined).length;
+    const p1Right = mcqList.filter((q) => ui.mcqAnswers[q.id] === q.answer).length;
+
+    let p2Ans = 0;
+    let p2Score = 0;
+    tfList.forEach((q) => {
+      const ans = ui.mockTfAnswers[q.id] || {};
+      if (Object.keys(ans).length > 0) p2Ans++;
+      let c = 0;
+      (q.statements || []).forEach((s) => {
+        if (ans[s.key] === s.answer) c++;
+      });
+      p2Score += tfScoreForCount(c);
+    });
+
+    let p3Ans = 0;
+    let p3Right = 0;
+    saList.forEach((q) => {
+      const v = String(ui.mockSaAnswers[q.id] || '').trim();
+      if (v.length > 0) p3Ans++;
+      if (checkShortAnswer(q, v)) p3Right++;
+    });
+
+    const totalCount = ui.isFullMock ? mcqList.length + tfList.length + saList.length : mcqList.length;
+    const answeredCount = ui.isFullMock ? p1Ans + p2Ans + p3Ans : p1Ans;
+    const liveScore = ui.isFullMock
+      ? Number((p1Right * 0.25 + p2Score + p3Right * 0.25).toFixed(2))
+      : mcqList.length
+        ? Number(((p1Right / mcqList.length) * 10).toFixed(2))
+        : 0;
+
+    return { answeredCount, totalCount: Math.max(1, totalCount), liveScore };
+  }
+
+  function syncLiveExamSession(extra = {}) {
+    if (ui.mcqMode !== 'exam' || ui.mcqSubmitted || !ui.mcqList.length) return;
+    const snap = computeLiveExamSnapshot();
+    Store.upsertLiveExamSession({
+      examKey: getActiveExamKey(),
+      examTitle: getActiveExamTitle(),
+      startedAt: ui.mcqStartTime || Date.now(),
+      answeredCount: snap.answeredCount,
+      totalCount: snap.totalCount,
+      liveScore: snap.liveScore,
+      violationCount: ui.examViolationCount || 0,
+      status: 'in_progress',
+      ...extra
+    });
+  }
+
   function ensureExamTimerStarted() {
     if (ui.mcqMode !== 'exam' || ui.mcqSubmitted || ui.mcqTimerId) return;
     ui.mcqStartTime = Date.now();
+    syncLiveExamSession({ leftTabSince: null });
     ui.mcqTimerId = setInterval(() => {
       ui.mcqTimeLeft--;
       const tEl = $('#examTimerLabel');
@@ -2358,6 +2414,7 @@
     ui.examViolationEvents = [...rec.events];
     ui.examViolationRecordId = rec.id;
 
+    syncLiveExamSession({ leftTabSince: Date.now(), violationCount: rec.count });
     updateViolationBannerInDom();
     renderNotifications();
     showViolationModal(rec, reason);
@@ -2963,8 +3020,10 @@
     }
 
     const examTitle = getActiveExamTitle();
+    const activeExamKey = getActiveExamKey();
+    Store.clearLiveExamSession(null, activeExamKey);
     const res = Store.recordPracticeResult(scoreOn10, elapsedSec, 'trac-nghiem', {
-      examKey: getActiveExamKey(),
+      examKey: activeExamKey,
       examTitle,
       violationCount: ui.examViolationCount
     });
@@ -3221,6 +3280,7 @@
         const qid = btn.dataset.qid;
         const oi = Number(btn.dataset.oi);
         ui.mcqAnswers[qid] = oi;
+        if (ui.mcqMode === 'exam') syncLiveExamSession({ leftTabSince: null });
         if (ui.mcqMode === 'practice') {
           const qObj = ui.mcqList.find((x) => x.id === qid);
           if (qObj) {
@@ -3239,6 +3299,7 @@
         const qid = btn.dataset.mockTf;
         if (!ui.mockTfAnswers[qid]) ui.mockTfAnswers[qid] = {};
         ui.mockTfAnswers[qid][btn.dataset.key] = btn.dataset.val === 'true';
+        if (ui.mcqMode === 'exam') syncLiveExamSession({ leftTabSince: null });
         renderMcqWorkspace();
       });
     });
@@ -3249,6 +3310,7 @@
         if (ui.mcqMode === 'exam') ensureExamTimerStarted();
         if (inp.value.length > 4) inp.value = inp.value.slice(0, 4);
         ui.mockSaAnswers[inp.dataset.mockSa] = inp.value;
+        if (ui.mcqMode === 'exam') syncLiveExamSession({ leftTabSince: null });
         const cnt = ws.querySelector(`[data-mock-sa-cnt="${inp.dataset.mockSa}"]`);
         if (cnt) cnt.textContent = `${inp.value.length}/4 kí tự`;
       });
@@ -6177,6 +6239,8 @@
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && isExamMonitoringActive()) {
         triggerExamViolation('Mở tab khác / thu nhỏ trình duyệt khi đang thi');
+      } else if (!document.hidden && isExamMonitoringActive()) {
+        syncLiveExamSession({ leftTabSince: null });
       }
     });
     window.addEventListener('blur', () => {
@@ -6184,9 +6248,481 @@
         triggerExamViolation('Rời màn hình thi / mở cửa sổ hoặc ứng dụng bên ngoài');
       }
     });
+    window.addEventListener('focus', () => {
+      if (isExamMonitoringActive()) {
+        syncLiveExamSession({ leftTabSince: null });
+      }
+    });
     $('#closeViolationModalBtn')?.addEventListener('click', () => {
       $('#violationAlertModal')?.classList.add('hidden');
     });
+
+    // ==================== BẢNG THEO DÕI GIÁM SÁT PHÒNG THI TRỰC TIẾP ====================
+    const lmState = {
+      open: false,
+      theme: 'light',
+      simMode: false,
+      examKey: '',
+      classFilter: 'all',
+      timerId: null,
+      simAnchorTs: 0,
+      simCache: null
+    };
+
+    const formatElapsedShort = (sec) => {
+      const s = Math.max(0, Math.round(Number(sec) || 0));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return `${m}p ${r}s`;
+    };
+
+    const formatScoreTwo = (n) => {
+      const num = Number(n) || 0;
+      return num.toFixed(2);
+    };
+
+    const buildSimulatedMonitorData = (examTitle, totalQuestions) => {
+      const st = Store.getState();
+      const allStudents = (st.students || []).filter((s) => s && s.name);
+      // Ưu tiên lấy học sinh thật lớp 12A17 & 12A15 để mô phỏng chân thực nhất
+      const pool = [
+        ...allStudents.filter((s) => s.className === '12A17'),
+        ...allStudents.filter((s) => s.className === '12A15'),
+        ...allStudents.filter((s) => s.className !== '12A17' && s.className !== '12A15')
+      ];
+      if (!lmState.simAnchorTs) lmState.simAnchorTs = Date.now();
+      const elapsedDelta = Math.floor((Date.now() - lmState.simAnchorTs) / 1000);
+      const totalQ = Math.max(10, Number(totalQuestions) || 28);
+
+      const workingBlueprints = [
+        { ansRatio: 1.0, score: 7.5, baseSec: 642, vio: 0, awaySec: 0 },
+        { ansRatio: 1.0, score: 7.1, baseSec: 1252, vio: 0, awaySec: 0 },
+        { ansRatio: 0.86, score: 7.0, baseSec: 938, vio: 0, awaySec: 0 },
+        { ansRatio: 1.0, score: 6.5, baseSec: 1109, vio: 0, awaySec: 145 },
+        { ansRatio: 1.0, score: 6.35, baseSec: 1446, vio: 0, awaySec: 0 },
+        { ansRatio: 0.91, score: 6.25, baseSec: 764, vio: 0, awaySec: 0 },
+        { ansRatio: 0.73, score: 6.0, baseSec: 1082, vio: 0, awaySec: 0 },
+        { ansRatio: 0.95, score: 5.85, baseSec: 880, vio: 0, awaySec: 0 },
+        { ansRatio: 0.91, score: 5.75, baseSec: 1178, vio: 1, awaySec: 0 },
+        { ansRatio: 0.95, score: 5.1, baseSec: 1320, vio: 0, awaySec: 0 },
+        { ansRatio: 0.73, score: 4.6, baseSec: 1496, vio: 0, awaySec: 0 },
+        { ansRatio: 0.82, score: 4.6, baseSec: 940, vio: 1, awaySec: 0 }
+      ];
+
+      const submittedBlueprints = [
+        { score: 8.75, sec: 595, vio: 0 },
+        { score: 7.25, sec: 984, vio: 0 },
+        { score: 4.25, sec: 966, vio: 1 },
+        { score: 6.5, sec: 975, vio: 0 },
+        { score: 6.1, sec: 543, vio: 0 },
+        { score: 6.85, sec: 620, vio: 0 },
+        { score: 7.25, sec: 1272, vio: 0 },
+        { score: 9.25, sec: 785, vio: 0 },
+        { score: 4.5, sec: 1120, vio: 0 },
+        { score: 8.0, sec: 840, vio: 0 }
+      ];
+
+      const working = workingBlueprints.map((bp, i) => {
+        const stu = pool[i % Math.max(1, pool.length)] || {
+          id: 'sim-w-' + i,
+          accountId: '271217' + String(i + 1).padStart(2, '0'),
+          name: 'Học sinh ' + (i + 1),
+          className: '12A17'
+        };
+        const ans = Math.min(totalQ, Math.max(1, Math.round(totalQ * bp.ansRatio)));
+        return {
+          studentId: stu.id,
+          accountId: stu.accountId,
+          studentName: stu.name,
+          className: stu.className || '12A17',
+          examTitle,
+          elapsedSec: bp.baseSec + elapsedDelta,
+          answeredCount: ans,
+          totalCount: totalQ,
+          liveScore: bp.score,
+          violationCount: bp.vio,
+          awaySec: bp.awaySec > 0 ? bp.awaySec + elapsedDelta : 0,
+          isSim: true
+        };
+      });
+
+      const submitted = submittedBlueprints.map((bp, i) => {
+        const stu = pool[(workingBlueprints.length + i) % Math.max(1, pool.length)] || {
+          id: 'sim-s-' + i,
+          accountId: '271217' + String(i + 20).padStart(2, '0'),
+          name: 'Học sinh nộp ' + (i + 1),
+          className: '12A17'
+        };
+        return {
+          studentId: stu.id,
+          accountId: stu.accountId,
+          studentName: stu.name,
+          className: stu.className || '12A17',
+          examTitle,
+          elapsedSec: bp.sec,
+          score: bp.score,
+          violationCount: bp.vio,
+          time: new Date().toTimeString().slice(0, 5),
+          date: Store.getToday(),
+          isSim: true
+        };
+      });
+
+      return { working, submitted };
+    };
+
+    function populateLiveMonitorFilters() {
+      const st = Store.getState();
+      const exams = st.customExams || [];
+      const examSel = $('#lmExamSelect');
+      if (examSel) {
+        const opts = [
+          ...exams.map((ex) => ({
+            key: 'custom-exam-' + ex.id,
+            title: ex.title,
+            totalQ: (ex.part1 || []).length + (ex.part2 || []).length + (ex.part3 || []).length
+          })),
+          { key: 'all', title: 'Tất cả bài kiểm tra / đề thi', totalQ: 28 }
+        ];
+        if (!lmState.examKey || !opts.some((o) => o.key === lmState.examKey)) {
+          lmState.examKey = opts[0].key;
+        }
+        examSel.innerHTML = opts
+          .map((o) => `<option value="${esc(o.key)}" ${o.key === lmState.examKey ? 'selected' : ''}>${esc(o.title)}</option>`)
+          .join('');
+      }
+
+      const clsSel = $('#lmClassSelect');
+      if (clsSel) {
+        const classes = Store.getUniqueClasses();
+        clsSel.innerHTML =
+          `<option value="all" ${lmState.classFilter === 'all' ? 'selected' : ''}>Tất cả lớp</option>` +
+          classes
+            .map((c) => `<option value="${esc(c)}" ${lmState.classFilter === c ? 'selected' : ''}>Lớp ${esc(c)}</option>`)
+            .join('');
+      }
+    }
+
+    function openLmStudentDetail(item, isSubmitted) {
+      const drawer = $('#lmDetailDrawer');
+      const nameEl = $('#lmDetailName');
+      const bodyEl = $('#lmDetailBody');
+      if (!drawer || !nameEl || !bodyEl) return;
+      nameEl.textContent = `${item.studentName} (${item.className})`;
+      const st = Store.getState();
+      const vios = (st.examViolations || []).filter(
+        (v) => v.studentId === item.studentId || (item.accountId && v.accountId === item.accountId)
+      );
+      bodyEl.innerHTML = `
+        <div class="lm-detail-grid">
+          <div><span>Mã ID</span><strong>${esc(item.accountId || '—')}</strong></div>
+          <div><span>Lớp</span><strong>${esc(item.className)}</strong></div>
+          <div><span>Trạng thái</span><strong>${isSubmitted ? '✅ Đã nộp bài' : item.awaySec > 0 ? '⚠️ Đang rời trang' : '🟢 Đang làm bài'}</strong></div>
+          <div><span>Thời gian</span><strong>${formatElapsedShort(item.elapsedSec)}</strong></div>
+          <div><span>${isSubmitted ? 'Điểm chính thức' : 'Điểm tạm tính'}</span><strong class="${(isSubmitted ? item.score : item.liveScore) >= 5 ? 'is-pass' : 'is-low'}">${formatScoreTwo(isSubmitted ? item.score : item.liveScore)} / 10</strong></div>
+          <div><span>Số lần phạm quy</span><strong class="${(item.violationCount || 0) > 0 ? 'is-low' : 'is-pass'}">${item.violationCount || 0} lần</strong></div>
+        </div>
+        ${
+          !isSubmitted
+            ? `<div class="lm-detail-note">Tiến độ hiện tại: <strong>${item.answeredCount}/${item.totalCount} câu (${Math.round((item.answeredCount / Math.max(1, item.totalCount)) * 100)}%)</strong> · Đề: ${esc(item.examTitle || '')}</div>`
+            : `<div class="lm-detail-note">Đề thi: <strong>${esc(item.examTitle || '')}</strong>${item.time ? ` · Nộp lúc ${esc(item.time)} (${formatDateVN(item.date)})` : ''}</div>`
+        }
+        ${
+          vios.length && !item.isSim
+            ? `<div class="lm-detail-vios">
+                <strong>🚨 Nhật ký vi phạm ghi nhận:</strong>
+                <ul>${vios
+                  .slice(0, 5)
+                  .map((v) => `<li><strong>${esc(v.lastTime || '')}</strong> — ${esc((v.events && v.events[0] && v.events[0].reason) || 'Chuyển tab / rời màn hình')} (${v.count} lần)</li>`)
+                  .join('')}</ul>
+              </div>`
+            : ''
+        }
+        ${item.isSim ? '<p class="muted small" style="margin:10px 0 0;">* Đang hiển thị ở chế độ Xem thử mô phỏng phòng thi.</p>' : ''}
+      `;
+      drawer.classList.remove('hidden');
+    }
+
+    function renderLiveMonitorBoard() {
+      if (!lmState.open) return;
+      Store.reloadFromStorage();
+      const st = Store.getState();
+      const clockEl = $('#lmClockTime');
+      if (clockEl) {
+        const now = new Date();
+        clockEl.textContent = [now.getHours(), now.getMinutes(), now.getSeconds()]
+          .map((n) => String(n).padStart(2, '0'))
+          .join(':');
+      }
+
+      const shell = $('#liveMonitorShell');
+      if (shell) shell.dataset.theme = lmState.theme;
+      const themeBtn = $('#lmThemeToggleBtn');
+      if (themeBtn) themeBtn.textContent = lmState.theme === 'dark' ? '☀️ NỀN SÁNG' : '🌙 NỀN TỐI';
+      const simBtn = $('#lmSimToggleBtn');
+      if (simBtn) {
+        simBtn.classList.toggle('is-active', lmState.simMode);
+        simBtn.textContent = lmState.simMode ? '📡 Về dữ liệu thực' : '👁️ Xem thử lớp thi';
+      }
+      const modeHint = $('#lmModeHint');
+      if (modeHint) {
+        modeHint.textContent = lmState.simMode
+          ? 'Chế độ xem thử mô phỏng (không ảnh hưởng dữ liệu thật)'
+          : 'Dữ liệu thực trực tiếp từ phiên thi & bảng điểm';
+      }
+
+      const exams = st.customExams || [];
+      const selectedExamObj = exams.find((ex) => 'custom-exam-' + ex.id === lmState.examKey) || null;
+      const activeTitle = selectedExamObj ? selectedExamObj.title : 'Tất cả bài kiểm tra / đề thi';
+      const activeTotalQ = selectedExamObj
+        ? (selectedExamObj.part1 || []).length + (selectedExamObj.part2 || []).length + (selectedExamObj.part3 || []).length
+        : 28;
+
+      let workingRows = [];
+      let submittedRows = [];
+
+      if (lmState.simMode) {
+        const sim = buildSimulatedMonitorData(activeTitle, activeTotalQ);
+        workingRows = sim.working;
+        submittedRows = sim.submitted;
+      } else {
+        const nowTs = Date.now();
+        const studentsMap = new Map((st.students || []).map((s) => [s.id, s]));
+        const rawLive = (st.liveSessions || []).filter((s) => {
+          if (s.status !== 'in_progress') return false;
+          if (lmState.examKey && lmState.examKey !== 'all' && s.examKey !== lmState.examKey) return false;
+          return true;
+        });
+        workingRows = rawLive.map((s) => {
+          const stu = studentsMap.get(s.studentId);
+          return {
+            studentId: s.studentId,
+            accountId: s.accountId || (stu ? stu.accountId : ''),
+            studentName: s.studentName || (stu ? stu.name : 'Học sinh'),
+            className: s.className || (stu ? stu.className : '12A15'),
+            examTitle: s.examTitle || activeTitle,
+            elapsedSec: Math.max(1, Math.floor((nowTs - (s.startedAt || nowTs)) / 1000)),
+            answeredCount: s.answeredCount || 0,
+            totalCount: s.totalCount || activeTotalQ,
+            liveScore: Number(s.liveScore || 0),
+            violationCount: Number(s.violationCount || 0),
+            awaySec: s.leftTabSince ? Math.max(1, Math.floor((nowTs - s.leftTabSince) / 1000)) : 0,
+            isSim: false
+          };
+        });
+
+        const rawLogs = (st.examLogs || []).filter((lg) => {
+          if (lmState.examKey && lmState.examKey !== 'all') {
+            if (lg.examKey === lmState.examKey) return true;
+            if (selectedExamObj && lg.examTitle === selectedExamObj.title) return true;
+            return false;
+          }
+          return true;
+        });
+        // Gộp lấy lần nộp gần nhất của mỗi học sinh trong đề đang xem
+        const seenSub = new Set();
+        rawLogs.forEach((lg) => {
+          const key = lg.studentId || lg.accountId;
+          if (!key || seenSub.has(key)) return;
+          seenSub.add(key);
+          const stu = studentsMap.get(lg.studentId) || (st.students || []).find((x) => String(x.accountId) === String(lg.accountId));
+          submittedRows.push({
+            studentId: lg.studentId,
+            accountId: lg.accountId || (stu ? stu.accountId : ''),
+            studentName: stu ? stu.name : 'Học sinh',
+            className: stu ? stu.className : '12A15',
+            examTitle: lg.examTitle || activeTitle,
+            elapsedSec: Number(lg.elapsedSec || 60),
+            score: Number(lg.score || 0),
+            violationCount: Number(lg.violationCount || 0),
+            time: lg.time || '',
+            date: lg.date || '',
+            isSim: false
+          });
+        });
+      }
+
+      if (lmState.classFilter && lmState.classFilter !== 'all') {
+        workingRows = workingRows.filter((r) => r.className === lmState.classFilter);
+        submittedRows = submittedRows.filter((r) => r.className === lmState.classFilter);
+      }
+
+      // Sắp xếp: ưu tiên học sinh có vi phạm hoặc tiến độ cao dễ quan sát
+      workingRows.sort((a, b) => b.liveScore - a.liveScore || b.answeredCount - a.answeredCount);
+
+      const totalEntered = workingRows.length + submittedRows.length;
+      if ($('#lmCountEntered')) $('#lmCountEntered').textContent = String(totalEntered);
+      if ($('#lmCountWorking')) $('#lmCountWorking').textContent = String(workingRows.length);
+      if ($('#lmCountSubmitted')) $('#lmCountSubmitted').textContent = String(submittedRows.length);
+      if ($('#lmWorkingHeadingCnt')) $('#lmWorkingHeadingCnt').textContent = String(workingRows.length);
+      if ($('#lmSubmittedHeadingCnt')) $('#lmSubmittedHeadingCnt').textContent = String(submittedRows.length);
+
+      const gridEl = $('#lmWorkingGrid');
+      if (gridEl) {
+        if (!workingRows.length) {
+          gridEl.innerHTML = `
+            <div class="lm-empty-state">
+              <div class="lm-empty-ico">📡</div>
+              <h4>Chưa có học sinh nào đang làm bài trực tiếp</h4>
+              <p>Khi học sinh mở tab <strong>Đề thi</strong> và bắt đầu chọn đáp án trên trình duyệt, thẻ tiến độ <strong>LIVE</strong>, thời gian làm bài và cảnh báo <strong>RỜI TRANG / LỖI</strong> sẽ hiện ngay tại đây.</p>
+              <button class="btn btn-primary btn-sm" id="lmEmptySimBtn" type="button">👁️ Xem thử phòng thi đang có 22 học sinh</button>
+            </div>`;
+          $('#lmEmptySimBtn', gridEl)?.addEventListener('click', () => {
+            lmState.simMode = true;
+            lmState.simAnchorTs = Date.now();
+            renderLiveMonitorBoard();
+          });
+        } else {
+          gridEl.innerHTML = workingRows
+            .map((r, idx) => {
+              const pct = Math.min(100, Math.round((r.answeredCount / Math.max(1, r.totalCount)) * 100));
+              const isAway = r.awaySec > 0;
+              const hasVio = (r.violationCount || 0) > 0;
+              const cardCls = hasVio ? 'has-violation' : isAway ? 'is-away' : '';
+              return `
+                <article class="lm-stu-card ${cardCls}" data-lm-widx="${idx}" title="Nhấn để xem chi tiết học sinh">
+                  <div class="lm-stu-top">
+                    <span class="lm-cls-badge ${hasVio ? 'is-danger' : ''}">${esc(r.className)}</span>
+                    <div class="lm-stu-info">
+                      <strong class="lm-stu-name">${esc(r.studentName.toUpperCase())}</strong>
+                      <div class="lm-stu-time-row">
+                        <span>⏱ ${formatElapsedShort(r.elapsedSec)}</span>
+                        ${!isAway ? '<span class="lm-badge-live">● LIVE</span>' : ''}
+                      </div>
+                      <div class="lm-stu-status-row">
+                        ${
+                          isAway
+                            ? `<span class="lm-badge-away">↪ RỜI TRANG (${r.awaySec}s)</span>`
+                            : '<span class="lm-badge-working">● ĐANG LÀM BÀI</span>'
+                        }
+                        ${hasVio ? `<span class="lm-badge-error">⚠ LỖI: ${r.violationCount}</span>` : ''}
+                      </div>
+                    </div>
+                  </div>
+                  <div class="lm-stu-metrics">
+                    <span class="lm-m-q">${r.answeredCount}/${r.totalCount} CÂU</span>
+                    <span class="lm-m-score">ĐIỂM: ${formatScoreTwo(r.liveScore)}</span>
+                    <span class="lm-m-pct">${pct}%</span>
+                  </div>
+                  <div class="lm-progress-track">
+                    <div class="lm-progress-fill ${hasVio ? 'is-danger' : isAway ? 'is-away' : ''}" style="width:${pct}%"></div>
+                  </div>
+                </article>`;
+            })
+            .join('');
+          $$('[data-lm-widx]', gridEl).forEach((card) => {
+            card.addEventListener('click', () => {
+              const item = workingRows[Number(card.dataset.lmWidx)];
+              if (item) openLmStudentDetail(item, false);
+            });
+          });
+        }
+      }
+
+      const subEl = $('#lmSubmittedList');
+      if (subEl) {
+        if (!submittedRows.length) {
+          subEl.innerHTML = '<div class="lm-sub-empty">Chưa có bài nộp nào cho đề này.</div>';
+        } else {
+          subEl.innerHTML = submittedRows
+            .map((r, idx) => {
+              const isPass = r.score >= 5;
+              return `
+                <div class="lm-sub-card">
+                  <div class="lm-sub-left">
+                    <strong class="lm-sub-name">${esc(r.studentName.toUpperCase())}</strong>
+                    <div class="lm-sub-meta">
+                      <span class="lm-cls-mini">${esc(r.className)}</span>
+                      <span>⏱ ${formatElapsedShort(r.elapsedSec)}</span>
+                      ${r.violationCount > 0 ? `<span class="lm-sub-vio">⚠ Lỗi: ${r.violationCount}</span>` : ''}
+                    </div>
+                  </div>
+                  <div class="lm-sub-right">
+                    <strong class="lm-sub-score ${isPass ? 'is-pass' : 'is-low'}">${formatScoreTwo(r.score)}</strong>
+                    <button class="lm-eye-btn" data-lm-sidx="${idx}" type="button" title="Xem chi tiết bài làm">
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                    </button>
+                  </div>
+                </div>`;
+            })
+            .join('');
+          $$('[data-lm-sidx]', subEl).forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const item = submittedRows[Number(btn.dataset.lmSidx)];
+              if (item) openLmStudentDetail(item, true);
+            });
+          });
+        }
+      }
+    }
+
+    function openLiveMonitorModal() {
+      const modal = $('#liveMonitorModal');
+      if (!modal) return;
+      lmState.open = true;
+      lmState.simAnchorTs = Date.now();
+      populateLiveMonitorFilters();
+      modal.classList.remove('hidden');
+      document.body.style.overflow = 'hidden';
+      renderLiveMonitorBoard();
+      if (lmState.timerId) clearInterval(lmState.timerId);
+      lmState.timerId = setInterval(() => {
+        if (lmState.open) renderLiveMonitorBoard();
+      }, 1000);
+    }
+
+    function closeLiveMonitorModal() {
+      lmState.open = false;
+      $('#liveMonitorModal')?.classList.add('hidden');
+      $('#lmDetailDrawer')?.classList.add('hidden');
+      document.body.style.overflow = '';
+      if (lmState.timerId) {
+        clearInterval(lmState.timerId);
+        lmState.timerId = null;
+      }
+    }
+
+    $('#openLiveMonitorHeaderBtn')?.addEventListener('click', openLiveMonitorModal);
+    $('#openLiveMonitorTabBtn')?.addEventListener('click', openLiveMonitorModal);
+    $('#openLiveMonitorQuickBtn')?.addEventListener('click', () => {
+      $('#accountPanel')?.classList.add('hidden');
+      openLiveMonitorModal();
+    });
+    $('#closeLiveMonitorBtn')?.addEventListener('click', closeLiveMonitorModal);
+    $('#closeLmDetailBtn')?.addEventListener('click', () => {
+      $('#lmDetailDrawer')?.classList.add('hidden');
+    });
+    $('#lmDetailDrawer')?.addEventListener('click', (e) => {
+      if (e.target.id === 'lmDetailDrawer') $('#lmDetailDrawer').classList.add('hidden');
+    });
+    $('#lmThemeToggleBtn')?.addEventListener('click', () => {
+      lmState.theme = lmState.theme === 'dark' ? 'light' : 'dark';
+      renderLiveMonitorBoard();
+    });
+    $('#lmSimToggleBtn')?.addEventListener('click', () => {
+      lmState.simMode = !lmState.simMode;
+      lmState.simAnchorTs = Date.now();
+      renderLiveMonitorBoard();
+    });
+    $('#lmExamSelect')?.addEventListener('change', (e) => {
+      lmState.examKey = e.target.value;
+      renderLiveMonitorBoard();
+    });
+    $('#lmClassSelect')?.addEventListener('change', (e) => {
+      lmState.classFilter = e.target.value;
+      renderLiveMonitorBoard();
+    });
+    window.addEventListener('storage', () => {
+      if (lmState.open) renderLiveMonitorBoard();
+    });
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const liveCh = new BroadcastChannel('diali_live_monitor');
+        liveCh.onmessage = () => {
+          if (lmState.open) renderLiveMonitorBoard();
+        };
+      }
+    } catch (e) {}
 
     const exportPublishedWebData = () => {
       const payload = Store.buildPublishedPayload();
