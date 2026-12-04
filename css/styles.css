@@ -7616,8 +7616,12 @@ body {
 .exam-chip-btn {
   display: inline-flex !important;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   flex-wrap: wrap;
+  max-width: 100%;
+  white-space: normal !important;
+  text-align: left;
+  line-height: 1.35;
   padding: 9px 15px !important;
   border-radius: 12px !important;
   font-weight: 800 !important;
@@ -7674,4 +7678,112 @@ body {
   background: #ffffff;
   color: #146c43;
   border: 1px solid #86d3aa;
+}
+
+/* ==================== TAB ĐỀ THI TRÊN THANH CÔNG CỤ & THANH CHUYỂN NHANH 3 PHẦN ==================== */
+.header-inner {
+  gap: 10px !important;
+}
+
+.main-nav {
+  gap: 1px !important;
+  min-width: 0;
+}
+
+.main-nav .nav-link {
+  padding: 6px 7.5px !important;
+  font-size: 0.82rem !important;
+  white-space: nowrap;
+}
+
+.header-actions {
+  gap: 6px !important;
+  flex-shrink: 0;
+}
+
+.brand-sub {
+  font-size: 0.7rem !important;
+}
+
+.main-nav .nav-link-exam {
+  color: #c2410c !important;
+  font-weight: 800 !important;
+}
+
+.main-nav .nav-link-exam:hover {
+  background: #fff7ed !important;
+  color: #9a3412 !important;
+}
+
+.main-nav .nav-link-exam.active {
+  background: linear-gradient(135deg, #ea580c, #f97316) !important;
+  color: #ffffff !important;
+}
+
+.exam-chip-btn.is-selected-exam {
+  box-shadow: 0 0 0 3px rgba(234, 88, 12, 0.28), 0 4px 12px rgba(0, 0, 0, 0.08) !important;
+}
+
+.full-exam-part-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  margin: 12px 0 14px;
+  border-radius: 13px;
+  background: #ffffff;
+  border: 1.5px solid #dce8e1;
+}
+
+.fepn-label {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #14532d;
+  margin-right: 4px;
+}
+
+.fepn-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f2942;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.fepn-chip b {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #ffedd5;
+  color: #c2410c;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.fepn-chip:hover {
+  background: #fff7ed;
+  border-color: #fb923c;
+  color: #9a3412;
+}
+
+.full-exam-part-heading {
+  margin: 18px 0 10px;
+  padding: 10px 14px;
+  border-radius: 11px;
+  background: #f3f9f5;
+  border-left: 4px solid #ea580c;
+  color: #0b2e1f;
+  font-size: 1rem;
+  font-weight: 800;
+  scroll-margin-top: 84px;
 }

@@ -223,10 +223,10 @@
 
   // ==================== ROUTING & HEADER ====================
   function navigate(route) {
-    const valid = ['home', 'ly-thuyet', 'trac-nghiem', 'dung-sai', 'tra-loi-ngan', 'kho-hinh-anh', 'hoc-sinh', 'giao-vien'];
+    const valid = ['home', 'ly-thuyet', 'de-thi', 'trac-nghiem', 'dung-sai', 'tra-loi-ngan', 'kho-hinh-anh', 'hoc-sinh', 'giao-vien'];
     if (!valid.includes(route)) route = 'home';
     // Nếu học sinh đang trong chế độ thi thử 35 phút mà mở mục khác (VD: Lý thuyết, Atlat) -> báo đỏ phạm quy
-    if (ui.route === 'trac-nghiem' && route !== 'trac-nghiem' && isExamMonitoringActive()) {
+    if ((ui.route === 'trac-nghiem' || ui.route === 'de-thi') && route !== ui.route && isExamMonitoringActive()) {
       triggerExamViolation('Rời phòng thi sang mục khác để tra cứu tài liệu');
     }
     ui.route = route;
@@ -238,8 +238,9 @@
 
     // Đồng bộ thanh điều hướng dưới cùng trên điện thoại
     const mobileMap = {
-      'dung-sai': 'trac-nghiem',
-      'tra-loi-ngan': 'trac-nghiem',
+      'trac-nghiem': 'de-thi',
+      'dung-sai': 'de-thi',
+      'tra-loi-ngan': 'de-thi',
       'giao-vien': 'hoc-sinh'
     };
     const activeMb = mobileMap[route] || route;
@@ -2093,6 +2094,22 @@
     }
   }
 
+  function getStudentExamDoneInfo(ex) {
+    const st = Store.getState();
+    const curStudent = Store.getCurrentStudent();
+    if (!curStudent || !ex) return null;
+    const examLogs = st.examLogs || [];
+    const exKey = ex.id === '__builtin_mock__' ? 'mock-18-4-6' : 'custom-exam-' + ex.id;
+    const matched = examLogs.filter(
+      (lg) =>
+        (lg.studentId === curStudent.id || (curStudent.accountId && lg.accountId === curStudent.accountId)) &&
+        (lg.examKey === exKey || (lg.examTitle && lg.examTitle === ex.title))
+    );
+    if (!matched.length) return null;
+    const bestScore = matched.reduce((mx, r) => Math.max(mx, Number(r.score) || 0), 0);
+    return { count: matched.length, bestScore: Number(bestScore.toFixed(2)) };
+  }
+
   function renderTeacherExamsBanner() {
     const wrap = $('#teacherExamsBannerWrap');
     if (!wrap) return;
@@ -2102,20 +2119,6 @@
       wrap.innerHTML = '';
       return;
     }
-    const curStudent = Store.getCurrentStudent();
-    const examLogs = st.examLogs || [];
-    const getDoneInfo = (ex) => {
-      if (!curStudent) return null;
-      const exKey = 'custom-exam-' + ex.id;
-      const matched = examLogs.filter(
-        (lg) =>
-          (lg.studentId === curStudent.id || (curStudent.accountId && lg.accountId === curStudent.accountId)) &&
-          (lg.examKey === exKey || (lg.examTitle && lg.examTitle === ex.title))
-      );
-      if (!matched.length) return null;
-      const bestScore = matched.reduce((mx, r) => Math.max(mx, Number(r.score) || 0), 0);
-      return { count: matched.length, bestScore: Number(bestScore.toFixed(2)) };
-    };
 
     wrap.innerHTML = `
       <div class="teacher-exams-banner">
@@ -2129,7 +2132,7 @@
         <div class="exam-chip-list">
           ${exams
             .map((ex) => {
-              const doneInfo = getDoneInfo(ex);
+              const doneInfo = getStudentExamDoneInfo(ex);
               const isDone = Boolean(doneInfo);
               const statusTag = isDone
                 ? `<span class="exam-chip-badge is-done">✓ Đã làm · ${doneInfo.bestScore}đ</span>`
@@ -2146,16 +2149,123 @@
     $$('[data-start-custom-exam]', wrap).forEach((btn) => {
       btn.addEventListener('click', () => {
         const ex = (Store.getState().customExams || []).find((x) => x.id === btn.dataset.startCustomExam);
-        if (ex) startCustomWordExam(ex);
+        if (ex) startCustomWordExam(ex, true);
       });
     });
   }
 
+  function renderFullExamSelector() {
+    const wrap = $('#fullExamSelectorWrap');
+    if (!wrap) return;
+    const st = Store.getState();
+    const exams = st.customExams || [];
+    const activeId = ui.activeCustomExam ? ui.activeCustomExam.id : ui.isFullMock ? '__builtin_mock__' : '';
+
+    const mockDoneInfo = getStudentExamDoneInfo({ id: '__builtin_mock__', title: 'Đề thi thử TN THPT chuẩn 18–4–6 (35 phút)' });
+    const mockIsDone = Boolean(mockDoneInfo);
+
+    wrap.innerHTML = `
+      <div class="teacher-exams-banner full-exam-selector-card">
+        <div class="teacher-exams-head">
+          <strong>📚 Danh sách Đề thi trọn bộ 3 phần (${exams.length ? exams.length + ' đề giáo viên đăng' : 'Đề thi thử chuẩn 18–4–6'}):</strong>
+          <div class="exam-status-legend">
+            <span class="exam-legend-pill is-todo">● Chưa làm</span>
+            <span class="exam-legend-pill is-done">✓ Đã làm</span>
+          </div>
+        </div>
+        <div class="exam-chip-list">
+          ${exams
+            .map((ex) => {
+              const doneInfo = getStudentExamDoneInfo(ex);
+              const isDone = Boolean(doneInfo);
+              const isActive = activeId === ex.id;
+              const statusTag = isDone
+                ? `<span class="exam-chip-badge is-done">✓ Đã làm · ${doneInfo.bestScore}đ</span>`
+                : `<span class="exam-chip-badge is-todo">Chưa làm</span>`;
+              return `
+              <button class="btn btn-sm exam-chip-btn ${isDone ? 'exam-chip-done' : 'exam-chip-todo'} ${isActive ? 'is-selected-exam' : ''}" data-pick-full-exam="${esc(ex.id)}" type="button">
+                <span>${isDone ? '✅' : '📝'} ${esc(ex.title)} (Địa ${esc(ex.grade)} · ${ex.part1.length}-${ex.part2.length}-${ex.part3.length})</span>
+                ${statusTag}
+              </button>`;
+            })
+            .join('')}
+          ${
+            !exams.length
+              ? `<button class="btn btn-sm exam-chip-btn ${mockIsDone ? 'exam-chip-done' : 'exam-chip-todo'} ${activeId === '__builtin_mock__' ? 'is-selected-exam' : ''}" data-pick-full-exam="__builtin_mock__" type="button">
+                  <span>${mockIsDone ? '✅' : '🎯'} Đề thi thử TN THPT chuẩn Bộ GD (18-4-6)</span>
+                  ${mockIsDone ? `<span class="exam-chip-badge is-done">✓ Đã làm · ${mockDoneInfo.bestScore}đ</span>` : '<span class="exam-chip-badge is-todo">Chưa làm</span>'}
+                </button>`
+              : ''
+          }
+        </div>
+      </div>`;
+
+    $$('[data-pick-full-exam]', wrap).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.pickFullExam;
+        if (id === '__builtin_mock__') {
+          startMcqSession(true, true);
+        } else {
+          const ex = (Store.getState().customExams || []).find((x) => x.id === id);
+          if (ex) startCustomWordExam(ex, true);
+        }
+        renderFullExamSelector();
+      });
+    });
+  }
+
+  function renderFullExamPage() {
+    const exams = Store.getState().customExams || [];
+    const curStuId = Store.getCurrentStudent()?.id || '';
+    const studentChanged = ui.lastFullExamStudentId && ui.lastFullExamStudentId !== curStuId;
+    ui.lastFullExamStudentId = curStuId;
+    const needsLoad =
+      studentChanged ||
+      !ui.isFullMock ||
+      !ui.mcqList.length ||
+      (exams.length > 0 && (!ui.activeCustomExam || !exams.some((x) => x.id === ui.activeCustomExam.id)));
+
+    if (needsLoad) {
+      if (exams.length > 0) {
+        const firstUndone = exams.find((ex) => !getStudentExamDoneInfo(ex)) || exams[0];
+        startCustomWordExam(firstUndone, false);
+      } else {
+        startMcqSession(true, false);
+      }
+    } else {
+      renderMcqWorkspace();
+    }
+    renderFullExamSelector();
+  }
+
   const EXAM_DURATION_SEC = 35 * 60; // 35 phút cho mỗi đề thi
+
+  function getMcqWorkspaceEl() {
+    const isDeThi = ui.route === 'de-thi';
+    const activeEl = isDeThi ? $('#fullExamWorkspace') : $('#mcqWorkspace');
+    const otherEl = isDeThi ? $('#mcqWorkspace') : $('#fullExamWorkspace');
+    if (otherEl && otherEl.innerHTML) otherEl.innerHTML = '';
+    return activeEl;
+  }
+
+  function ensureExamTimerStarted() {
+    if (ui.mcqMode !== 'exam' || ui.mcqSubmitted || ui.mcqTimerId) return;
+    ui.mcqStartTime = Date.now();
+    ui.mcqTimerId = setInterval(() => {
+      ui.mcqTimeLeft--;
+      const tEl = $('#examTimerLabel');
+      if (tEl) tEl.textContent = formatTime(Math.max(0, ui.mcqTimeLeft));
+      if (ui.mcqTimeLeft <= 0) submitMcqExam();
+    }, 1000);
+    const pill = $('#examMonitorPill');
+    if (pill && ui.examViolationCount === 0) {
+      pill.textContent = '🛡️ Đang giám sát thi';
+    }
+  }
 
   function isExamMonitoringActive() {
     return (
-      ui.route === 'trac-nghiem' &&
+      (ui.route === 'trac-nghiem' || ui.route === 'de-thi') &&
       ui.mcqMode === 'exam' &&
       !ui.mcqSubmitted &&
       ui.mcqList.length > 0 &&
@@ -2207,7 +2317,8 @@
   }
 
   function updateViolationBannerInDom() {
-    const bar = $('.exam-bar', $('#mcqWorkspace'));
+    const ws = getMcqWorkspaceEl();
+    const bar = ws ? $('.exam-bar', ws) : null;
     if (bar && ui.examViolationCount > 0) {
       bar.classList.add('is-violation');
       const pill = $('#examMonitorPill');
@@ -2253,7 +2364,7 @@
     toast(`🚨 BÁO ĐỎ PHẠM QUY (${rec.count} lần)! Đã gửi báo cáo về Giáo viên để trừ điểm.`, 'warn');
   }
 
-  function startCustomWordExam(exam) {
+  function startCustomWordExam(exam, autoStartTimer = true) {
     stopMcqTimer();
     resetExamViolationState();
     ui.isFullMock = true;
@@ -2270,16 +2381,13 @@
     ui.mockTfList = exam.part2 || [];
     ui.mockSaList = exam.part3 || [];
     ui.mcqTimeLeft = EXAM_DURATION_SEC; // 35 phút mỗi đề
-    ui.mcqTimerId = setInterval(() => {
-      ui.mcqTimeLeft--;
-      const tEl = $('#examTimerLabel');
-      if (tEl) tEl.textContent = formatTime(Math.max(0, ui.mcqTimeLeft));
-      if (ui.mcqTimeLeft <= 0) submitMcqExam();
-    }, 1000);
+    if (autoStartTimer) {
+      ensureExamTimerStarted();
+    }
     renderMcqWorkspace();
   }
 
-  function startMcqSession(fullMock) {
+  function startMcqSession(fullMock, autoStartTimer = true) {
     stopMcqTimer();
     resetExamViolationState();
     ui.activeCustomExam = null;
@@ -2293,7 +2401,7 @@
     if (ui.isFullMock) {
       const custom12 = (Store.getState().customExams || []).find((ex) => String(ex.grade || '12') === '12') || (Store.getState().customExams || [])[0];
       if (custom12) {
-        startCustomWordExam(custom12);
+        startCustomWordExam(custom12, autoStartTimer);
         return;
       }
       ui.mcqMode = 'exam';
@@ -2302,12 +2410,9 @@
       ui.mockTfList = getAllTfQuestions().slice(0, 4); // 4 câu × 1.0đ = 4.0đ
       ui.mockSaList = getAllSaQuestions().slice(0, 6); // 6 câu × 0.25đ = 1.5đ
       ui.mcqTimeLeft = EXAM_DURATION_SEC; // 35 phút mỗi đề
-      ui.mcqTimerId = setInterval(() => {
-        ui.mcqTimeLeft--;
-        const tEl = $('#examTimerLabel');
-        if (tEl) tEl.textContent = formatTime(Math.max(0, ui.mcqTimeLeft));
-        if (ui.mcqTimeLeft <= 0) submitMcqExam();
-      }, 1000);
+      if (autoStartTimer) {
+        ensureExamTimerStarted();
+      }
     } else {
       const grade = $('#mcqGradeFilter').value;
       const topic = $('#mcqTopicFilter').value;
@@ -2318,14 +2423,9 @@
         if (level !== 'all' && q.level !== level) return false;
         return true;
       });
-      if (ui.mcqMode === 'exam' && ui.mcqList.length) {
+      if (ui.mcqMode === 'exam' && ui.mcqList.length && autoStartTimer) {
         ui.mcqTimeLeft = EXAM_DURATION_SEC; // 35 phút mỗi đề
-        ui.mcqTimerId = setInterval(() => {
-          ui.mcqTimeLeft--;
-          const tEl = $('#examTimerLabel');
-          if (tEl) tEl.textContent = formatTime(Math.max(0, ui.mcqTimeLeft));
-          if (ui.mcqTimeLeft <= 0) submitMcqExam();
-        }, 1000);
+        ensureExamTimerStarted();
       }
     }
     renderMcqWorkspace();
@@ -2879,6 +2979,7 @@
     );
     renderHeader();
     renderTeacherExamsBanner();
+    renderFullExamSelector();
     renderMcqWorkspace(scoreOn10, elapsedSec);
     renderMcqAnalytics();
 
@@ -2900,7 +3001,8 @@
   }
 
   function renderMcqWorkspace(finalScore = null, elapsedSec = 0) {
-    const ws = $('#mcqWorkspace');
+    const ws = getMcqWorkspaceEl();
+    if (!ws) return;
     if (!ui.mcqList.length) {
       ws.innerHTML = `
         <div class="card" style="text-align:center;padding:30px;">
@@ -2916,6 +3018,11 @@
     if (ui.mcqMode === 'exam' && !ui.mcqSubmitted) {
       const mockTitle = ui.activeCustomExam ? `📝 ${esc(ui.activeCustomExam.title)}` : '🎯 ĐỀ THI THỬ TN THPT CHUẨN 18–4–6 (35 PHÚT)';
       const hasVio = ui.examViolationCount > 0;
+      const monitorText = hasVio
+        ? `🚨 PHẠM QUY: ${ui.examViolationCount} lần`
+        : ui.mcqTimerId
+          ? '🛡️ Đang giám sát thi'
+          : '⏳ Sẵn sàng (tính giờ khi chọn đáp án)';
       html += `
         <div class="exam-bar ${hasVio ? 'is-violation' : ''}">
           <div>
@@ -2923,7 +3030,7 @@
             <div class="small" style="opacity:0.88;">${ui.isFullMock ? `Phần 1: ${ui.mcqList.length} TN (4,5đ) · Phần 2: ${(ui.mockTfList || TF).length} Đúng/Sai (4,0đ) · Phần 3: ${(ui.mockSaList || SA).length} Trả lời ngắn (1,5đ)` : `Số câu: ${ui.mcqList.length} câu · Không mở tab khác khi đang làm bài`}</div>
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <span class="exam-monitor-pill ${hasVio ? 'danger' : ''}" id="examMonitorPill">${hasVio ? `🚨 PHẠM QUY: ${ui.examViolationCount} lần` : '🛡️ Đang giám sát thi'}</span>
+            <span class="exam-monitor-pill ${hasVio ? 'danger' : ''}" id="examMonitorPill">${monitorText}</span>
             <span class="timer-pill" id="examTimerLabel">${formatTime(ui.mcqTimeLeft)}</span>
             <button class="btn btn-orange btn-sm" id="submitExamBtn" type="button">✔ Nộp bài</button>
           </div>
@@ -2939,6 +3046,21 @@
               </div>`
             : ''
         }</div>`;
+    }
+
+    if (ui.isFullMock) {
+      const tfLen = (ui.mockTfList && ui.mockTfList.length ? ui.mockTfList : TF).length;
+      const saLen = (ui.mockSaList && ui.mockSaList.length ? ui.mockSaList : SA).length;
+      const p1Done = ui.mcqList.filter((q) => ui.mcqAnswers[q.id] !== undefined).length;
+      const p2Done = (ui.mockTfList && ui.mockTfList.length ? ui.mockTfList : TF).filter((q) => Object.keys(ui.mockTfAnswers[q.id] || {}).length > 0).length;
+      const p3Done = (ui.mockSaList && ui.mockSaList.length ? ui.mockSaList : SA).filter((q) => String(ui.mockSaAnswers[q.id] || '').trim().length > 0).length;
+      html += `
+        <div class="full-exam-part-nav" aria-label="Chuyển nhanh giữa 3 phần trong cùng 1 đề thi">
+          <span class="fepn-label">📋 Trọn bộ 3 phần:</span>
+          <button class="fepn-chip" data-jump-part="examPart1Anchor" type="button"><b>P1</b> Trắc nghiệm (${p1Done}/${ui.mcqList.length})</button>
+          <button class="fepn-chip" data-jump-part="examPart2Anchor" type="button"><b>P2</b> Đúng/Sai (${p2Done}/${tfLen})</button>
+          <button class="fepn-chip" data-jump-part="examPart3Anchor" type="button"><b>P3</b> Trả lời ngắn (${p3Done}/${saLen})</button>
+        </div>`;
     }
 
     if (ui.mcqSubmitted && finalScore !== null) {
@@ -2960,7 +3082,7 @@
     }
 
     if (ui.isFullMock) {
-      html += `<h3 style="margin:14px 0 10px;">PHẦN 1. Trắc nghiệm nhiều phương án (${ui.mcqList.length} câu — 4,5 điểm)</h3>`;
+      html += `<h3 id="examPart1Anchor" class="full-exam-part-heading">PHẦN 1. Trắc nghiệm nhiều phương án (${ui.mcqList.length} câu — 4,5 điểm)</h3>`;
     }
 
     html += ui.mcqList
@@ -3012,7 +3134,7 @@
       const tfSource = ui.mockTfList && ui.mockTfList.length ? ui.mockTfList : TF;
       const saSource = ui.mockSaList && ui.mockSaList.length ? ui.mockSaList : SA;
 
-      html += `<h3 style="margin:20px 0 10px;">PHẦN 2. Trắc nghiệm Đúng / Sai (${tfSource.length} câu — 4,0 điểm)</h3>`;
+      html += `<h3 id="examPart2Anchor" class="full-exam-part-heading">PHẦN 2. Trắc nghiệm Đúng / Sai (${tfSource.length} câu — 4,0 điểm)</h3>`;
       html += tfSource.map((q, idx) => {
         const ansObj = ui.mockTfAnswers[q.id] || {};
         let correctC = 0;
@@ -3046,7 +3168,7 @@
           </div>`;
       }).join('');
 
-      html += `<h3 style="margin:20px 0 10px;">PHẦN 3. Trắc nghiệm trả lời ngắn (${saSource.length} câu — 1,5 điểm · Tối đa 4 kí tự)</h3>`;
+      html += `<h3 id="examPart3Anchor" class="full-exam-part-heading">PHẦN 3. Trắc nghiệm trả lời ngắn (${saSource.length} câu — 1,5 điểm · Tối đa 4 kí tự)</h3>`;
       html += saSource.map((q, idx) => {
         const val = String(ui.mockSaAnswers[q.id] || '').slice(0, 4);
         const ok = ui.mcqSubmitted && checkShortAnswer(q, val);
@@ -3085,9 +3207,17 @@
 
     ws.innerHTML = html;
 
+    $$('[data-jump-part]', ws).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = document.getElementById(btn.dataset.jumpPart);
+        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
+
     $$('.option-btn', ws).forEach((btn) => {
       btn.addEventListener('click', () => {
         if (ui.mcqSubmitted) return;
+        if (ui.mcqMode === 'exam') ensureExamTimerStarted();
         const qid = btn.dataset.qid;
         const oi = Number(btn.dataset.oi);
         ui.mcqAnswers[qid] = oi;
@@ -3104,6 +3234,8 @@
 
     $$('[data-mock-tf]', ws).forEach((btn) => {
       btn.addEventListener('click', () => {
+        if (ui.mcqSubmitted) return;
+        if (ui.mcqMode === 'exam') ensureExamTimerStarted();
         const qid = btn.dataset.mockTf;
         if (!ui.mockTfAnswers[qid]) ui.mockTfAnswers[qid] = {};
         ui.mockTfAnswers[qid][btn.dataset.key] = btn.dataset.val === 'true';
@@ -3113,6 +3245,8 @@
 
     $$('[data-mock-sa]', ws).forEach((inp) => {
       inp.addEventListener('input', () => {
+        if (ui.mcqSubmitted) return;
+        if (ui.mcqMode === 'exam') ensureExamTimerStarted();
         if (inp.value.length > 4) inp.value = inp.value.slice(0, 4);
         ui.mockSaAnswers[inp.dataset.mockSa] = inp.value;
         const cnt = ws.querySelector(`[data-mock-sa-cnt="${inp.dataset.mockSa}"]`);
@@ -4610,8 +4744,11 @@
         b.addEventListener('click', () => {
           const ex = (st.customExams || []).find((x) => x.id === b.dataset.runCustomExam);
           if (ex) {
-            navigate('trac-nghiem');
-            startCustomWordExam(ex);
+            ui.activeCustomExam = ex;
+            ui.isFullMock = true;
+            navigate('de-thi');
+            startCustomWordExam(ex, true);
+            renderFullExamSelector();
           }
         });
       });
@@ -5374,6 +5511,8 @@
     else if (ui.route === 'ly-thuyet') {
       if (Store.getState().role === 'student') Store.markDailyActivity('studiedTheory');
       renderTheory();
+    } else if (ui.route === 'de-thi') {
+      renderFullExamPage();
     } else if (ui.route === 'trac-nghiem') {
       renderTeacherExamsBanner();
       populateMcqTopics();
