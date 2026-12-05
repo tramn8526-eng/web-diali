@@ -5061,6 +5061,9 @@
 
     // Sub 4: Per-class detailed reports (Lý thuyết · Điểm danh · Làm bài kiểm tra)
     renderTeacherClassReports(classes);
+    // Sub 5 & 6: Sổ điểm lớp & Kho Game học tập
+    renderTeacherGradebook(classes);
+    renderTeacherGames();
 
     // Sub 4: Reports charts
     $('#teacherClassProgressChart').innerHTML = classes
@@ -5125,6 +5128,540 @@
       renderNotifications();
       toast(`Đã gửi nhắc nhở tới ${r.student.name}!`, 'success');
     });
+  }
+
+  // ==================== SỔ ĐIỂM LỚP & ĐỒNG BỘ FILE KẾT QUẢ ĐỀ KIỂM TRA ====================
+  function calcGradebookAvg(row) {
+    if (!row) return null;
+    const cols = Store.GRADEBOOK_COLS || [];
+    let sum = 0;
+    let weightSum = 0;
+    cols.forEach((c) => {
+      const val = row[c.key];
+      if (val !== '' && val !== null && val !== undefined && !Number.isNaN(Number(val))) {
+        sum += Number(val) * c.weight;
+        weightSum += c.weight;
+      }
+    });
+    if (!weightSum) return null;
+    return Number((sum / weightSum).toFixed(1));
+  }
+
+  function renderTeacherGradebook(classes) {
+    const clsSel = $('#gbClassSelect');
+    const fileSel = $('#gbExamFileSelect');
+    const wrap = $('#gbTableWrap');
+    if (!clsSel || !fileSel || !wrap) return;
+
+    const st = Store.getState();
+    const classList = classes && classes.length ? classes : Store.getUniqueClasses();
+    if (!ui.gbClass || (ui.gbClass !== 'all' && !classList.includes(ui.gbClass))) {
+      const firstWithStudents = classList.find((cl) => (st.students || []).some((s) => s.className === cl));
+      ui.gbClass = firstWithStudents || classList[0] || 'all';
+    }
+    clsSel.innerHTML =
+      classList
+        .map((c) => {
+          const cnt = (st.students || []).filter((s) => s.className === c).length;
+          return `<option value="${esc(c)}" ${ui.gbClass === c ? 'selected' : ''}>Lớp ${esc(c)} (${cnt} HS)</option>`;
+        })
+        .join('') +
+      `<option value="all" ${ui.gbClass === 'all' ? 'selected' : ''}>Tất cả các lớp (${(st.students || []).length} HS)</option>`;
+
+    const examFiles = Store.getExamResultFiles();
+    const filesBadge = $('#gbSavedFilesBadge');
+    if (filesBadge) filesBadge.textContent = `${examFiles.length} file kết quả đề`;
+
+    if (!ui.gbSelectedExamKey || !examFiles.some((f) => f.examKey === ui.gbSelectedExamKey)) {
+      const firstWithSub = examFiles.find((f) => f.count > 0);
+      ui.gbSelectedExamKey = (firstWithSub || examFiles[0] || { examKey: '' }).examKey;
+    }
+
+    if (!examFiles.length) {
+      fileSel.innerHTML = '<option value="">Chưa có file đề kiểm tra nào</option>';
+    } else {
+      fileSel.innerHTML = examFiles
+        .map(
+          (f) =>
+            `<option value="${esc(f.examKey)}" ${f.examKey === ui.gbSelectedExamKey ? 'selected' : ''}>📄 ${esc(f.examTitle)} (${f.count} HS đã nộp)</option>`
+        )
+        .join('');
+    }
+
+    const stripEl = $('#gbExamFilesStrip');
+    if (stripEl) {
+      if (!examFiles.length) {
+        stripEl.innerHTML = '<span class="muted small">Khi học sinh ấn Nộp bài ở bất kỳ đề kiểm tra nào, hệ thống tự động tạo 1 file kết quả tại đây.</span>';
+      } else {
+        stripEl.innerHTML = `
+          <span class="gb-files-label">📂 File kết quả đã tự lưu:</span>
+          ${examFiles
+            .map(
+              (f) => `
+              <button class="gb-file-chip ${f.examKey === ui.gbSelectedExamKey ? 'active' : ''}" data-gb-pick-file="${esc(f.examKey)}" type="button" title="${esc(f.fileName)}">
+                <span>📄 ${esc(f.fileName)}</span>
+                <b>${f.count} HS</b>
+              </button>`
+            )
+            .join('')}`;
+        $$('[data-gb-pick-file]', stripEl).forEach((btn) => {
+          btn.addEventListener('click', () => {
+            ui.gbSelectedExamKey = btn.dataset.gbPickFile;
+            renderTeacherGradebook(classList);
+          });
+        });
+      }
+    }
+
+    const q = stripAccents(ui.gbSearch || '');
+    const classStudents = (st.students || []).filter((s) => ui.gbClass === 'all' || s.className === ui.gbClass);
+    const visible = classStudents.filter((s) => !q || stripAccents(`${s.name} ${s.accountId} ${s.className}`).includes(q));
+    const cols = Store.GRADEBOOK_COLS;
+
+    const scoredStudents = classStudents.filter((s) => {
+      const r = Store.getGradebookRow(s);
+      return cols.some((c) => r[c.key] !== '' && r[c.key] !== null && r[c.key] !== undefined);
+    }).length;
+
+    const titleEl = $('#gbTableTitle');
+    if (titleEl) titleEl.textContent = ui.gbClass === 'all' ? '📒 Sổ điểm tất cả các lớp' : `📒 Sổ điểm lớp ${ui.gbClass}`;
+    const sumEl = $('#gbTableSummary');
+    if (sumEl) {
+      sumEl.textContent = `Tổng ${classStudents.length} học sinh · Đã có điểm: ${scoredStudents}/${classStudents.length} HS · Nhấp ô điểm để chỉnh tay hoặc ấn Đồng bộ từ file đề.`;
+    }
+
+    if (!visible.length) {
+      wrap.innerHTML = '<p class="muted small" style="padding:14px 4px;">Không có học sinh nào trong lớp này.</p>';
+      return;
+    }
+
+    const syncedSet = new Set(ui.gbLastSyncedKeys || []);
+    const syncedCol = ui.gbLastSyncedCol || '';
+
+    wrap.innerHTML = `
+      <table class="gb-table">
+        <thead>
+          <tr class="gb-head-top">
+            <th rowspan="2" class="gb-col-stt">STT</th>
+            <th rowspan="2" class="gb-col-name">HỌ VÀ TÊN</th>
+            <th colspan="${cols.length}" class="gb-col-group">ĐIỂM SỐ</th>
+            <th rowspan="2" class="gb-col-avg">ĐTB</th>
+          </tr>
+          <tr class="gb-head-sub">
+            ${cols.map((c) => `<th class="gb-col-score ${c.key === 'gk' || c.key === 'ck' ? 'is-major' : ''}">${esc(c.label)}</th>`).join('')}
+          </tr>
+        </thead>
+        <tbody>
+          ${visible
+            .map((s, idx) => {
+              const stuKey = String(s.accountId || s.id);
+              const row = Store.getGradebookRow(s);
+              const avg = calcGradebookAvg(row);
+              const avgCls = avg === null ? '' : avg >= 5 ? 'is-pass' : 'is-low';
+              return `
+                <tr>
+                  <td class="gb-td-stt">${esc(s.stt || String(idx + 1).padStart(2, '0'))}</td>
+                  <td class="gb-td-name">
+                    <strong>${esc(s.name)}</strong>
+                    <small>${esc(s.className)} · ID: ${esc(s.accountId)}</small>
+                  </td>
+                  ${cols
+                    .map((c) => {
+                      const val = row[c.key];
+                      const hasVal = val !== '' && val !== null && val !== undefined;
+                      const isJustSynced = syncedCol === c.key && syncedSet.has(stuKey);
+                      const scoreTone = hasVal ? (Number(val) >= 5 ? 'is-pass' : 'is-low') : '';
+                      return `
+                        <td class="gb-td-score ${c.key === 'gk' || c.key === 'ck' ? 'is-major' : ''} ${isJustSynced ? 'is-just-synced' : ''}">
+                          <input
+                            type="text"
+                            inputmode="decimal"
+                            class="gb-score-input ${scoreTone}"
+                            data-gb-stu="${esc(stuKey)}"
+                            data-gb-col="${esc(c.key)}"
+                            value="${hasVal ? esc(String(val)) : ''}"
+                            placeholder="—"
+                            aria-label="${esc(c.label)} của ${esc(s.name)}"
+                          />
+                        </td>`;
+                    })
+                    .join('')}
+                  <td class="gb-td-avg ${avgCls}" data-gb-avg="${esc(stuKey)}">${avg !== null ? avg.toFixed(1) : '—'}</td>
+                </tr>`;
+            })
+            .join('')}
+        </tbody>
+      </table>`;
+
+    $$('.gb-score-input', wrap).forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const stuKey = inp.dataset.gbStu;
+        const colKey = inp.dataset.gbCol;
+        const ok = Store.setGradebookCell(stuKey, colKey, inp.value);
+        if (!ok) {
+          toast('Vui lòng nhập điểm hợp lệ từ 0 đến 10.', 'warn');
+          const stu = (Store.getState().students || []).find((x) => String(x.accountId || x.id) === stuKey);
+          inp.value = stu ? String(Store.getGradebookRow(stu)[colKey] ?? '') : '';
+          return;
+        }
+        const stu = (Store.getState().students || []).find((x) => String(x.accountId || x.id) === stuKey);
+        const row = Store.getGradebookRow(stu);
+        const val = row[colKey];
+        inp.value = val !== '' && val !== null && val !== undefined ? String(val) : '';
+        inp.classList.toggle('is-pass', inp.value !== '' && Number(val) >= 5);
+        inp.classList.toggle('is-low', inp.value !== '' && Number(val) < 5);
+        const avg = calcGradebookAvg(row);
+        const avgEl = wrap.querySelector(`[data-gb-avg="${stuKey}"]`);
+        if (avgEl) {
+          avgEl.textContent = avg !== null ? avg.toFixed(1) : '—';
+          avgEl.className = 'gb-td-avg ' + (avg === null ? '' : avg >= 5 ? 'is-pass' : 'is-low');
+        }
+      });
+    });
+  }
+
+  function exportGradebookExcel() {
+    const st = Store.getState();
+    const cls = ui.gbClass || 'all';
+    const students = (st.students || []).filter((s) => cls === 'all' || s.className === cls);
+    if (!students.length) return toast('Lớp hiện tại chưa có học sinh để tải sổ điểm.', 'warn');
+
+    const cols = Store.GRADEBOOK_COLS;
+    const today = Store.getToday();
+    const title = cls === 'all' ? 'SỔ ĐIỂM MÔN ĐỊA LÍ THPT — TẤT CẢ CÁC LỚP' : `SỔ ĐIỂM MÔN ĐỊA LÍ — LỚP ${cls}`;
+    const filename = `So_Diem_${cls === 'all' ? 'Tat_ca_lop' : 'Lop_' + cls}_${today}.xls`;
+
+    const html = `
+      <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">
+      <head><meta charset="UTF-8"/></head>
+      <body>
+        <h3 style="font-family:Arial,sans-serif;color:#14532d;">${esc(title)}</h3>
+        <p style="font-family:Arial,sans-serif;font-size:12px;">GV: Nguyễn Thị Ngọc Trâm · Ngày xuất: ${formatDateVN(today)} · Sĩ số: ${students.length} học sinh</p>
+        <table border="1" style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:12px;">
+          <thead>
+            <tr style="background:#1e6b48;color:#ffffff;font-weight:bold;text-align:center;">
+              <th rowspan="2" style="padding:6px;">STT</th>
+              <th rowspan="2" style="padding:6px;">HỌ VÀ TÊN</th>
+              <th rowspan="2" style="padding:6px;">LỚP</th>
+              <th colspan="${cols.length}" style="padding:6px;background:#ea580c;">ĐIỂM SỐ</th>
+              <th rowspan="2" style="padding:6px;background:#0f766e;">ĐTB</th>
+            </tr>
+            <tr style="background:#ffedd5;color:#7c2d12;font-weight:bold;text-align:center;">
+              ${cols.map((c) => `<th style="padding:6px;">${esc(c.label)}</th>`).join('')}
+            </tr>
+          </thead>
+          <tbody>
+            ${students
+              .map((s, idx) => {
+                const row = Store.getGradebookRow(s);
+                const avg = calcGradebookAvg(row);
+                return `
+                  <tr>
+                    <td style="text-align:center;mso-number-format:'\\@';">${esc(s.stt || String(idx + 1).padStart(2, '0'))}</td>
+                    <td style="padding:4px 8px;">${esc(s.name)}</td>
+                    <td style="text-align:center;">${esc(s.className)}</td>
+                    ${cols
+                      .map((c) => {
+                        const v = row[c.key];
+                        return `<td style="text-align:center;">${v !== '' && v !== null && v !== undefined ? esc(String(v)) : ''}</td>`;
+                      })
+                      .join('')}
+                    <td style="text-align:center;font-weight:bold;">${avg !== null ? avg.toFixed(1) : ''}</td>
+                  </tr>`;
+              })
+              .join('')}
+          </tbody>
+        </table>
+      </body></html>`;
+
+    const blob = new Blob(['\uFEFF' + html], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast(`⬇️ Đã tải Sổ điểm: ${filename}`, 'success');
+  }
+
+  function exportSingleExamResultFile() {
+    const examKey = $('#gbExamFileSelect')?.value || ui.gbSelectedExamKey;
+    const files = Store.getExamResultFiles();
+    const file = files.find((f) => f.examKey === examKey);
+    if (!file) return toast('Chưa có file kết quả đề thi để tải.', 'warn');
+    const st = Store.getState();
+    const cls = ui.gbClass || 'all';
+    const students = (st.students || []).filter((s) => cls === 'all' || s.className === cls);
+    const headers = ['STT', 'ID', 'Họ và tên', 'Lớp', 'Điểm số', 'Ngày nộp', 'Giờ nộp'];
+    const rows = students.map((s, idx) => {
+      const rec = file.records[String(s.accountId)] || file.records[s.id];
+      return [
+        s.stt || String(idx + 1).padStart(2, '0'),
+        s.accountId,
+        s.name,
+        s.className,
+        rec ? rec.score : 'Chưa nộp',
+        rec ? formatDateVN(rec.date) : '—',
+        rec ? rec.time : '—'
+      ];
+    });
+    exportExcelFile(file.fileName, `FILE KẾT QUẢ ĐỀ KIỂM TRA: ${file.examTitle}`, headers, rows);
+  }
+
+  // ==================== KHO GAME HỌC TẬP (UPLOAD HTML5 / LINK + TRÌNH CHƠI GAME) ====================
+  const BUILTIN_ATLAS_ROUNDS = [
+    { q: 'Thành phố Hà Nội thuộc vùng kinh tế – xã hội nào?', opts: ['Đồng bằng sông Hồng', 'Trung du và miền núi phía Bắc', 'Bắc Trung Bộ', 'Đông Nam Bộ'], ans: 0 },
+    { q: 'Vùng nào có diện tích trồng cà phê lớn nhất nước ta?', opts: ['Tây Nguyên', 'Đông Nam Bộ', 'Đồng bằng sông Cửu Long', 'Duyên hải Nam Trung Bộ'], ans: 0 },
+    { q: 'TP. Hồ Chí Minh là trung tâm kinh tế lớn nhất thuộc vùng nào?', opts: ['Đông Nam Bộ', 'Đồng bằng sông Cửu Long', 'Đồng bằng sông Hồng', 'Nam Trung Bộ'], ans: 0 },
+    { q: 'Vựa lúa lớn nhất Việt Nam nằm ở vùng nào?', opts: ['Đồng bằng sông Cửu Long', 'Đồng bằng sông Hồng', 'Bắc Trung Bộ', 'Đông Nam Bộ'], ans: 0 },
+    { q: 'Tỉnh Quảng Ninh nổi tiếng nhất với loại khoáng sản nào?', opts: ['Than đá', 'Bô-xít', 'Dầu khí', 'Sắt'], ans: 0 },
+    { q: 'Sau sáp nhập 2025, Việt Nam có bao nhiêu tỉnh/thành phố trực thuộc TW?', opts: ['34 tỉnh/TP', '63 tỉnh/TP', '45 tỉnh/TP', '28 tỉnh/TP'], ans: 0 },
+    { q: 'Bể trầm tích nào có trữ lượng dầu khí lớn nhất thềm lục địa nước ta?', opts: ['Cửu Long & Nam Côn Sơn', 'Sông Hồng', 'Phú Khánh', 'Thổ Chu – Mã Lai'], ans: 0 },
+    { q: 'Đỉnh núi cao nhất Việt Nam (Phan-xi-păng) thuộc dãy núi nào?', opts: ['Hoàng Liên Sơn', 'Trường Sơn Bắc', 'Bạch Mã', 'Con Voi'], ans: 0 }
+  ];
+
+  let activeBuiltinGameTimer = null;
+
+  function renderTeacherGames() {
+    const grid = $('#teacherGameCardsGrid');
+    if (!grid) return;
+    const allGames = Store.getGames();
+
+    const totalPlays = allGames.reduce((acc, g) => acc + (Number(g.plays) || 0), 0);
+    if ($('#ghTotalGames')) $('#ghTotalGames').textContent = String(allGames.length);
+    if ($('#ghTotalPlays')) $('#ghTotalPlays').textContent = String(totalPlays);
+
+    const gFilter = ui.gameGradeFilter || 'all';
+    const gSearch = stripAccents(ui.gameSearch || '');
+    $$('#gameFilterTabs .tab-pill').forEach((b) => b.classList.toggle('active', b.dataset.ggrade === gFilter));
+
+    const visible = allGames.filter((g) => {
+      if (gFilter !== 'all' && String(g.grade) !== String(gFilter) && g.grade !== 'all') return false;
+      if (gSearch && !stripAccents(`${g.title} ${g.topic} ${g.description}`).includes(gSearch)) return false;
+      return true;
+    });
+
+    if (!visible.length) {
+      grid.innerHTML = '<div class="card" style="grid-column:1/-1;text-align:center;padding:28px;"><p class="muted">Chưa có trò chơi phù hợp bộ lọc. Cô hãy tải lên file Game HTML5 hoặc gắn link ở khung phía trên nhé!</p></div>';
+      return;
+    }
+
+    const srcLabel = (g) => {
+      if (g.sourceType === 'html') return '📦 Game HTML5';
+      if (g.sourceType === 'url') return '🔗 Link trực tuyến';
+      return '⭐ Tích hợp sẵn';
+    };
+
+    grid.innerHTML = visible
+      .map(
+        (g) => `
+        <article class="game-card-pro theme-${esc(g.theme || 'neon')}">
+          <div class="game-card-cover">
+            <div class="game-cover-badges">
+              <span class="game-src-pill">${srcLabel(g)}</span>
+              <span class="game-grade-pill">${g.grade === 'all' ? 'THPT' : 'Địa ' + esc(g.grade)}</span>
+            </div>
+            <div class="game-cover-emoji" aria-hidden="true">${esc(g.icon || '🎮')}</div>
+            <div class="game-cover-glow" aria-hidden="true"></div>
+          </div>
+          <div class="game-card-body">
+            <div class="game-topic-tag">${esc(g.topic || 'Địa lí THPT')}</div>
+            <h4 class="game-card-title">${esc(g.title)}</h4>
+            <p class="game-card-desc">${esc(g.description || 'Trò chơi học tập Địa lí tương tác.')}</p>
+            <div class="game-card-foot">
+              <span class="game-plays-meta">▶ ${Number(g.plays) || 0} lượt chơi</span>
+              <div class="game-card-btns">
+                <button class="btn btn-game-play btn-sm" data-play-game="${esc(g.id)}" type="button">▶ Chơi ngay</button>
+                <button class="btn btn-danger-outline btn-sm" data-del-game="${esc(g.id)}" type="button" title="Xóa game">🗑️</button>
+              </div>
+            </div>
+          </div>
+        </article>`
+      )
+      .join('');
+
+    $$('[data-play-game]', grid).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const g = Store.getGames().find((x) => x.id === btn.dataset.playGame);
+        if (g) openGamePlayerModal(g);
+      });
+    });
+
+    $$('[data-del-game]', grid).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        Store.deleteCustomGame(btn.dataset.delGame);
+        toast('Đã xóa trò chơi khỏi kho Game.');
+        renderTeacherGames();
+      });
+    });
+  }
+
+  function closeGamePlayerModal() {
+    if (activeBuiltinGameTimer) {
+      clearInterval(activeBuiltinGameTimer);
+      activeBuiltinGameTimer = null;
+    }
+    const stage = $('#gpStage');
+    if (stage) stage.innerHTML = '';
+    $('#gamePlayerModal')?.classList.add('hidden');
+    document.body.style.overflow = '';
+  }
+
+  function mountBuiltinArcadeGame(game, stage) {
+    let pool = [];
+    if (game.builtinKey === 'geo_blitz') {
+      const mcqs = getAllMcqQuestions().slice(0, 10);
+      pool = mcqs.length
+        ? mcqs.map((m) => ({ q: m.stem, opts: m.options, ans: m.answer }))
+        : BUILTIN_ATLAS_ROUNDS;
+    } else {
+      pool = BUILTIN_ATLAS_ROUNDS;
+    }
+    // Xáo nhẹ lựa chọn mỗi lượt
+    const rounds = pool.map((r) => {
+      const pairs = r.opts.map((txt, i) => ({ txt, ok: i === r.ans }));
+      for (let i = pairs.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pairs[i], pairs[j]] = [pairs[j], pairs[i]];
+      }
+      return { q: r.q, opts: pairs.map((p) => p.txt), ans: pairs.findIndex((p) => p.ok) };
+    });
+
+    let cur = 0;
+    let score = 0;
+    let combo = 0;
+    let rightCnt = 0;
+    let timeLeft = 60;
+
+    if (activeBuiltinGameTimer) clearInterval(activeBuiltinGameTimer);
+
+    const renderFinish = () => {
+      if (activeBuiltinGameTimer) {
+        clearInterval(activeBuiltinGameTimer);
+        activeBuiltinGameTimer = null;
+      }
+      const pct = Math.round((rightCnt / Math.max(1, rounds.length)) * 100);
+      stage.innerHTML = `
+        <div class="bg-arcade-finish">
+          <div class="bg-finish-trophy">${pct >= 80 ? '🏆' : pct >= 50 ? '🎉' : '🌟'}</div>
+          <h2>${pct >= 80 ? 'BÁ KHÍ QUÁ! CHIẾN THẮNG RỰC RỠ!' : 'HOÀN THÀNH THỬ THÁCH!'}</h2>
+          <div class="bg-finish-stats">
+            <div><span>Điểm Game</span><strong>${score}</strong></div>
+            <div><span>Trả lời đúng</span><strong>${rightCnt}/${rounds.length}</strong></div>
+            <div><span>Tỉ lệ chuẩn</span><strong>${pct}%</strong></div>
+          </div>
+          <button class="btn btn-game-launch" id="bgReplayBtn" type="button">🔁 Chơi lại ngay</button>
+        </div>`;
+      $('#bgReplayBtn', stage)?.addEventListener('click', () => mountBuiltinArcadeGame(game, stage));
+    };
+
+    const renderRound = () => {
+      if (cur >= rounds.length || timeLeft <= 0) {
+        renderFinish();
+        return;
+      }
+      const r = rounds[cur];
+      const letters = ['A', 'B', 'C', 'D'];
+      stage.innerHTML = `
+        <div class="bg-arcade-wrap">
+          <div class="bg-arcade-hud">
+            <span class="bg-hud-pill is-q">Câu ${cur + 1}/${rounds.length}</span>
+            <span class="bg-hud-pill is-score">⭐ ${score} điểm</span>
+            ${combo >= 2 ? `<span class="bg-hud-pill is-combo">🔥 Combo ×${combo}</span>` : ''}
+            <span class="bg-hud-pill is-time" id="bgTimerPill">⏱️ ${timeLeft}s</span>
+          </div>
+          <div class="bg-arcade-card">
+            <h3>${esc(r.q)}</h3>
+            <div class="bg-arcade-opts">
+              ${r.opts
+                .map(
+                  (opt, idx) => `
+                  <button class="bg-opt-btn opt-c${idx % 4}" data-bg-opt="${idx}" type="button">
+                    <b>${letters[idx]}</b>
+                    <span>${esc(opt)}</span>
+                  </button>`
+                )
+                .join('')}
+            </div>
+          </div>
+        </div>`;
+
+      $$('[data-bg-opt]', stage).forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const picked = Number(btn.dataset.bgOpt);
+          $$('[data-bg-opt]', stage).forEach((b) => (b.disabled = true));
+          if (picked === r.ans) {
+            combo++;
+            rightCnt++;
+            score += 100 * Math.min(3, combo);
+            btn.classList.add('is-right');
+          } else {
+            combo = 0;
+            btn.classList.add('is-wrong');
+            const rightBtn = stage.querySelector(`[data-bg-opt="${r.ans}"]`);
+            if (rightBtn) rightBtn.classList.add('is-right');
+          }
+          setTimeout(() => {
+            cur++;
+            renderRound();
+          }, 650);
+        });
+      });
+    };
+
+    activeBuiltinGameTimer = setInterval(() => {
+      timeLeft--;
+      const tEl = $('#bgTimerPill', stage);
+      if (tEl) tEl.textContent = `⏱️ ${Math.max(0, timeLeft)}s`;
+      if (timeLeft <= 0) renderFinish();
+    }, 1000);
+
+    renderRound();
+  }
+
+  function openGamePlayerModal(game) {
+    const modal = $('#gamePlayerModal');
+    const stage = $('#gpStage');
+    if (!modal || !stage || !game) return;
+
+    Store.incrementGamePlays(game.id);
+    renderTeacherGames();
+
+    if ($('#gpIcon')) $('#gpIcon').textContent = game.icon || '🎮';
+    if ($('#gpTitle')) $('#gpTitle').textContent = game.title;
+    if ($('#gpMeta')) {
+      $('#gpMeta').textContent = `${game.grade === 'all' ? 'Địa lí THPT' : 'Địa lí ' + game.grade} · ${game.topic || 'Trò chơi học tập'}`;
+    }
+
+    const extBtn = $('#gpOpenExternalBtn');
+    if (extBtn) {
+      if (game.sourceType === 'url' && game.url) {
+        extBtn.href = game.url;
+        extBtn.classList.remove('hidden');
+      } else {
+        extBtn.classList.add('hidden');
+      }
+    }
+
+    stage.innerHTML = '';
+    if (game.sourceType === 'html' && game.htmlContent) {
+      const iframe = document.createElement('iframe');
+      iframe.className = 'gp-iframe';
+      iframe.setAttribute('sandbox', 'allow-scripts allow-forms allow-pointer-lock allow-popups allow-modals');
+      iframe.srcdoc = game.htmlContent;
+      stage.appendChild(iframe);
+    } else if (game.sourceType === 'url' && game.url) {
+      stage.innerHTML = `
+        <div class="gp-url-banner">
+          <span>🔗 Đang mở trò chơi trực tuyến. Nếu trang chặn nhúng, cô bấm <strong>↗ Mở tab mới</strong> ở góc phải phía trên.</span>
+        </div>
+        <iframe class="gp-iframe" src="${esc(game.url)}" allowfullscreen allow="autoplay; fullscreen"></iframe>`;
+    } else {
+      mountBuiltinArcadeGame(game, stage);
+    }
+
+    modal.classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
   }
 
   function exportExcelFile(filename, title, headers, rows) {
@@ -5922,9 +6459,139 @@
     // Teacher subtabs & Excel Account Generator
     $$('#teacherSubTabs .tab-pill').forEach((b) => {
       b.addEventListener('click', () => {
+        if (!b.dataset.tsub) return;
         ui.teacherSub = b.dataset.tsub;
         renderTeacher();
       });
+    });
+
+    // ==================== SỰ KIỆN SỔ ĐIỂM ====================
+    $('#gbClassSelect')?.addEventListener('change', (e) => {
+      ui.gbClass = e.target.value;
+      ui.gbLastSyncedKeys = [];
+      renderTeacherGradebook(Store.getUniqueClasses());
+    });
+    $('#gbExamFileSelect')?.addEventListener('change', (e) => {
+      ui.gbSelectedExamKey = e.target.value;
+      renderTeacherGradebook(Store.getUniqueClasses());
+    });
+    $('#gbSearchInput')?.addEventListener('input', (e) => {
+      ui.gbSearch = e.target.value;
+      renderTeacherGradebook(Store.getUniqueClasses());
+    });
+    $('#gbSyncNowBtn')?.addEventListener('click', () => {
+      const examKey = $('#gbExamFileSelect')?.value || ui.gbSelectedExamKey;
+      const targetCol = $('#gbTargetColSelect')?.value || 'tx1';
+      const cls = ui.gbClass || 'all';
+      if (!examKey) return toast('Chưa có file kết quả đề thi nào để đồng bộ.', 'warn');
+      const res = Store.syncExamFileToGradebook(examKey, targetCol, cls);
+      if (!res.syncedCount) {
+        toast(`Chưa có học sinh nào của ${cls === 'all' ? 'các lớp' : 'lớp ' + cls} nộp bài trong file "${res.examTitle}".`, 'warn');
+        return;
+      }
+      ui.gbLastSyncedKeys = res.updatedKeys || [];
+      ui.gbLastSyncedCol = targetCol;
+      renderTeacherGradebook(Store.getUniqueClasses());
+      toast(`✅ Đã đồng bộ ${res.syncedCount} điểm từ "${res.examTitle}" vào cột ${res.colLabel}!`, 'success');
+    });
+    $('#gbDownloadExamFileBtn')?.addEventListener('click', exportSingleExamResultFile);
+    $('#gbDownloadExcelBtn')?.addEventListener('click', exportGradebookExcel);
+
+    // ==================== SỰ KIỆN KHO GAME HỌC TẬP ====================
+    ui.gameUploadSource = 'html';
+    ui.pendingGameHtml = '';
+    ui.pendingGameFileName = '';
+
+    $$('#gameUploadSourceTabs .mode-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ui.gameUploadSource = btn.dataset.gsource || 'html';
+        $$('#gameUploadSourceTabs .mode-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        $('#gameSourceHtmlBox')?.classList.toggle('hidden', ui.gameUploadSource !== 'html');
+        $('#gameSourceUrlBox')?.classList.toggle('hidden', ui.gameUploadSource !== 'url');
+      });
+    });
+
+    $('#gameHtmlFileInput')?.addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        ui.pendingGameHtml = String(reader.result || '');
+        ui.pendingGameFileName = file.name;
+        const lbl = $('#gameFileNameLabel');
+        if (lbl) lbl.textContent = `✅ Đã chọn: ${file.name} (${Math.max(1, Math.round(file.size / 1024))} KB)`;
+        if (!$('#gameTitleInput').value.trim()) {
+          $('#gameTitleInput').value = file.name.replace(/\.(html?|HTML?)$/, '').replace(/[_-]+/g, ' ');
+        }
+      };
+      reader.readAsText(file, 'utf-8');
+    });
+
+    $('#teacherGameUploadForm')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const title = $('#gameTitleInput').value.trim();
+      const grade = $('#gameGradeSelect').value;
+      const topic = $('#gameTopicInput').value.trim() || 'Địa lí THPT';
+      const icon = $('#gameIconSelect').value || '🎮';
+      const theme = $('#gameThemeSelect').value || 'neon';
+      const description = $('#gameDescInput').value.trim();
+      if (!title) return toast('Cô vui lòng nhập tên trò chơi.', 'warn');
+
+      if (ui.gameUploadSource === 'html') {
+        if (!ui.pendingGameHtml) return toast('Cô vui lòng chọn file Game (.html / .htm) trước khi đăng.', 'warn');
+        Store.addCustomGame({
+          title,
+          grade,
+          topic,
+          icon,
+          theme,
+          description,
+          sourceType: 'html',
+          htmlContent: ui.pendingGameHtml,
+          fileName: ui.pendingGameFileName
+        });
+        ui.pendingGameHtml = '';
+        ui.pendingGameFileName = '';
+        if ($('#gameHtmlFileInput')) $('#gameHtmlFileInput').value = '';
+        if ($('#gameFileNameLabel')) $('#gameFileNameLabel').textContent = 'Chạm để chọn file Game (.html / .htm) từ máy tính';
+      } else {
+        const url = $('#gameUrlInput').value.trim();
+        if (!url || !/^https?:\/\//i.test(url)) {
+          return toast('Cô vui lòng dán đường link Game hợp lệ (bắt đầu bằng https://).', 'warn');
+        }
+        Store.addCustomGame({
+          title,
+          grade,
+          topic,
+          icon,
+          theme,
+          description,
+          sourceType: 'url',
+          url
+        });
+        $('#gameUrlInput').value = '';
+      }
+
+      $('#gameTitleInput').value = '';
+      $('#gameTopicInput').value = '';
+      $('#gameDescInput').value = '';
+      renderTeacherGames();
+      toast(`🎮 Đã đăng trò chơi "${title}" lên kho Game thành công!`, 'success');
+    });
+
+    $$('#gameFilterTabs .tab-pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ui.gameGradeFilter = btn.dataset.ggrade;
+        renderTeacherGames();
+      });
+    });
+    $('#gameSearchInput')?.addEventListener('input', (e) => {
+      ui.gameSearch = e.target.value;
+      renderTeacherGames();
+    });
+    $('#closeGamePlayerBtn')?.addEventListener('click', closeGamePlayerModal);
+    $('#gamePlayerModal')?.addEventListener('click', (e) => {
+      if (e.target.id === 'gamePlayerModal') closeGamePlayerModal();
     });
 
     ['#academicYearPrefix', '#saStt', '#saClass', '#saFullName'].forEach((sel) => {

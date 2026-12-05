@@ -525,7 +525,7 @@ window.SchoolStore = (function () {
     const startMs = Date.now() - Math.max(5, Math.round(elapsedSec || 0)) * 1000;
     const startDt = new Date(startMs);
     const startTimeStr = [startDt.getHours(), startDt.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
-    state.examLogs.unshift({
+    const logEntry = {
       id: 'exlog-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
       studentId: st.id,
       accountId: st.accountId,
@@ -538,8 +538,46 @@ window.SchoolStore = (function () {
       startTime: startTimeStr,
       time: timeStr,
       violationCount: Number(meta.violationCount || 0)
-    });
+    };
+    state.examLogs.unshift(logEntry);
     if (state.examLogs.length > 600) state.examLogs = state.examLogs.slice(0, 600);
+
+    // Tự động lưu kết quả đề kiểm tra thành 1 file kết quả riêng để Giáo viên đồng bộ vào Sổ điểm
+    if (!Array.isArray(state.examResultFiles)) state.examResultFiles = [];
+    const safeSlug = String(logEntry.examTitle || logEntry.examKey)
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[đĐ]/g, 'd')
+      .replace(/[^a-zA-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 48);
+    let resFile = state.examResultFiles.find((f) => f.examKey === logEntry.examKey || (f.examTitle && f.examTitle === logEntry.examTitle));
+    if (!resFile) {
+      resFile = {
+        id: 'exfile-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+        examKey: logEntry.examKey,
+        examTitle: logEntry.examTitle,
+        fileName: `KQ_${safeSlug || 'De_kiem_tra'}.xls`,
+        updatedAt: today + ' ' + timeStr,
+        records: {}
+      };
+      state.examResultFiles.unshift(resFile);
+    }
+    const stuKey = String(st.accountId || st.id);
+    resFile.updatedAt = today + ' ' + timeStr;
+    resFile.examTitle = logEntry.examTitle;
+    if (!resFile.records || typeof resFile.records !== 'object') resFile.records = {};
+    resFile.records[stuKey] = {
+      studentId: st.id,
+      accountId: st.accountId,
+      name: st.name,
+      className: st.className,
+      score: Number(scoreOn10),
+      date: today,
+      time: timeStr,
+      elapsedSec: logEntry.elapsedSec
+    };
+
     markDailyActivity('practicedQuiz');
     save();
     return { earned, completedOnTime };
@@ -1009,6 +1047,8 @@ window.SchoolStore = (function () {
       })),
       customLessons: state.customLessons || [],
       customExams: state.customExams || [],
+      customGames: state.customGames || [],
+      gradebook: state.gradebook || {},
       assignments: state.assignments || []
     };
   }
@@ -1130,6 +1170,19 @@ window.SchoolStore = (function () {
           localAs.set(a.id, a);
         });
         state.assignments = Array.from(localAs.values());
+      }
+
+      // 6. Gộp Kho Game học tập & Sổ điểm
+      if (Array.isArray(pub.customGames) && pub.customGames.length > 0) {
+        const localGm = new Map((getGames() || []).map((g) => [g.id, g]));
+        pub.customGames.forEach((g) => localGm.set(g.id, g));
+        state.customGames = Array.from(localGm.values());
+      }
+      if (pub.gradebook && typeof pub.gradebook === 'object') {
+        if (!state.gradebook || typeof state.gradebook !== 'object') state.gradebook = {};
+        Object.entries(pub.gradebook).forEach(([k, row]) => {
+          state.gradebook[k] = Object.assign({}, state.gradebook[k] || {}, row || {});
+        });
       }
 
       state.lastSyncedAt = pub.publishedAt || new Date().toISOString();
@@ -1270,8 +1323,236 @@ window.SchoolStore = (function () {
     return false;
   }
 
+  // ==================== SỔ ĐIỂM & FILE KẾT QUẢ ĐỀ KIỂM TRA ====================
+  const GRADEBOOK_COLS = [
+    { key: 'tx1', label: 'TX 1', weight: 1 },
+    { key: 'tx2', label: 'TX 2', weight: 1 },
+    { key: 'tx3', label: 'TX 3', weight: 1 },
+    { key: 'tx4', label: 'TX 4', weight: 1 },
+    { key: 'tx5', label: 'TX 5', weight: 1 },
+    { key: 'gk', label: 'GIỮA KÌ', weight: 2 },
+    { key: 'ck', label: 'CUỐI KÌ', weight: 3 }
+  ];
+
+  function getGradebookRow(student) {
+    if (!state.gradebook || typeof state.gradebook !== 'object') state.gradebook = {};
+    const key = String((student && (student.accountId || student.id)) || '');
+    const row = state.gradebook[key] || {};
+    return {
+      tx1: row.tx1 ?? '',
+      tx2: row.tx2 ?? '',
+      tx3: row.tx3 ?? '',
+      tx4: row.tx4 ?? '',
+      tx5: row.tx5 ?? '',
+      gk: row.gk ?? '',
+      ck: row.ck ?? ''
+    };
+  }
+
+  function setGradebookCell(studentKey, colKey, rawValue) {
+    if (!studentKey || !GRADEBOOK_COLS.some((c) => c.key === colKey)) return false;
+    if (!state.gradebook || typeof state.gradebook !== 'object') state.gradebook = {};
+    const k = String(studentKey);
+    if (!state.gradebook[k]) state.gradebook[k] = {};
+    const cleaned = String(rawValue ?? '').trim().replace(',', '.');
+    if (cleaned === '') {
+      state.gradebook[k][colKey] = '';
+    } else {
+      const num = Number(cleaned);
+      if (Number.isNaN(num)) return false;
+      const clamped = Math.max(0, Math.min(10, Number(num.toFixed(2))));
+      state.gradebook[k][colKey] = clamped;
+    }
+    save();
+    return true;
+  }
+
+  function getExamResultFiles() {
+    const byKey = new Map();
+    const stuById = new Map((state.students || []).map((s) => [s.id, s]));
+    const stuByAcc = new Map((state.students || []).map((s) => [String(s.accountId), s]));
+
+    const makeFileName = (title) => {
+      const slug = String(title || 'De_kiem_tra')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[đĐ]/g, 'd')
+        .replace(/[^a-zA-Z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 48);
+      return `KQ_${slug || 'De_kiem_tra'}.xls`;
+    };
+
+    // 1. Nạp từ state.examResultFiles đã tự lưu khi học sinh nộp bài
+    (state.examResultFiles || []).forEach((f) => {
+      if (!f || !f.examKey) return;
+      byKey.set(f.examKey, {
+        id: f.id || 'exfile-' + f.examKey,
+        examKey: f.examKey,
+        examTitle: f.examTitle || f.examKey,
+        fileName: f.fileName || makeFileName(f.examTitle || f.examKey),
+        updatedAt: f.updatedAt || '',
+        records: Object.assign({}, f.records || {})
+      });
+    });
+
+    // 2. Bổ sung các lượt nộp có sẵn từ state.examLogs (đề đã làm trước đó cũng có ngay file kết quả)
+    (state.examLogs || []).forEach((lg) => {
+      const key = lg.examKey || lg.type || 'trac-nghiem';
+      const title = lg.examTitle || 'Bài kiểm tra Địa lí';
+      if (!byKey.has(key)) {
+        byKey.set(key, {
+          id: 'exfile-' + key,
+          examKey: key,
+          examTitle: title,
+          fileName: makeFileName(title),
+          updatedAt: [lg.date || '', lg.time || ''].filter(Boolean).join(' '),
+          records: {}
+        });
+      }
+      const file = byKey.get(key);
+      const stu = stuById.get(lg.studentId) || stuByAcc.get(String(lg.accountId));
+      const stuKey = String((stu && stu.accountId) || lg.accountId || lg.studentId || '');
+      if (!stuKey) return;
+      if (!file.records[stuKey]) {
+        file.records[stuKey] = {
+          studentId: (stu && stu.id) || lg.studentId,
+          accountId: (stu && stu.accountId) || lg.accountId || stuKey,
+          name: (stu && stu.name) || 'Học sinh',
+          className: (stu && stu.className) || '',
+          score: Number(lg.score) || 0,
+          date: lg.date || '',
+          time: lg.time || '',
+          elapsedSec: Number(lg.elapsedSec || 0)
+        };
+      }
+    });
+
+    // 3. Đảm bảo các đề customExams của cô luôn hiện sẵn trong danh sách chọn file
+    (state.customExams || []).forEach((ex) => {
+      const key = 'custom-exam-' + ex.id;
+      if (!byKey.has(key)) {
+        byKey.set(key, {
+          id: 'exfile-' + key,
+          examKey: key,
+          examTitle: ex.title,
+          fileName: makeFileName(ex.title),
+          updatedAt: ex.createdAt || '',
+          records: {}
+        });
+      }
+    });
+
+    return Array.from(byKey.values()).map((f) => ({
+      ...f,
+      count: Object.keys(f.records || {}).length
+    }));
+  }
+
+  function syncExamFileToGradebook(examKey, colKey, classFilter = 'all') {
+    if (!GRADEBOOK_COLS.some((c) => c.key === colKey)) return { syncedCount: 0, examTitle: '', colLabel: '' };
+    const files = getExamResultFiles();
+    const file = files.find((f) => f.examKey === examKey);
+    if (!file) return { syncedCount: 0, examTitle: '', colLabel: '' };
+    if (!state.gradebook || typeof state.gradebook !== 'object') state.gradebook = {};
+
+    const colObj = GRADEBOOK_COLS.find((c) => c.key === colKey);
+    const updatedKeys = [];
+    const students = (state.students || []).filter((s) => classFilter === 'all' || s.className === classFilter);
+    students.forEach((s) => {
+      const accKey = String(s.accountId || s.id);
+      const rec = file.records[accKey] || file.records[s.id] || Object.values(file.records).find((r) => r.studentId === s.id);
+      if (rec && rec.score !== undefined && rec.score !== null) {
+        if (!state.gradebook[accKey]) state.gradebook[accKey] = {};
+        state.gradebook[accKey][colKey] = Number(Number(rec.score).toFixed(2));
+        updatedKeys.push(accKey);
+      }
+    });
+    save();
+    return {
+      syncedCount: updatedKeys.length,
+      updatedKeys,
+      examTitle: file.examTitle,
+      colLabel: colObj ? colObj.label : colKey
+    };
+  }
+
+  // ==================== KHO GAME HỌC TẬP (GIÁO VIÊN UPLOAD HTML5 / LINK) ====================
+  const BUILTIN_GAMES = [
+    {
+      id: 'game-builtin-atlas-speed',
+      title: 'Vua Bản Đồ 2025 — Đoán nhanh Tỉnh/TP & 6 Vùng KT–XH',
+      grade: '12',
+      topic: 'Hành chính & Vùng KT–XH',
+      sourceType: 'builtin',
+      builtinKey: 'atlas_speed',
+      icon: '🗺️',
+      theme: 'ocean',
+      description: 'Thử thách phản xạ 60 giây nhận diện vùng kinh tế và đặc trưng địa lí Việt Nam sau sáp nhập 2025.',
+      plays: 18,
+      createdAt: 'Tích hợp sẵn'
+    },
+    {
+      id: 'game-builtin-geo-blitz',
+      title: 'Đường Lên Đỉnh Địa Lí 12 — Siêu Tốc 10 Câu',
+      grade: '12',
+      topic: 'Dân số · Nông nghiệp · Công nghiệp',
+      sourceType: 'builtin',
+      builtinKey: 'geo_blitz',
+      icon: '⚡',
+      theme: 'neon',
+      description: 'Chinh phục chuỗi Combo ×2, ×3 với bộ câu hỏi trắc nghiệm nhanh giúp ôn tập cực cuốn trên lớp.',
+      plays: 24,
+      createdAt: 'Tích hợp sẵn'
+    }
+  ];
+
+  function getGames() {
+    if (!Array.isArray(state.customGames)) {
+      state.customGames = BUILTIN_GAMES.map((g) => ({ ...g }));
+    }
+    return state.customGames;
+  }
+
+  function addCustomGame(gameObj) {
+    const list = getGames();
+    const rec = {
+      id: 'game-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+      title: String(gameObj.title || 'Game học tập Địa lí').trim(),
+      grade: String(gameObj.grade || '12'),
+      topic: String(gameObj.topic || 'Địa lí THPT').trim(),
+      sourceType: gameObj.sourceType === 'html' ? 'html' : 'url',
+      htmlContent: gameObj.htmlContent || '',
+      fileName: gameObj.fileName || '',
+      url: String(gameObj.url || '').trim(),
+      icon: gameObj.icon || '🎮',
+      theme: gameObj.theme || 'neon',
+      description: String(gameObj.description || 'Trò chơi học tập Địa lí tương tác do giáo viên tải lên.').trim(),
+      plays: 0,
+      createdAt: getToday()
+    };
+    list.unshift(rec);
+    state.customGames = list;
+    save();
+    return rec;
+  }
+
+  function deleteCustomGame(gameId) {
+    state.customGames = getGames().filter((g) => g.id !== gameId);
+    save();
+  }
+
+  function incrementGamePlays(gameId) {
+    const found = getGames().find((g) => g.id === gameId);
+    if (found) {
+      found.plays = (found.plays || 0) + 1;
+      save();
+    }
+  }
+
   return {
     BADGE_CATALOG,
+    GRADEBOOK_COLS,
     getState: () => state,
     save,
     getToday,
@@ -1291,6 +1572,14 @@ window.SchoolStore = (function () {
     updateTheoryEngagement,
     getLessonReportRows,
     getExamReportRows,
+    getGradebookRow,
+    setGradebookCell,
+    getExamResultFiles,
+    syncExamFileToGradebook,
+    getGames,
+    addCustomGame,
+    deleteCustomGame,
+    incrementGamePlays,
     upsertLiveExamSession,
     clearLiveExamSession,
     reloadFromStorage,
