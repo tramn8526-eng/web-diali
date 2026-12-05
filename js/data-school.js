@@ -437,8 +437,8 @@ window.SchoolStore = (function () {
     }
     state.role = 'student';
     state.currentStudentId = matchedById.id;
-    // Tự động đăng nhập giữ chuỗi hôm nay ngay khi học sinh đăng nhập vào web
-    const streakRes = checkInToday();
+    // Chuẩn V2.0 (T09): Đăng nhập KHÔNG tự cộng chuyên cần ảo — chỉ tính chuyên cần khi hoàn thành ≥ 1 nhiệm vụ hợp lệ trong ngày
+    const streakRes = { already: false, requiresTask: true, earned: 0, student: matchedById };
     save();
     return {
       ok: true,
@@ -453,26 +453,63 @@ window.SchoolStore = (function () {
     return r.ok ? { student: r.student, streakRes: r.streakRes } : null;
   }
 
-  function checkInToday() {
+  function checkInToday(qualifyingSource = '') {
     const st = getCurrentStudent();
-    const today = getToday();
-    if (st.attendanceDates.includes(today)) {
-      return { already: true, student: st };
+    if (!st) return { already: false, earned: 0, requiresTask: true };
+    if (!qualifyingSource) {
+      return {
+        already: st.attendanceDates.includes(getToday()),
+        earned: 0,
+        requiresTask: true,
+        student: st
+      };
     }
-    st.attendanceDates.push(today);
+    const today = (window.GeoV2Core && window.GeoV2Core.getVietnamDate()) || getToday();
+    if (st.attendanceDates.includes(today)) {
+      return { already: true, earned: 0, student: st };
+    }
     if (!st.attendanceTimes || typeof st.attendanceTimes !== 'object') st.attendanceTimes = {};
     const nowT = new Date();
     st.attendanceTimes[today] = [nowT.getHours(), nowT.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
+
+    let earned = 5;
+    if (window.GeoV2Core) {
+      const attRes = window.GeoV2Core.recordQualifyingAttendance(state, st.id, qualifyingSource, today);
+      earned = attRes.xpGranted || 0;
+    } else {
+      st.attendanceDates.push(today);
+    }
+
     const streak = calcStreak(st.attendanceDates);
-    let earned = 1;
     let bonus7 = false;
-    if (streak > 0 && streak % 7 === 0) {
-      earned += 5;
+    if (streak >= 7 && !st.badges.includes('streak7')) {
+      st.badges.push('streak7');
       bonus7 = true;
-      if (!st.badges.includes('streak7')) st.badges.push('streak7');
+      if (window.GeoV2Core) {
+        const b7 = window.GeoV2Core.grantXpEvent(state, {
+          studentId: st.id,
+          eventKey: `streak7:${st.id}:2026-2027`,
+          sourceType: 'streak_milestone',
+          amount: 50,
+          bypassCap: true,
+          dateOverride: today
+        });
+        earned += b7.granted;
+      }
     }
     if (streak >= 30 && !st.badges.includes('streak30')) {
       st.badges.push('streak30');
+      if (window.GeoV2Core) {
+        const b30 = window.GeoV2Core.grantXpEvent(state, {
+          studentId: st.id,
+          eventKey: `streak30:${st.id}:2026-2027`,
+          sourceType: 'streak_milestone',
+          amount: 200,
+          bypassCap: true,
+          dateOverride: today
+        });
+        earned += b30.granted;
+      }
     }
     st.attendancePoints += earned;
     st.weeklyPoints += earned;
@@ -493,7 +530,54 @@ window.SchoolStore = (function () {
 
   function recordPracticeResult(scoreOn10, elapsedSec, assignmentType, meta = {}) {
     const st = getCurrentStudent();
-    const earned = Math.max(2, Math.round(scoreOn10));
+    const today = (window.GeoV2Core && window.GeoV2Core.getVietnamDate()) || getToday();
+    const examKey = meta.examKey || assignmentType || 'trac-nghiem';
+    const isMock = Boolean(meta.isFullMock || String(examKey).startsWith('custom-exam-') || examKey === 'mock-18-4-6');
+
+    // Chuẩn V2.0 (Mục 07 · T09/T10): Điểm danh hợp lệ khi hoàn thành nhiệm vụ + Sổ giao dịch XP chống cộng trùng (trần 100 XP/ngày)
+    let earned = 0;
+    if (window.GeoV2Core) {
+      const attRes = checkInToday(`task:${examKey}`);
+      earned += attRes.earned || 0;
+      const baseRes = window.GeoV2Core.grantXpEvent(state, {
+        studentId: st.id,
+        eventKey: `${isMock ? 'mock' : 'practice'}:${st.id}:${examKey}`,
+        sourceType: isMock ? 'mock_exam' : 'practice',
+        amount: isMock ? 30 : 20,
+        bypassCap: false,
+        dateOverride: today,
+        meta: { examKey, scoreOn10 }
+      });
+      earned += baseRes.granted;
+
+      if (scoreOn10 >= 10) {
+        const hs = window.GeoV2Core.grantXpEvent(state, {
+          studentId: st.id,
+          eventKey: `score:${st.id}:${examKey}`,
+          sourceType: 'high_score',
+          amount: 20,
+          bypassCap: false,
+          dateOverride: today
+        });
+        earned += hs.granted;
+      } else if (scoreOn10 >= 8) {
+        const hs = window.GeoV2Core.grantXpEvent(state, {
+          studentId: st.id,
+          eventKey: `score:${st.id}:${examKey}`,
+          sourceType: 'high_score',
+          amount: 10,
+          bypassCap: false,
+          dateOverride: today
+        });
+        earned += hs.granted;
+      }
+      if (Array.isArray(meta.wrongItems) && meta.wrongItems.length) {
+        window.GeoV2Core.recordMistakes(state, st.id, meta.wrongItems, today);
+      }
+    } else {
+      earned = Math.max(2, Math.round(scoreOn10));
+    }
+
     st.weeklyPoints += earned;
     st.monthlyPoints += earned;
     st.completedCount += 1;
@@ -503,15 +587,27 @@ window.SchoolStore = (function () {
       st.bestLessonTimeSec = Math.max(10, Math.round(elapsedSec));
     }
     let completedOnTime = false;
-    const today = getToday();
     state.assignments.forEach((as) => {
       const matchClass = as.className === 'Tất cả' || as.className === st.className;
       if (matchClass && as.type === assignmentType && !as.completedBy.includes(st.id)) {
         as.completedBy.push(st.id);
         if (as.deadline >= today) {
-          st.attendancePoints += 2;
-          st.weeklyPoints += 2;
-          st.monthlyPoints += 2;
+          let onTimeXp = 10;
+          if (window.GeoV2Core) {
+            const ot = window.GeoV2Core.grantXpEvent(state, {
+              studentId: st.id,
+              eventKey: `ontime:${st.id}:${as.id}`,
+              sourceType: 'on_time',
+              amount: 10,
+              bypassCap: false,
+              dateOverride: today
+            });
+            onTimeXp = ot.granted;
+          }
+          st.attendancePoints += onTimeXp;
+          st.weeklyPoints += onTimeXp;
+          st.monthlyPoints += onTimeXp;
+          earned += onTimeXp;
           completedOnTime = true;
         }
       }
@@ -1468,6 +1564,14 @@ window.SchoolStore = (function () {
         updatedKeys.push(accKey);
       }
     });
+    if (window.GeoV2Core) {
+      window.GeoV2Core.appendAuditLog(state, {
+        actor: 'Cô Trâm (GV)',
+        action: 'Đồng bộ điểm vào Sổ điểm',
+        target: `${colObj ? colObj.label : colKey} (${classFilter === 'all' ? 'Tất cả lớp' : classFilter})`,
+        detail: `Đồng bộ ${updatedKeys.length} HS từ file "${file.examTitle}"`
+      });
+    }
     save();
     return {
       syncedCount: updatedKeys.length,

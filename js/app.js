@@ -2290,6 +2290,15 @@
   function syncLiveExamSession(extra = {}) {
     if (ui.mcqMode !== 'exam' || ui.mcqSubmitted || !ui.mcqList.length) return;
     const snap = computeLiveExamSnapshot();
+    const curStu = Store.getCurrentStudent();
+    if (window.GeoV2Core && curStu) {
+      const saved = window.GeoV2Core.saveDraftAnswers(curStu.id, getActiveExamKey(), {
+        mcqAnswers: ui.mcqAnswers,
+        mockTfAnswers: ui.mockTfAnswers,
+        mockSaAnswers: ui.mockSaAnswers
+      });
+      if (saved && saved.savedAtMs) ui.lastDraftSavedAt = saved.savedAtMs;
+    }
     Store.upsertLiveExamSession({
       examKey: getActiveExamKey(),
       examTitle: getActiveExamTitle(),
@@ -2421,6 +2430,12 @@
     toast(`🚨 BÁO ĐỎ PHẠM QUY (${rec.count} lần)! Đã gửi báo cáo về Giáo viên để trừ điểm.`, 'warn');
   }
 
+  function getConfiguredExamDurationSec() {
+    const st = Store.getState();
+    const mins = Number((st.v2Settings && st.v2Settings.examDurationMinutes) || (window.GEO_V2_CONFIG && window.GEO_V2_CONFIG.DEFAULT_EXAM_MINUTES) || 35);
+    return Math.max(5, mins) * 60;
+  }
+
   function startCustomWordExam(exam, autoStartTimer = true) {
     stopMcqTimer();
     resetExamViolationState();
@@ -2428,18 +2443,51 @@
     ui.activeCustomExam = exam;
     ui.mcqMode = 'exam';
     updateMcqModeBtns();
-    ui.mcqAnswers = {};
-    ui.mockTfAnswers = {};
-    ui.mockSaAnswers = {};
-    ui.mcqSubmitted = false;
-    ui.mcqStartTime = Date.now();
+
+    const curStu = Store.getCurrentStudent();
+    const stuId = curStu ? curStu.id : 'anon';
+    const exKey = 'custom-exam-' + exam.id;
+    const durSec = getConfiguredExamDurationSec();
 
     ui.mcqList = exam.part1 || [];
     ui.mockTfList = exam.part2 || [];
     ui.mockSaList = exam.part3 || [];
-    ui.mcqTimeLeft = EXAM_DURATION_SEC; // 35 phút mỗi đề
-    if (autoStartTimer) {
-      ensureExamTimerStarted();
+
+    // Phục hồi nháp & hạn giờ chuẩn V2.0 (T06, T07): tải lại trang giữ nguyên đáp án & không tăng thêm giờ
+    const existingDraft = window.GeoV2Core ? window.GeoV2Core.getActiveDraft(stuId, exKey) : null;
+    if (existingDraft && !existingDraft.submitted) {
+      ui.activeAttemptId = existingDraft.attemptId;
+      ui.mcqAnswers = Object.assign({}, existingDraft.mcqAnswers || {});
+      ui.mockTfAnswers = JSON.parse(JSON.stringify(existingDraft.mockTfAnswers || {}));
+      ui.mockSaAnswers = Object.assign({}, existingDraft.mockSaAnswers || {});
+      ui.mcqSubmitted = false;
+      ui.mcqStartTime = existingDraft.startedAtMs || Date.now();
+      ui.mcqTimeLeft = Math.max(0, Math.floor((existingDraft.deadlineMs - Date.now()) / 1000));
+      ui.lastDraftSavedAt = existingDraft.savedAtMs || Date.now();
+      if (autoStartTimer || Object.keys(ui.mcqAnswers).length || Object.keys(ui.mockTfAnswers).length || Object.keys(ui.mockSaAnswers).length) {
+        ensureExamTimerStarted();
+      }
+    } else {
+      ui.mcqAnswers = {};
+      ui.mockTfAnswers = {};
+      ui.mockSaAnswers = {};
+      ui.mcqSubmitted = false;
+      ui.mcqStartTime = Date.now();
+      ui.mcqTimeLeft = durSec;
+      ui.lastDraftSavedAt = null;
+      if (window.GeoV2Core) {
+        const draft = window.GeoV2Core.startOrResumeDraft({
+          studentId: stuId,
+          examKey: exKey,
+          examVersion: exam.version || 1,
+          durationSec: durSec,
+          frozenSnapshot: { title: exam.title, p1: ui.mcqList.length, p2: ui.mockTfList.length, p3: ui.mockSaList.length }
+        });
+        ui.activeAttemptId = draft.attemptId;
+      }
+      if (autoStartTimer) {
+        ensureExamTimerStarted();
+      }
     }
     renderMcqWorkspace();
   }
@@ -3021,10 +3069,36 @@
 
     const examTitle = getActiveExamTitle();
     const activeExamKey = getActiveExamKey();
+    const curStu = Store.getCurrentStudent();
+    let wrongItemsForBook = [];
+    if (window.GeoV2Core) {
+      const g2 = window.GeoV2Core.gradeFullExamV2({
+        mcqList: ui.mcqList,
+        tfList: ui.isFullMock ? (ui.mockTfList && ui.mockTfList.length ? ui.mockTfList : TF) : [],
+        saList: ui.isFullMock ? (ui.mockSaList && ui.mockSaList.length ? ui.mockSaList : SA) : [],
+        mcqAnswers: ui.mcqAnswers,
+        tfAnswers: ui.mockTfAnswers,
+        saAnswers: ui.mockSaAnswers
+      });
+      wrongItemsForBook = g2.wrongItems || [];
+      if (ui.isFullMock) {
+        scoreOn10 = g2.scoreOn10;
+      }
+      // Chống nộp trùng (Idempotent — T06): bấm nộp 2 lần không tạo thêm kết quả hoặc cộng XP lần 2
+      if (curStu && ui.activeAttemptId) {
+        const idem = window.GeoV2Core.finalizeDraftIdempotent(curStu.id, activeExamKey, ui.activeAttemptId, { scoreOn10, elapsedSec });
+        if (idem.idempotentReplay) {
+          toast('Bài thi này đã được ghi nhận trước đó (chống nộp trùng).', 'warn');
+          return;
+        }
+      }
+    }
     Store.clearLiveExamSession(null, activeExamKey);
     const res = Store.recordPracticeResult(scoreOn10, elapsedSec, 'trac-nghiem', {
       examKey: activeExamKey,
       examTitle,
+      isFullMock: ui.isFullMock,
+      wrongItems: wrongItemsForBook,
       violationCount: ui.examViolationCount
     });
     if (ui.examViolationRecordId) {
@@ -3538,30 +3612,30 @@
 
   // ==================== 5. BÀI TẬP TRẢ LỜI NGẮN ====================
   function checkShortAnswer(q, rawInput) {
+    if (window.GeoV2Core) return window.GeoV2Core.checkShortAnswerV2(q, rawInput);
     const cleaned = String(rawInput || '').trim();
     if (!cleaned) return false;
-
+    const norm = cleaned.replace(/\s+/g, '').replace(',', '.');
     if (q.numericAnswer !== null && q.numericAnswer !== undefined) {
-      const normalizedNumStr = cleaned
-        .replace(/%/g, '')
-        .replace(/°c/gi, '')
-        .replace(/người\/km2|nguoi\/km2|người\/km²/gi, '')
-        .replace(/\s+/g, '')
-        .replace(',', '.');
-      const numVal = parseFloat(normalizedNumStr);
-      if (!Number.isNaN(numVal) && Math.abs(numVal - q.numericAnswer) <= (q.tolerance ?? 0.1)) {
-        return true;
-      }
+      const numVal = parseFloat(norm);
+      if (!Number.isNaN(numVal) && Math.abs(numVal - q.numericAnswer) <= (q.tolerance ?? 0.0001)) return true;
     }
-
     const normInput = stripAccents(cleaned).replace(/\s+/g, ' ');
     return (q.acceptedText || []).some((acc) => stripAccents(acc).replace(/\s+/g, ' ') === normInput);
   }
 
   function renderShortAnswer() {
     $$('#saCategoryTabs .tab-pill').forEach((b) => b.classList.toggle('active', b.dataset.cat === ui.saCategory));
-    const list = getAllSaQuestions().filter((q) => ui.saCategory === 'all' || q.category === ui.saCategory);
+    const saGrade = ui.saGrade || 'all';
+    $$('#saGradeTabs .cat-mini').forEach((b) => b.classList.toggle('active', b.dataset.sagrade === saGrade));
+    const list = getAllSaQuestions().filter(
+      (q) => (ui.saCategory === 'all' || q.category === ui.saCategory) && (saGrade === 'all' || String(q.grade) === String(saGrade))
+    );
     const wrap = $('#saList');
+    if (!list.length) {
+      wrap.innerHTML = '<div class="card" style="text-align:center;padding:24px;"><p class="muted">Chưa có câu Trả lời ngắn khớp bộ lọc khối/dạng bài này.</p></div>';
+      return;
+    }
 
     wrap.innerHTML = list
       .map((q, idx) => {
@@ -4153,7 +4227,50 @@
     $$('.media-subview').forEach((v) => v.classList.toggle('active', v.id === 'subview-' + sub));
     if (sub === 'atlas') renderAtlas();
     else if (sub === 'charts') renderInteractiveChart();
+    else if (sub === 'skills') updateGeoCalcLabels();
     else renderThematicGallery();
+  }
+
+  const GEO_CALC_SPECS = {
+    density: { la: 'Dân số (người)', lb: 'Diện tích (km²)', unit: 'người/km²', fn: (a, b) => a / b, formula: 'Dân số / Diện tích' },
+    share: { la: 'Giá trị bộ phận', lb: 'Tổng giá trị', unit: '%', fn: (a, b) => (a / b) * 100, formula: '(Giá trị bộ phận / Tổng) × 100' },
+    growth: { la: 'Giá trị năm sau', lb: 'Giá trị năm gốc', unit: '%', fn: (a, b) => (a / b) * 100, formula: '(Năm sau / Năm gốc) × 100' },
+    trade_bal: { la: 'Kim ngạch xuất khẩu', lb: 'Kim ngạch nhập khẩu', unit: 'triệu/tỉ USD', fn: (a, b) => a - b, formula: 'Xuất khẩu − Nhập khẩu' },
+    yield: { la: 'Sản lượng (tấn)', lb: 'Diện tích (ha)', unit: 'tạ/ha', fn: (a, b) => (a * 10) / b, formula: '(Sản lượng × 10) / Diện tích' },
+    temp_amp: { la: 'Nhiệt độ tháng cao nhất (°C)', lb: 'Nhiệt độ tháng thấp nhất (°C)', unit: '°C', fn: (a, b) => a - b, formula: 'Max − Min' }
+  };
+
+  function updateGeoCalcLabels() {
+    const k = $('#geoCalcFormulaSelect')?.value || 'density';
+    const sp = GEO_CALC_SPECS[k] || GEO_CALC_SPECS.density;
+    if ($('#geoCalcLabelA')) $('#geoCalcLabelA').textContent = sp.la;
+    if ($('#geoCalcLabelB')) $('#geoCalcLabelB').textContent = sp.lb;
+  }
+
+  function runGeoCalculator() {
+    const k = $('#geoCalcFormulaSelect')?.value || 'density';
+    const sp = GEO_CALC_SPECS[k] || GEO_CALC_SPECS.density;
+    const out = $('#geoCalcOutput');
+    if (!out) return;
+    const rawA = String($('#geoCalcValA')?.value || '').trim().replace(/\s+/g, '').replace(',', '.');
+    const rawB = String($('#geoCalcValB')?.value || '').trim().replace(/\s+/g, '').replace(',', '.');
+    const a = Number(rawA);
+    const b = Number(rawB);
+    if (!rawA || !rawB || Number.isNaN(a) || Number.isNaN(b)) {
+      out.innerHTML = '<span style="color:#dc2626;font-weight:700;">⚠️ Vui lòng nhập đầy đủ 2 giá trị số hợp lệ (chấp nhận cả dấu phẩy và chấm).</span>';
+      return;
+    }
+    if ((k === 'density' || k === 'share' || k === 'growth' || k === 'yield') && b === 0) {
+      out.innerHTML = '<span style="color:#dc2626;font-weight:700;">⚠️ Mẫu số phải khác 0.</span>';
+      return;
+    }
+    const val = sp.fn(a, b);
+    const r1 = Number(val.toFixed(1));
+    const r0 = Math.round(val);
+    out.innerHTML = `
+      <div><strong>Công thức:</strong> ${esc(sp.formula)}</div>
+      <div style="margin-top:4px;"><strong>Kết quả chính xác:</strong> <span style="color:#0f766e;font-weight:900;font-size:1.05rem;">${val.toFixed(2).replace('.', ',')} ${esc(sp.unit)}</span></div>
+      <div class="small muted" style="margin-top:4px;">Làm tròn 1 chữ số thập phân (phiếu thi 4 kí tự): <code>${String(r1).replace('.', ',')}</code> · Làm tròn hàng đơn vị: <code>${r0}</code></div>`;
   }
 
   // ==================== 7. HỆ THỐNG HỌC SINH ====================
@@ -4219,6 +4336,7 @@
     `;
 
     renderLeaderboard();
+    renderStudentV2Hub(cur);
 
     const pending = Store.getPendingAssignmentsFor(cur);
     $('#pendingCountPill').textContent = `${pending.length} bài`;
@@ -4243,6 +4361,165 @@
         })
         .join('');
     }
+  }
+
+  function renderStudentV2Hub(cur) {
+    const wrap = $('#studentV2PersonalHub');
+    if (!wrap || !cur || !window.GeoV2Core) return;
+    const st = Store.getState();
+    window.GeoV2Core.ensureV2State(st);
+    const goal = Number(st.studentGoals[cur.id] || 8);
+    const xpInfo = window.GeoV2Core.getStudentXpSummary(st, cur.id);
+    const xpPct = Math.min(100, Math.round((xpInfo.todayNormal / Math.max(1, xpInfo.cap)) * 100));
+    const mistakes = (st.mistakeBook[cur.id] || []).filter((m) => m.status !== 'mastered');
+    const masteredCnt = (st.mistakeBook[cur.id] || []).filter((m) => m.status === 'mastered').length;
+    const classComp = window.GeoV2Core.calcClassCompetition(st);
+
+    wrap.innerHTML = `
+      <div class="v2-student-grid">
+        <!-- 1. Mục tiêu điểm & Sổ giao dịch XP (Trần 100 XP/ngày) -->
+        <div class="card">
+          <div class="card-head wrap-head">
+            <h3>🎯 Mục tiêu cá nhân &amp; Sổ giao dịch XP</h3>
+            <span class="pill-soft grade-pill-10">Tổng sổ XP: ${xpInfo.totalXp} XP</span>
+          </div>
+          <div class="v2-goal-bar">
+            <span class="small muted">Điểm mục tiêu TN THPT:</span>
+            <div class="v2-goal-pills">
+              ${[6, 7, 8, 9.5]
+                .map(
+                  (g) =>
+                    `<button class="cat-mini ${goal === g ? 'active' : ''}" data-set-goal="${g}" type="button">${g === 6 ? '5–6đ' : g === 9.5 ? '9–10đ' : g + 'đ'}</button>`
+                )
+                .join('')}
+            </div>
+          </div>
+          <div class="v2-xp-cap-box">
+            <div style="display:flex;justify-content:space-between;font-size:0.8rem;font-weight:800;margin-bottom:5px;">
+              <span>XP thường hôm nay (chống cày ảo)</span>
+              <span style="color:#0f766e;">${xpInfo.todayNormal} / ${xpInfo.cap} XP</span>
+            </div>
+            <div class="progress-track"><div class="progress-fill high" style="width:${xpPct}%"></div></div>
+            <div class="muted small" style="margin-top:5px;">Quy tắc V2.0: Chuyên cần (+5 XP) chỉ tính khi hoàn thành ≥ 1 nhiệm vụ hợp lệ trong ngày; thưởng chuỗi 7/30 ngày nằm ngoài trần.</div>
+          </div>
+          <div class="v2-xp-mini-list">
+            ${
+              xpInfo.entries.length
+                ? xpInfo.entries
+                    .slice(0, 4)
+                    .map(
+                      (e) =>
+                        `<div class="v2-xp-row"><span>${esc(e.sourceType)} · ${formatDateVN(e.studyDate)} ${esc(e.time || '')}</span><strong style="color:#15803d;">+${e.xpAmount} XP</strong></div>`
+                    )
+                    .join('')
+                : '<p class="muted small" style="margin:8px 0 0;">Hoàn thành 1 bài luyện hoặc Đề thi để ghi nhận giao dịch XP minh bạch đầu tiên.</p>'
+            }
+          </div>
+        </div>
+
+        <!-- 2. Sổ lỗi sai (Ôn lặp 1 - 3 - 7 ngày) -->
+        <div class="card">
+          <div class="card-head wrap-head">
+            <h3>📕 Sổ lỗi sai (Ôn lặp 1 · 3 · 7 ngày)</h3>
+            <span class="pill-soft grade-pill-12">${mistakes.length} cần ôn · ${masteredCnt} đã nắm vững</span>
+          </div>
+          ${
+            !mistakes.length
+              ? '<p class="muted small">🎉 Hiện em chưa có câu sai nào cần ôn lại! Các câu làm sai khi thi sẽ tự động lưu vào đây để ôn lặp sau 1, 3 và 7 ngày.</p>'
+              : `<div class="v2-mistake-list">
+                  ${mistakes
+                    .slice(0, 4)
+                    .map(
+                      (m) => `
+                      <div class="v2-mistake-item">
+                        <div class="v2-m-top">
+                          <span class="pill-soft ${gradePillClass(m.grade || '12')}">${esc(m.topic || 'Địa lí')}</span>
+                          <span class="muted small">Ôn lại: <strong>${formatDateVN(m.nextReviewDate)}</strong> (${m.consecutiveCorrect || 0}/2 lần đúng)</span>
+                        </div>
+                        <p class="v2-m-stem">${esc(m.stem)}</p>
+                        <div class="v2-m-actions">
+                          <select class="select-input v2-m-reason" data-m-reason="${esc(m.id)}" aria-label="Nguyên nhân sai">
+                            <option value="" ${!m.reason ? 'selected' : ''}>Gắn nguyên nhân sai...</option>
+                            <option value="Quên kiến thức" ${m.reason === 'Quên kiến thức' ? 'selected' : ''}>Quên kiến thức</option>
+                            <option value="Đọc nhầm đề" ${m.reason === 'Đọc nhầm đề' ? 'selected' : ''}>Đọc nhầm đề</option>
+                            <option value="Sai công thức" ${m.reason === 'Sai công thức' ? 'selected' : ''}>Sai công thức</option>
+                            <option value="Nhầm Atlat" ${m.reason === 'Nhầm Atlat' ? 'selected' : ''}>Nhầm Atlat</option>
+                          </select>
+                          <button class="btn btn-outline btn-sm" data-m-pass="${esc(m.id)}" type="button">✓ Đã làm đúng lại</button>
+                        </div>
+                      </div>`
+                    )
+                    .join('')}
+                </div>`
+          }
+        </div>
+      </div>
+
+      <!-- 3. Bảng Thi đua giữa các lớp (40% chuyên cần + 40% hoàn thành đúng hạn + 20% ĐTB) -->
+      <div class="card" style="margin-top:16px;margin-bottom:16px;">
+        <div class="card-head wrap-head">
+          <div>
+            <h3>🏆 Thi đua giữa các lớp (Công thức công bằng theo tỉ lệ)</h3>
+            <p class="muted small">40% tỉ lệ chuyên cần + 40% tỉ lệ hoàn thành nhiệm vụ đúng hạn + 20% điểm TB bài chung quy đổi về 100.</p>
+          </div>
+          <span class="pill-soft grade-pill-11">${classComp.length} lớp</span>
+        </div>
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr><th>Hạng</th><th>Lớp (Sĩ số)</th><th>Chuyên cần (40%)</th><th>Đúng hạn (40%)</th><th>ĐTB bài chung (20%)</th><th>Chỉ số Thi đua</th></tr>
+            </thead>
+            <tbody>
+              ${classComp
+                .map(
+                  (c, idx) => `
+                  <tr>
+                    <td><strong>#${idx + 1}</strong></td>
+                    <td><strong>${esc(c.className)}</strong> <span class="muted small">(${c.memberCount} HS)</span></td>
+                    <td>${c.attendanceRate}% <span class="muted small">(${c.attendedToday || 0}/${c.memberCount})</span></td>
+                    <td>${c.onTimeRate}%</td>
+                    <td>${c.sampleExams ? `${c.avgScore10}đ <span class="muted small">(${c.sampleExams} lượt)</span>` : '<span class="muted small">Chưa đủ mẫu</span>'}</td>
+                    <td>${c.insufficientData ? '<span class="pill-soft" style="background:#f1f5f9;color:#64748b;">Chưa đủ dữ liệu</span>' : `<strong style="color:#0f766e;">${c.totalIndex} / 100</strong>`}</td>
+                  </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>`;
+
+    $$('[data-set-goal]', wrap).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        st.studentGoals[cur.id] = Number(btn.dataset.setGoal);
+        Store.save();
+        toast('🎯 Đã cập nhật điểm mục tiêu cá nhân!', 'success');
+        renderStudentV2Hub(cur);
+      });
+    });
+
+    $$('[data-m-reason]', wrap).forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const item = (st.mistakeBook[cur.id] || []).find((m) => m.id === sel.dataset.mReason);
+        if (item) {
+          item.reason = sel.value;
+          Store.save();
+        }
+      });
+    });
+
+    $$('[data-m-pass]', wrap).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const res = window.GeoV2Core.reviewMistakeResult(st, cur.id, btn.dataset.mPass, true);
+        Store.save();
+        toast(
+          res.mastered
+            ? `✅ Tuyệt vời! Em đã nắm vững câu này (+${res.xpGranted} XP)!`
+            : '👍 Ghi nhận lần đúng 1/2 — Hệ thống hẹn ôn lại sau 3 ngày!',
+          'success'
+        );
+        renderStudentV2Hub(cur);
+      });
+    });
   }
 
   const BADGE_VISUALS = {
@@ -5061,9 +5338,10 @@
 
     // Sub 4: Per-class detailed reports (Lý thuyết · Điểm danh · Làm bài kiểm tra)
     renderTeacherClassReports(classes);
-    // Sub 5 & 6: Sổ điểm lớp & Kho Game học tập
+    // Sub 5 & 6 & 7: Sổ điểm lớp, Kho Game học tập & Quản trị V2.0
     renderTeacherGradebook(classes);
     renderTeacherGames();
+    renderTeacherV2Admin(classes);
 
     // Sub 4: Reports charts
     $('#teacherClassProgressChart').innerHTML = classes
@@ -5662,6 +5940,198 @@
 
     modal.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
+  }
+
+  // ==================== QUẢN TRỊ V2.0 (CẢNH BÁO 1/3/5/7 NGÀY · HEATMAP · CHUYỂN LỚP · DUYỆT · AUDIT LOGS) ====================
+  function renderTeacherV2Admin(classes) {
+    if (!window.GeoV2Core) return;
+    const st = Store.getState();
+    window.GeoV2Core.ensureV2State(st);
+    const classList = classes && classes.length ? classes : Store.getUniqueClasses();
+
+    // 1. Trạng thái kết nối Supabase (minh bạch 100%, không giả vờ)
+    const bannerEl = $('#v2BackendStatusBanner');
+    if (bannerEl) {
+      const info = window.GeoV2Core.Backend.getModeInfo();
+      bannerEl.innerHTML = `
+        <div class="v2-sb-info">
+          <strong>${esc(info.label)}</strong>
+          <span>Bản migration SQL chuẩn V2.0 (UUID + RLS + Server Grading + 218 HS thật) đã sẵn sàng trong <code>supabase/migrations/</code>.</span>
+        </div>
+        <span class="pill-soft grade-pill-10">V2.0 Core Active</span>`;
+    }
+
+    // 2. Bộ lọc lớp Cảnh báo & Trung tâm Cảnh báo học tập
+    const warnClsSel = $('#v2WarnClassFilter');
+    if (warnClsSel) {
+      const curCls = ui.v2WarnClass || 'all';
+      warnClsSel.innerHTML =
+        `<option value="all" ${curCls === 'all' ? 'selected' : ''}>Tất cả lớp</option>` +
+        classList.map((c) => `<option value="${esc(c)}" ${curCls === c ? 'selected' : ''}>Lớp ${esc(c)}</option>`).join('');
+    }
+    const warnWrap = $('#v2WarningsWrap');
+    if (warnWrap) {
+      const warnings = window.GeoV2Core.computeEarlyWarnings(st, ui.v2WarnClass || 'all');
+      if (!warnings.length) {
+        warnWrap.innerHTML = '<p class="muted small">🎉 Không có học sinh nào thuộc diện cảnh báo trong phạm vi lọc.</p>';
+      } else {
+        warnWrap.innerHTML = `
+          <div class="v2-warn-summary small muted" style="margin-bottom:8px;">Hiển thị <strong>${Math.min(8, warnings.length)}/${warnings.length}</strong> trường hợp ưu tiên (chỉ nhắc riêng học sinh, không công khai danh sách yếu).</div>
+          <div class="v2-warn-list">
+            ${warnings
+              .slice(0, 8)
+              .map(
+                (w) => `
+                <div class="v2-warn-row sev-${esc(w.severity)}">
+                  <div>
+                    <strong>${esc(w.student.name)}</strong> <span class="pill-soft ${gradePillClass(w.student.className)}" style="padding:1px 6px;font-size:0.7rem;">${esc(w.student.className)}</span>
+                    <div class="small muted">${esc(w.ruleLabel)}</div>
+                  </div>
+                  <div class="btn-row">
+                    <button class="btn btn-outline btn-sm" data-v2-remind="${esc(w.student.id)}" data-v2-rname="${esc(w.student.name)}" type="button">🔔 Nhắc riêng</button>
+                    <button class="btn btn-outline btn-sm" data-v2-excuse="${esc(w.student.id)}" type="button">✅ Nghỉ có phép</button>
+                    <button class="btn btn-outline btn-sm" data-v2-close-warn="${esc(w.student.id)}" type="button">Đóng</button>
+                  </div>
+                </div>`
+              )
+              .join('')}
+          </div>`;
+
+        $$('[data-v2-remind]', warnWrap).forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const sid = btn.dataset.v2Remind;
+            const sname = btn.dataset.v2Rname;
+            const res = window.GeoV2Core.sendDedupReminder(
+              st,
+              sid,
+              'inactivity',
+              `Nhắc riêng ${sname}`,
+              'Cô Trâm nhắc em dành 15 phút hoàn thành nhiệm vụ Địa lí hôm nay nhé!'
+            );
+            Store.save();
+            renderNotifications();
+            toast(
+              res.duplicate
+                ? `Hôm nay đã gửi nhắc riêng tới ${sname} rồi (chống gửi trùng T12).`
+                : `🔔 Đã gửi thông báo nhắc riêng tới ${sname}!`,
+              res.duplicate ? 'warn' : 'success'
+            );
+          });
+        });
+        $$('[data-v2-excuse]', warnWrap).forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const sid = btn.dataset.v2Excuse;
+            st.excusedAbsences.push({ studentId: sid, date: window.GeoV2Core.getVietnamDate(), reason: 'Nghỉ có phép' });
+            st.alertDispositions[sid] = { status: 'excused', at: window.GeoV2Core.getVietnamDate() };
+            window.GeoV2Core.appendAuditLog(st, { actor: 'Cô Trâm (GV)', action: 'Xác nhận nghỉ có phép', target: sid, detail: 'Loại khỏi danh sách cảnh báo chuyên cần' });
+            Store.save();
+            toast('✅ Đã xác nhận nghỉ có phép — không làm đứt chuỗi & loại khỏi cảnh báo.', 'success');
+            renderTeacherV2Admin(classList);
+          });
+        });
+        $$('[data-v2-close-warn]', warnWrap).forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const sid = btn.dataset.v2CloseWarn;
+            st.alertDispositions[sid] = { status: 'closed', at: window.GeoV2Core.getVietnamDate() };
+            window.GeoV2Core.appendAuditLog(st, { actor: 'Cô Trâm (GV)', action: 'Đóng cảnh báo học tập', target: sid, detail: 'Giáo viên đã kiểm tra và đóng cảnh báo' });
+            Store.save();
+            renderTeacherV2Admin(classList);
+          });
+        });
+      }
+    }
+
+    // 3. Chuyển lớp & Cấu hình thi/XP
+    const tStuSel = $('#v2TransferStudentSel');
+    const tClsSel = $('#v2TransferNewClassSel');
+    if (tStuSel && tClsSel) {
+      tStuSel.innerHTML = (st.students || [])
+        .map((s) => `<option value="${esc(s.id)}">${esc(s.name)} (${esc(s.className)} · ${esc(s.accountId)})</option>`)
+        .join('');
+      tClsSel.innerHTML = classList.map((c) => `<option value="${esc(c)}">Lớp ${esc(c)}</option>`).join('');
+    }
+    if ($('#v2ExamDurationSetting')) $('#v2ExamDurationSetting').value = String((st.v2Settings && st.v2Settings.examDurationMinutes) || 35);
+    if ($('#v2DailyXpCapSetting')) $('#v2DailyXpCapSetting').value = String((st.v2Settings && st.v2Settings.dailyXpCap) || 100);
+
+    // 4. Heatmap chuyên đề (kèm số mẫu, không tô màu kết luận khi n < 3)
+    const hmWrap = $('#v2HeatmapWrap');
+    if (hmWrap) {
+      const stats = Object.entries(st.topicStats || {});
+      if (!stats.length) {
+        hmWrap.innerHTML = '<p class="muted small">Chưa có dữ liệu làm câu hỏi theo chuyên đề. Khi học sinh làm bài, Heatmap sẽ hiển thị tỉ lệ đúng kèm số lượng câu mẫu.</p>';
+      } else {
+        hmWrap.innerHTML = `<div class="v2-heatmap-grid">${stats
+          .map(([topic, d]) => {
+            const total = Number(d.total) || 0;
+            const pct = total ? Math.round(((Number(d.correct) || 0) / total) * 100) : 0;
+            const tone = total < 3 ? 'is-neutral' : pct >= 75 ? 'is-strong' : pct >= 50 ? 'is-mid' : 'is-weak';
+            return `
+              <div class="v2-hm-cell ${tone}">
+                <strong>${esc(topic)}</strong>
+                <span>${total < 3 ? `Chưa đủ mẫu (${total} câu)` : `${pct}% đúng (${d.correct}/${total} câu)`}</span>
+              </div>`;
+          })
+          .join('')}</div>`;
+      }
+    }
+
+    // 5. Vòng đời kiểm duyệt học liệu & Đề thi
+    const appWrap = $('#v2ApprovalsWrap');
+    if (appWrap) {
+      const items = [
+        ...(st.customLessons || []).map((l) => ({ key: 'lesson:' + l.id, kind: 'Lý thuyết', title: l.title })),
+        ...(st.customExams || []).map((e) => ({ key: 'exam:' + e.id, kind: 'Đề 18–4–6', title: e.title }))
+      ];
+      appWrap.innerHTML = !items.length
+        ? '<p class="muted small">Chưa có học liệu / đề thi tải lên.</p>'
+        : `<div class="v2-approve-list">${items
+            .map((it) => {
+              const curStatus = st.contentApprovals[it.key] || 'published';
+              return `
+                <div class="v2-approve-row">
+                  <div>
+                    <span class="pill-soft grade-pill-12" style="font-size:0.7rem;padding:1px 7px;">${esc(it.kind)}</span>
+                    <strong style="margin-left:6px;font-size:0.84rem;">${esc(it.title)}</strong>
+                  </div>
+                  <select class="select-input v2-status-sel" data-approve-key="${esc(it.key)}" data-approve-title="${esc(it.title)}" style="width:136px;height:32px;font-size:0.78rem;">
+                    <option value="draft" ${curStatus === 'draft' ? 'selected' : ''}>Nháp</option>
+                    <option value="pending_review" ${curStatus === 'pending_review' ? 'selected' : ''}>Chờ duyệt</option>
+                    <option value="published" ${curStatus === 'published' ? 'selected' : ''}>✅ Xuất bản</option>
+                    <option value="archived" ${curStatus === 'archived' ? 'selected' : ''}>Lưu trữ</option>
+                  </select>
+                </div>`;
+            })
+            .join('')}</div>`;
+      $$('[data-approve-key]', appWrap).forEach((sel) => {
+        sel.addEventListener('change', () => {
+          st.contentApprovals[sel.dataset.approveKey] = sel.value;
+          window.GeoV2Core.appendAuditLog(st, {
+            actor: 'Cô Trâm (GV)',
+            action: 'Cập nhật trạng thái duyệt học liệu',
+            target: sel.dataset.approveTitle,
+            detail: `Trạng thái mới: ${sel.value}`
+          });
+          Store.save();
+          toast(`✅ Đã cập nhật trạng thái duyệt cho "${sel.dataset.approveTitle}".`, 'success');
+          renderTeacherV2Admin(classList);
+        });
+      });
+    }
+
+    // 6. Nhật ký thao tác (Audit Logs)
+    const audWrap = $('#v2AuditLogsWrap');
+    if (audWrap) {
+      const logs = st.auditLogs || [];
+      audWrap.innerHTML = !logs.length
+        ? '<p class="muted small">Chưa có nhật ký thao tác nào. Mọi thao tác chuyển lớp, đồng bộ sổ điểm, đổi cấu hình sẽ được ghi nhận tự động tại đây.</p>'
+        : `<div class="table-responsive"><table class="data-table"><thead><tr><th>Thời gian</th><th>Người thực hiện</th><th>Hành động</th><th>Đối tượng</th><th>Chi tiết</th></tr></thead><tbody>${logs
+            .slice(0, 15)
+            .map(
+              (l) =>
+                `<tr><td class="small">${formatDateVN(l.date)} ${esc(l.time || '')}</td><td><strong>${esc(l.actor)}</strong></td><td>${esc(l.action)}</td><td>${esc(l.target)}</td><td class="small muted">${esc(l.detail)}</td></tr>`
+            )
+            .join('')}</tbody></table></div>`;
+    }
   }
 
   function exportExcelFile(filename, title, headers, rows) {
@@ -6454,6 +6924,56 @@
         ui.lbTab = b.dataset.lb;
         renderLeaderboard();
       });
+    });
+
+    // V2.0: Lọc khối 10/11/12 cho Trả lời ngắn & Geo Calculator
+    $$('#saGradeTabs .cat-mini').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ui.saGrade = btn.dataset.sagrade;
+        renderShortAnswer();
+      });
+    });
+    $('#geoCalcFormulaSelect')?.addEventListener('change', updateGeoCalcLabels);
+    $('#geoCalcRunBtn')?.addEventListener('click', runGeoCalculator);
+
+    // V2.0 Quản trị Giáo viên: Cảnh báo, Chuyển lớp lịch sử & Cấu hình thi/XP
+    $('#v2WarnClassFilter')?.addEventListener('change', (e) => {
+      ui.v2WarnClass = e.target.value;
+      renderTeacherV2Admin(Store.getUniqueClasses());
+    });
+
+    $('#v2TransferClassForm')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!window.GeoV2Core) return;
+      const stuId = $('#v2TransferStudentSel')?.value;
+      const newCls = $('#v2TransferNewClassSel')?.value;
+      const reason = ($('#v2TransferReason')?.value || '').trim() || 'Chuyển lớp';
+      const res = window.GeoV2Core.transferStudentClass(Store.getState(), stuId, newCls, reason);
+      if (!res.ok) return toast(res.error || 'Không thể chuyển lớp.', 'warn');
+      Store.save();
+      if ($('#v2TransferReason')) $('#v2TransferReason').value = '';
+      toast(`🔀 Đã chuyển ${res.student.name}: ${res.oldClass} → ${res.newClass} (giữ nguyên toàn bộ điểm cũ)!`, 'success');
+      renderHeader();
+      renderTeacher();
+    });
+
+    $('#v2SaveSettingsBtn')?.addEventListener('click', () => {
+      const st = Store.getState();
+      if (window.GeoV2Core) window.GeoV2Core.ensureV2State(st);
+      const mins = Number($('#v2ExamDurationSetting')?.value || 35);
+      const cap = Math.max(20, Math.min(500, Number($('#v2DailyXpCapSetting')?.value || 100)));
+      st.v2Settings = { examDurationMinutes: mins, dailyXpCap: cap };
+      if (window.GeoV2Core) {
+        window.GeoV2Core.appendAuditLog(st, {
+          actor: 'Cô Trâm (GV)',
+          action: 'Cập nhật cấu hình hệ thống',
+          target: 'v2Settings',
+          detail: `Thời gian thi: ${mins} phút · Trần XP/ngày: ${cap} XP`
+        });
+      }
+      Store.save();
+      toast(`💾 Đã lưu cấu hình V2.0 (${mins} phút/đề · trần ${cap} XP/ngày)!`, 'success');
+      renderTeacherV2Admin(Store.getUniqueClasses());
     });
 
     // Teacher subtabs & Excel Account Generator
