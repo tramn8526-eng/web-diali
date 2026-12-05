@@ -16,6 +16,8 @@
     missionTab: 'today',
     theoryGrade: '12',
     theorySearch: '',
+    theoryViewMode: 'all', // 'all' | 'content' | 'mindmap' | 'notes'
+    theoryFontScale: 1,
     activeLessonId: THEORY[0] ? THEORY[0].id : null,
     highlightMode: false,
     activeVideoStep: 0,
@@ -86,6 +88,59 @@
   function getAllTheoryLessons() {
     const custom = Store.getState().customLessons || [];
     return [...custom, ...THEORY];
+  }
+
+  function getAllMcqQuestions() {
+    const customExams = Store.getState().customExams || [];
+    const customPart1 = [];
+    customExams.forEach((ex) => {
+      (ex.part1 || []).forEach((q, idx) => {
+        customPart1.push(
+          Object.assign({}, q, {
+            id: q.id || `${ex.id}-p1-${idx + 1}`,
+            grade: String(q.grade || ex.grade || '12'),
+            topic: q.topic || ex.title || 'Đề Giáo viên',
+            level: q.level || 'Thông hiểu'
+          })
+        );
+      });
+    });
+    return [...customPart1, ...MCQ];
+  }
+
+  function getAllTfQuestions() {
+    const customExams = Store.getState().customExams || [];
+    const customPart2 = [];
+    customExams.forEach((ex) => {
+      (ex.part2 || []).forEach((q, idx) => {
+        customPart2.push(
+          Object.assign({}, q, {
+            id: q.id || `${ex.id}-p2-${idx + 1}`,
+            grade: String(q.grade || ex.grade || '12'),
+            topic: q.topic || ex.title || 'Đề Giáo viên'
+          })
+        );
+      });
+    });
+    return [...customPart2, ...TF];
+  }
+
+  function getAllSaQuestions() {
+    const customExams = Store.getState().customExams || [];
+    const customPart3 = [];
+    customExams.forEach((ex) => {
+      (ex.part3 || []).forEach((q, idx) => {
+        customPart3.push(
+          Object.assign({}, q, {
+            id: q.id || `${ex.id}-p3-${idx + 1}`,
+            grade: String(q.grade || ex.grade || '12'),
+            category: q.category || 'Đề GV',
+            topic: q.topic || ex.title || 'Đề Giáo viên'
+          })
+        );
+      });
+    });
+    return [...customPart3, ...SA];
   }
 
   // ==================== HELPERS ====================
@@ -168,10 +223,10 @@
 
   // ==================== ROUTING & HEADER ====================
   function navigate(route) {
-    const valid = ['home', 'ly-thuyet', 'trac-nghiem', 'dung-sai', 'tra-loi-ngan', 'kho-hinh-anh', 'hoc-sinh', 'giao-vien'];
+    const valid = ['home', 'ly-thuyet', 'de-thi', 'trac-nghiem', 'dung-sai', 'tra-loi-ngan', 'kho-hinh-anh', 'hoc-sinh', 'thi-dua', 'giao-vien'];
     if (!valid.includes(route)) route = 'home';
     // Nếu học sinh đang trong chế độ thi thử 35 phút mà mở mục khác (VD: Lý thuyết, Atlat) -> báo đỏ phạm quy
-    if (ui.route === 'trac-nghiem' && route !== 'trac-nghiem' && isExamMonitoringActive()) {
+    if ((ui.route === 'trac-nghiem' || ui.route === 'de-thi') && route !== ui.route && isExamMonitoringActive()) {
       triggerExamViolation('Rời phòng thi sang mục khác để tra cứu tài liệu');
     }
     ui.route = route;
@@ -179,20 +234,109 @@
       history.replaceState(null, '', '#' + route);
     }
     $$('.page-view').forEach((v) => v.classList.toggle('active', v.dataset.view === route));
-    $$('.nav-link').forEach((a) => a.classList.toggle('active', a.dataset.route === route));
+
+    // Đồng bộ trạng thái active cho thanh điều hướng 6 nhóm chính
+    const pillarRouteMap = {
+      'ly-thuyet': 'ly-thuyet',
+      'de-thi': 'de-thi',
+      'trac-nghiem': 'de-thi',
+      'dung-sai': 'de-thi',
+      'tra-loi-ngan': 'de-thi',
+      'kho-hinh-anh': 'kho-hinh-anh',
+      'hoc-sinh': 'hoc-sinh',
+      'thi-dua': 'thi-dua',
+      'giao-vien': 'giao-vien'
+    };
+    const activeTop = pillarRouteMap[route] || '';
+    $$('.nav-link').forEach((a) => a.classList.toggle('active', a.dataset.route === activeTop));
 
     // Đồng bộ thanh điều hướng dưới cùng trên điện thoại
     const mobileMap = {
-      'dung-sai': 'trac-nghiem',
-      'tra-loi-ngan': 'trac-nghiem',
-      'giao-vien': 'hoc-sinh'
+      'trac-nghiem': 'de-thi',
+      'dung-sai': 'de-thi',
+      'tra-loi-ngan': 'de-thi',
+      'hoc-sinh': 'thi-dua',
+      'giao-vien': 'thi-dua'
     };
     const activeMb = mobileMap[route] || route;
     $$('#mobileBottomNav .mb-item').forEach((b) => b.classList.toggle('active', b.dataset.route === activeMb));
 
     $('#mainNav').classList.remove('open');
+    $$('.nav-pillar.open').forEach((p) => p.classList.remove('open'));
     window.scrollTo({ top: 0, behavior: 'smooth' });
     renderCurrentView();
+  }
+
+  function scrollToAnchorSmooth(id) {
+    setTimeout(() => {
+      const el = document.getElementById(id);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
+  }
+
+  function handleNavAction(action) {
+    if (!action) return;
+    $('#notifPanel')?.classList.add('hidden');
+    $('#accountPanel')?.classList.add('hidden');
+
+    // 1. KHO KIẾN THỨC
+    if (action === 'theory-10' || action === 'theory-11' || action === 'theory-12') {
+      ui.theoryGrade = action.split('-')[1];
+      ui.theoryViewMode = 'all';
+      navigate('ly-thuyet');
+      return;
+    }
+    if (action === 'theory-mindmap') {
+      ui.theoryViewMode = 'mindmap';
+      navigate('ly-thuyet');
+      scrollToAnchorSmooth('theoryMindmapAnchor');
+      return;
+    }
+
+    // 3. KĨ NĂNG ĐỊA LÍ
+    if (action.startsWith('media-')) {
+      const sub = action.replace('media-', '');
+      ui.mediaSub = sub;
+      navigate('kho-hinh-anh');
+      return;
+    }
+
+    // 4. HỒ SƠ HỌC TẬP
+    if (action.startsWith('hs-')) {
+      navigate('hoc-sinh');
+      $$('#profileQuickJumpTabs .tab-pill').forEach((b) => b.classList.toggle('active', b.dataset.navAction === action));
+      scrollToAnchorSmooth(action);
+      return;
+    }
+
+    // 5. THI ĐUA
+    if (action.startsWith('td-')) {
+      navigate('thi-dua');
+      $$('#thiDuaQuickJumpTabs .tab-pill').forEach((b) => b.classList.toggle('active', b.dataset.navAction === action));
+      scrollToAnchorSmooth(action);
+      return;
+    }
+
+    // 6. QUẢN TRỊ
+    if (action.startsWith('gv-')) {
+      const subMap = {
+        'gv-classes': 'classes',
+        'gv-assign': 'assign',
+        'gv-reports': 'reports',
+        'gv-alerts': 'v2-admin',
+        'gv-gradebook': 'gradebook',
+        'gv-games': 'games'
+      };
+      if (action === 'gv-monitor') {
+        navigate('giao-vien');
+        setTimeout(() => {
+          if (typeof openLiveMonitorModal === 'function') openLiveMonitorModal();
+        }, 120);
+        return;
+      }
+      ui.teacherSub = subMap[action] || 'classes';
+      navigate('giao-vien');
+    }
   }
 
   function renderHeader() {
@@ -843,7 +987,7 @@
     const pending = Store.getPendingAssignmentsFor(cur);
 
     $('#heroStatLessons').textContent = getAllTheoryLessons().length + ' bài';
-    $('#heroStatQuestions').textContent = (MCQ.length + TF.length * 4 + SA.length) + '+';
+    $('#heroStatQuestions').textContent = (getAllMcqQuestions().length + getAllTfQuestions().length * 4 + getAllSaQuestions().length) + '+';
 
     const topWeek = [...st.students].sort((a, b) => b.weeklyPoints - a.weeklyPoints)[0];
     const topBadges = (topWeek.badges || [])
@@ -867,7 +1011,7 @@
       <div class="badges-grid" style="margin-bottom:12px;">
         ${topBadges.map((b) => `<span class="dynamic-badge ${b.style}" style="padding:5px 9px;font-size:0.75rem;">${b.icon} ${esc(b.name)}</span>`).join('')}
       </div>
-      <button class="btn btn-primary btn-sm" style="width:100%;" data-goto="hoc-sinh" type="button">
+      <button class="btn btn-primary btn-sm" style="width:100%;" data-nav-action="td-leaderboard" type="button">
         <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
         Xem Bảng xếp hạng Top 10
       </button>
@@ -1187,7 +1331,9 @@
 
   function buildTheoryBodyHtml(lesson, hlSet, interactiveHl) {
     let bulletCounter = 0;
-    const normSections = normalizeLessonSections(lesson.sections);
+    const rawNorm = normalizeLessonSections(lesson.sections);
+    const nonEmpty = rawNorm.filter((sec) => (sec.subgroups && sec.subgroups.length > 0) || (sec.bullets && sec.bullets.length > 0));
+    const normSections = nonEmpty.length ? nonEmpty : rawNorm;
 
     const renderBulletItem = (b) => {
       const idx = bulletCounter++;
@@ -1231,13 +1377,17 @@
           : '';
 
         return `
-          <div class="theory-lvl1-card">
-            <div class="theory-lvl1-head">
+          <div class="theory-lvl1-card" id="tsec-${sIdx}">
+            <div class="theory-lvl1-head" data-toggle-sec="tsec-${sIdx}" role="button" tabindex="0" title="Chạm để thu gọn / mở rộng mục này">
               <div class="theory-lvl1-title-wrap">
+                <span class="theory-lvl1-num">${String(sIdx + 1).padStart(2, '0')}</span>
                 <span class="theory-lvl1-icon" aria-hidden="true">${secIcon.svg}</span>
                 <span>${esc(sec.heading)}</span>
               </div>
-              <span class="pill-soft" style="background:rgba(255,255,255,0.22);color:#fff;flex-shrink:0;">Phần ${sIdx + 1}</span>
+              <span class="theory-lvl1-right">
+                <span class="pill-soft" style="background:rgba(255,255,255,0.22);color:#fff;">Phần ${sIdx + 1}</span>
+                <span class="theory-sec-chevron" aria-hidden="true">▾</span>
+              </span>
             </div>
             <div class="theory-lvl1-body">
               ${subHtml}
@@ -1246,6 +1396,67 @@
           </div>`;
       })
       .join('');
+
+    const tocItems = normSections.map((sec, sIdx) => ({
+      id: `tsec-${sIdx}`,
+      num: String(sIdx + 1).padStart(2, '0'),
+      label: sec.heading.length > 34 ? sec.heading.slice(0, 32) + '…' : sec.heading
+    }));
+
+    // Xây dựng các chặng Trọng tâm khoa học trực tiếp từ normSections (tự bỏ mục rỗng trùng tiêu đề bài)
+    const isBareLabel = (txt) => {
+      const t = String(txt || '').trim();
+      return t.length < 28 && (/^[a-zA-Z][\.\)]\s+/.test(t) || /:$/.test(t));
+    };
+    const trimTakeaway = (txt, maxLen = 175) => {
+      const clean = String(txt || '').replace(/^[-+•*◦▪=>→\s]+/, '').trim();
+      return clean.length > maxLen ? clean.slice(0, maxLen - 1).trimEnd() + '…' : clean;
+    };
+    const focusStages = normSections.map((sec, sIdx) => {
+      const subTopics = (sec.subgroups || []).map((g) => String(g.title || '').trim()).filter(Boolean);
+      const keyPoints = [];
+
+      if (sec.subgroups && sec.subgroups.length > 0) {
+        sec.subgroups.forEach((sg) => {
+          if (keyPoints.length >= 4) return;
+          const items = (sg.items || []).map((x) => String(x || '').trim()).filter(Boolean);
+          const substantive = items.find((x) => !isBareLabel(x)) || items[0] || '';
+          const sgTitle = String(sg.title || '').replace(/:$/, '').trim();
+          if (substantive && sgTitle) {
+            keyPoints.push(`${sgTitle}: ${trimTakeaway(substantive, 150)}`);
+          } else if (sgTitle) {
+            keyPoints.push(sgTitle);
+          }
+        });
+      }
+
+      if (keyPoints.length < 4 && sec.bullets && sec.bullets.length > 0) {
+        for (let i = 0; i < sec.bullets.length && keyPoints.length < 4; i++) {
+          const cur = String(sec.bullets[i] || '').trim();
+          if (!cur) continue;
+          if (isBareLabel(cur) && i + 1 < sec.bullets.length && !isBareLabel(sec.bullets[i + 1])) {
+            const nxt = String(sec.bullets[i + 1] || '').trim();
+            keyPoints.push(`${cur.replace(/:$/, '')}: ${trimTakeaway(nxt, 150)}`);
+            i++;
+          } else if (!isBareLabel(cur)) {
+            keyPoints.push(trimTakeaway(cur, 170));
+          }
+        }
+      }
+
+      const totalPoints =
+        (sec.subgroups || []).reduce((acc, g) => acc + Math.max(1, (g.items || []).length), 0) +
+        (sec.bullets || []).length;
+
+      return {
+        secId: `tsec-${sIdx}`,
+        num: String(sIdx + 1).padStart(2, '0'),
+        title: sec.heading,
+        subTopics,
+        keyPoints: keyPoints.length ? keyPoints : ['Nắm vững khái niệm, đặc điểm và liên hệ Atlat Địa lí Việt Nam.'],
+        totalPoints: Math.max(1, totalPoints)
+      };
+    });
 
     // Cập nhật Sơ đồ tư duy sinh động từ chính cấu trúc phân cấp chuẩn hóa
     const mmBranches =
@@ -1283,7 +1494,7 @@
         </div>
       </div>`;
 
-    return { sectionsHtml, mmHtml };
+    return { sectionsHtml, mmHtml, tocItems, focusStages };
   }
 
   function formatDurationVN(sec) {
@@ -1511,6 +1722,11 @@
     if (layoutWrap) layoutWrap.dataset.gradeTheme = ui.theoryGrade;
 
     const allLessons = getAllTheoryLessons();
+    ['12', '11', '10'].forEach((g) => {
+      const cntEl = $(`#theoryCnt${g}`);
+      if (cntEl) cntEl.textContent = allLessons.filter((l) => String(l.grade) === g).length;
+    });
+
     const q = stripAccents(ui.theorySearch);
     const filtered = allLessons.filter((l) => {
       if (String(l.grade) !== String(ui.theoryGrade)) return false;
@@ -1523,18 +1739,37 @@
       ui.activeVideoStep = 0;
     }
 
+    const sbCnt = $('#theorySidebarCount');
+    if (sbCnt) sbCnt.textContent = `${filtered.length} bài`;
+
+    const st = Store.getState();
+    const curStudentId = st.currentStudentId;
+    const visitedIds = new Set(
+      (st.theoryLogs || [])
+        .filter((lg) => lg.studentId === curStudentId)
+        .map((lg) => lg.lessonId)
+    );
+
     const listEl = $('#theoryLessonList');
     if (!filtered.length) {
-      listEl.innerHTML = '<p class="muted small">Không tìm thấy chuyên đề phù hợp.</p>';
+      listEl.innerHTML = '<p class="muted small" style="padding:10px 4px;">Không tìm thấy bài học phù hợp.</p>';
     } else {
       listEl.innerHTML = filtered
-        .map(
-          (l) => `
-          <button class="lesson-item ${l.id === ui.activeLessonId ? 'active' : ''}" data-lesson="${esc(l.id)}" type="button">
-            <strong>${l.isCustom ? '<svg style="width:14px;height:14px;vertical-align:-2px;margin-right:4px;opacity:0.85;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>' : ''}${esc(l.title)}</strong>
-            <small>${esc(l.topic)} · ${esc(l.duration)}</small>
-          </button>`
-        )
+        .map((l, idx) => {
+          const isActive = l.id === ui.activeLessonId;
+          const isRead = visitedIds.has(l.id);
+          return `
+            <button class="lesson-item lesson-item-sci ${isActive ? 'active' : ''}" data-lesson="${esc(l.id)}" type="button">
+              <span class="lesson-num-badge">${String(idx + 1).padStart(2, '0')}</span>
+              <span class="lesson-item-copy">
+                <strong>${esc(l.title)}</strong>
+                <small>
+                  <span>${esc(l.topic || 'Chuyên đề')}</span>
+                  ${isRead ? '<span class="lesson-read-dot">✓ Đã xem</span>' : ''}
+                </small>
+              </span>
+            </button>`;
+        })
         .join('');
     }
 
@@ -1545,7 +1780,6 @@
       return;
     }
 
-    const st = Store.getState();
     const visitKey = `${st.currentStudentId}_${lesson.id}_${Store.getToday()}`;
     if (st.role === 'student' && ui.lastLoggedTheoryKey !== visitKey) {
       ui.lastLoggedTheoryKey = visitKey;
@@ -1554,81 +1788,247 @@
     startTheoryEngagementTracker(lesson.id);
     const hlSet = new Set(st.highlights[lesson.id] || []);
     const noteText = st.notes[lesson.id] || '';
-    const { sectionsHtml, mmHtml } = buildTheoryBodyHtml(lesson, hlSet, ui.highlightMode);
+    const { sectionsHtml, mmHtml, tocItems, focusStages } = buildTheoryBodyHtml(lesson, hlSet, ui.highlightMode);
 
-    const vSteps = lesson.videoSteps && lesson.videoSteps.length ? lesson.videoSteps : [{ time: 'Tóm tắt', title: lesson.title, script: lesson.summary }];
-    const activeStep = vSteps[ui.activeVideoStep] || vSteps[0];
+    // Đảm bảo câu mô tả sạch gọn: thay hoàn toàn câu tự động cũ của file Word bằng "Nắm vững kiến thức lí thuyết."
+    const rawSummary = String(lesson.summary || '').trim();
+    const displaySummary =
+      !rawSummary || rawSummary.includes('tải lên từ file Word') || rawSummary.includes('tự động phân bậc')
+        ? 'Nắm vững kiến thức lí thuyết.'
+        : rawSummary;
+
+    const activeIdx = filtered.findIndex((l) => l.id === lesson.id);
+    const prevLesson = activeIdx > 0 ? filtered[activeIdx - 1] : null;
+    const nextLesson = activeIdx >= 0 && activeIdx < filtered.length - 1 ? filtered[activeIdx + 1] : null;
+
+    const mode = ui.theoryViewMode || 'all';
+    const showContent = mode === 'all' || mode === 'content';
+    const showMindmap = mode === 'all' || mode === 'mindmap';
+    const showNotes = mode === 'all' || mode === 'notes';
+
+    const stages =
+      focusStages && focusStages.length
+        ? focusStages
+        : (lesson.videoSteps && lesson.videoSteps.length
+            ? lesson.videoSteps.map((vs, idx) => ({
+                secId: '',
+                num: String(idx + 1).padStart(2, '0'),
+                title: vs.title,
+                subTopics: [],
+                keyPoints: [vs.script || displaySummary],
+                totalPoints: 1
+              }))
+            : [
+                {
+                  secId: '',
+                  num: '01',
+                  title: lesson.title,
+                  subTopics: [],
+                  keyPoints: [displaySummary],
+                  totalPoints: 1
+                }
+              ]);
+    if (ui.activeVideoStep < 0 || ui.activeVideoStep >= stages.length) {
+      ui.activeVideoStep = 0;
+    }
+    const curStageIdx = ui.activeVideoStep;
+    const activeStage = stages[curStageIdx] || stages[0];
+    const stagePct = Math.round(((curStageIdx + 1) / stages.length) * 100);
+
     const videoHtml = `
-      <div class="mini-video-box">
-        <div class="mini-video-head">
-          <div>
-            <strong>🎬 Tóm tắt nhanh theo chặng (${esc(lesson.duration)})</strong>
-            <div class="small" style="color:#94a3b8;">Chạm từng phân đoạn để ôn nhanh trọng tâm</div>
+      <section class="sci-focus-summary" aria-label="Trọng tâm bài học theo chặng">
+        <div class="sci-fs-head">
+          <div class="sci-fs-title-wrap">
+            <span class="sci-fs-icon" aria-hidden="true">🎯</span>
+            <div>
+              <strong>Trọng tâm bài học theo chặng</strong>
+              <p>Chạm từng chặng để nắm nhanh kiến thức cốt lõi cần nhớ</p>
+            </div>
           </div>
-          <span class="pill-soft" style="background:rgba(243,213,165,0.18);color:#f3d5a5;">Micro-learning</span>
+          <div class="sci-fs-progress-box">
+            <span class="sci-fs-step-pill">Chặng ${curStageIdx + 1} / ${stages.length}</span>
+            <div class="sci-fs-bar" aria-hidden="true"><span style="width:${stagePct}%"></span></div>
+          </div>
         </div>
-        <div class="video-timeline">
-          ${vSteps
+
+        <div class="sci-stage-tabs" role="tablist">
+          ${stages
             .map(
-              (vs, i) => `
-              <div class="v-step ${i === ui.activeVideoStep ? 'active' : ''}" data-vstep="${i}">
-                <span>⏱ ${esc(vs.time)}</span>
-                <strong>${esc(vs.title)}</strong>
-              </div>`
+              (stItem, i) => `
+              <button class="sci-stage-tab ${i === curStageIdx ? 'active' : ''}" data-vstep="${i}" type="button" role="tab" aria-selected="${i === curStageIdx ? 'true' : 'false'}">
+                <span class="sci-stage-num">${esc(stItem.num)}</span>
+                <span class="sci-stage-meta">
+                  <small>Chặng ${i + 1} · ${stItem.totalPoints} ý</small>
+                  <strong>${esc(stItem.title)}</strong>
+                </span>
+              </button>`
             )
             .join('')}
         </div>
-        <div class="video-script-preview">
-          <strong>▶ "${esc(activeStep.title)}":</strong> ${esc(activeStep.script)}
+
+        <div class="sci-stage-spotlight">
+          <div class="sci-spot-top">
+            <div class="sci-spot-heading">
+              <span class="sci-spot-badge">⭐ TRỌNG TÂM CHẶNG ${curStageIdx + 1}</span>
+              <h4>${esc(activeStage.title)}</h4>
+            </div>
+            ${
+              activeStage.secId
+                ? `<button class="sci-spot-jump" data-scroll-sec="${esc(activeStage.secId)}" type="button">↗ Xem chi tiết mục này</button>`
+                : ''
+            }
+          </div>
+
+          ${
+            activeStage.subTopics && activeStage.subTopics.length
+              ? `<div class="sci-spot-branches">
+                  <span class="sci-branch-lbl">Ý chính:</span>
+                  ${activeStage.subTopics.map((sb) => `<span class="sci-branch-chip">• ${esc(sb)}</span>`).join('')}
+                </div>`
+              : ''
+          }
+
+          <ul class="sci-focus-points">
+            ${activeStage.keyPoints
+              .map(
+                (pt) => `
+                <li>
+                  <span class="sci-pt-mark" aria-hidden="true">✦</span>
+                  <span>${formatBoldLeadIn(pt)}</span>
+                </li>`
+              )
+              .join('')}
+          </ul>
+
+          ${
+            stages.length > 1
+              ? `<div class="sci-spot-nav">
+                  <button class="sci-snav-btn" data-vstep="${Math.max(0, curStageIdx - 1)}" type="button" ${curStageIdx === 0 ? 'disabled' : ''}>← Chặng trước</button>
+                  <button class="sci-snav-btn is-next" data-vstep="${Math.min(stages.length - 1, curStageIdx + 1)}" type="button" ${curStageIdx === stages.length - 1 ? 'disabled' : ''}>Chặng tiếp theo →</button>
+                </div>`
+              : ''
+          }
         </div>
-      </div>`;
+      </section>`;
+
+    const tocStripHtml =
+      showContent && tocItems && tocItems.length
+        ? `<div class="lesson-toc-strip" aria-label="Đi nhanh tới các mục trong bài">
+            <span class="lesson-toc-label">Mục lục nhanh:</span>
+            ${tocItems
+              .map(
+                (it) => `<button class="lesson-toc-chip" data-scroll-sec="${esc(it.id)}" type="button"><span>${it.num}</span> ${esc(it.label)}</button>`
+              )
+              .join('')}
+            ${showMindmap ? `<button class="lesson-toc-chip is-mm" data-scroll-sec="theoryMindmapAnchor" type="button">🧠 Sơ đồ tư duy</button>` : ''}
+          </div>`
+        : '';
+
+    const prevNextHtml =
+      prevLesson || nextLesson
+        ? `<div class="lesson-prev-next">
+            ${
+              prevLesson
+                ? `<button class="lesson-nav-card" data-jump-lesson="${esc(prevLesson.id)}" type="button">
+                     <small>← Bài trước</small>
+                     <strong>${esc(prevLesson.title)}</strong>
+                   </button>`
+                : '<div></div>'
+            }
+            ${
+              nextLesson
+                ? `<button class="lesson-nav-card is-next" data-jump-lesson="${esc(nextLesson.id)}" type="button">
+                     <small>Bài tiếp theo →</small>
+                     <strong>${esc(nextLesson.title)}</strong>
+                   </button>`
+                : '<div></div>'
+            }
+          </div>`
+        : '';
 
     detailEl.innerHTML = `
-      <div class="lesson-top-bar">
-        <div>
-          <span class="pill-soft ${gradePillClass(lesson.grade)}">Địa lí ${esc(lesson.grade)} · ${esc(lesson.topic)}</span>
-          <h2>${esc(lesson.title)}</h2>
-          <p class="muted" style="margin:0;">${esc(lesson.summary)}</p>
+      <div class="lesson-masthead">
+        <div class="lesson-masthead-top">
+          <div class="lesson-meta-pills">
+            <span class="pill-soft ${gradePillClass(lesson.grade)}">Địa lí ${esc(lesson.grade)} · ${esc(lesson.topic)}</span>
+            <span class="lesson-sec-count-pill">📑 ${(tocItems || []).length} phần kiến thức</span>
+            ${hlSet.size ? `<span class="lesson-hl-count-pill">🖍️ ${hlSet.size} ý đã đánh dấu</span>` : ''}
+          </div>
+          <button class="btn btn-warm btn-sm" id="practiceNowBtn" data-topic="${esc(lesson.topic)}" data-grade="${esc(lesson.grade)}" type="button">
+            ⚡ Luyện tập ngay →
+          </button>
         </div>
-        <button class="btn btn-warm" id="practiceNowBtn" data-topic="${esc(lesson.topic)}" data-grade="${esc(lesson.grade)}" type="button">
-          ⚡ Luyện tập ngay →
-        </button>
+        <h2 class="lesson-main-title">${esc(lesson.title)}</h2>
+        <p class="lesson-lead-summary">${esc(displaySummary)}</p>
       </div>
 
-      <div class="lesson-tools">
-        <button class="btn ${ui.highlightMode ? 'btn-warm' : 'btn-outline'} btn-sm" id="toggleHighlightBtn" type="button">
-          🖍️ ${ui.highlightMode ? 'Đang bật Highlight (chạm ý để tô vàng)' : 'Bật Highlight ghi chú'}
-        </button>
-        <button class="btn btn-outline btn-sm" id="clearHighlightsBtn" type="button">Xóa Highlight</button>
+      <div class="lesson-study-toolbar">
+        <div class="lesson-mode-tabs" role="tablist" aria-label="Chế độ xem bài học">
+          <button class="lm-tab ${mode === 'all' ? 'active' : ''}" data-tmode="all" type="button">📑 Toàn bộ</button>
+          <button class="lm-tab ${mode === 'content' ? 'active' : ''}" data-tmode="content" type="button">📖 Kiến thức</button>
+          <button class="lm-tab ${mode === 'mindmap' ? 'active' : ''}" data-tmode="mindmap" type="button">🧠 Sơ đồ tư duy</button>
+          <button class="lm-tab ${mode === 'notes' ? 'active' : ''}" data-tmode="notes" type="button">📝 Ghi chú</button>
+        </div>
+        <div class="lesson-tool-right">
+          <button class="btn ${ui.highlightMode ? 'btn-warm' : 'btn-outline'} btn-sm" id="toggleHighlightBtn" type="button">
+            🖍️ ${ui.highlightMode ? 'Đang Highlight' : 'Highlight'}
+          </button>
+          ${hlSet.size ? '<button class="btn btn-outline btn-sm" id="clearHighlightsBtn" type="button">Xóa</button>' : ''}
+          <div class="font-size-stepper" aria-label="Chỉnh cỡ chữ">
+            <button type="button" id="theoryFontDec" title="Giảm cỡ chữ">A-</button>
+            <button type="button" id="theoryFontInc" title="Tăng cỡ chữ">A+</button>
+          </div>
+        </div>
       </div>
 
       ${ui.highlightMode ? '<div class="highlight-active-banner">💡 Chế độ <strong>Highlight</strong> đang bật: Chạm trực tiếp vào bất kỳ dòng kiến thức nào bên dưới để đánh dấu vàng.</div>' : ''}
 
-      <div class="theory-section-block">
-        <h3>✨ Từ khóa vàng</h3>
-        <div class="golden-keywords">
-          ${lesson.keywords.map((kw) => `<span class="keyword-chip">★ ${esc(kw)}</span>`).join('')}
-        </div>
+      ${tocStripHtml}
+
+      <div class="theory-reading-body" style="font-size:${(ui.theoryFontScale || 1).toFixed(2)}em;">
+        ${
+          showContent && (lesson.keywords || []).length
+            ? `<div class="kw-scientific-card">
+                <div class="kw-sci-head">
+                  <strong>✨ Từ khóa trọng tâm cần nhớ</strong>
+                  <span class="small muted">${lesson.keywords.length} từ khóa</span>
+                </div>
+                <div class="golden-keywords">
+                  ${lesson.keywords.map((kw) => `<span class="keyword-chip">★ ${esc(kw)}</span>`).join('')}
+                </div>
+              </div>`
+            : ''
+        }
+
+        ${showContent ? sectionsHtml : ''}
+
+        ${
+          showContent || showNotes
+            ? `<div class="memory-tip-box">
+                <h4>💡 Mẹo nhớ nhanh</h4>
+                <p style="margin:0;">${esc(lesson.memoryTip || 'Gạch chân các từ khóa quan trọng và liên hệ trực tiếp với Atlat Địa lí Việt Nam.')}</p>
+              </div>`
+            : ''
+        }
+
+        ${showMindmap ? `<div id="theoryMindmapAnchor">${mmHtml}</div>` : ''}
+        ${mode === 'all' ? videoHtml : ''}
+
+        ${
+          showNotes
+            ? `<div class="notes-box">
+                <h4>📝 Ghi chú cá nhân của em</h4>
+                <textarea id="lessonNoteInput" class="notes-textarea" placeholder="Ghi lại công thức, bẫy đề thi hoặc thắc mắc cần hỏi cô...">${esc(noteText)}</textarea>
+                <div class="btn-row" style="justify-content:space-between;">
+                  <button class="btn btn-primary btn-sm" id="saveLessonNoteBtn" type="button">💾 Lưu ghi chú</button>
+                  <button class="btn btn-warm btn-sm" id="practiceNowBtnBottom" data-topic="${esc(lesson.topic)}" data-grade="${esc(lesson.grade)}" type="button">⚡ Luyện bộ câu hỏi bài này →</button>
+                </div>
+              </div>`
+            : ''
+        }
       </div>
 
-      ${sectionsHtml}
-
-      <div class="memory-tip-box">
-        <h4>💡 Mẹo nhớ nhanh</h4>
-        <p style="margin:0;">${esc(lesson.memoryTip)}</p>
-      </div>
-
-      ${mmHtml}
-      ${videoHtml}
-
-      <div class="notes-box">
-        <h4>📝 Ghi chú cá nhân của em</h4>
-        <textarea id="lessonNoteInput" class="notes-textarea" placeholder="Ghi lại công thức, bẫy đề thi hoặc thắc mắc cần hỏi cô...">${esc(noteText)}</textarea>
-        <div class="btn-row" style="justify-content:space-between;">
-          <button class="btn btn-primary btn-sm" id="saveLessonNoteBtn" type="button">💾 Lưu ghi chú</button>
-          <button class="btn btn-warm btn-sm" id="practiceNowBtnBottom" data-topic="${esc(lesson.topic)}" data-grade="${esc(lesson.grade)}" type="button">⚡ Luyện bộ câu hỏi bài này →</button>
-        </div>
-      </div>
+      ${prevNextHtml}
 
       <div class="lesson-bottom-action-bar">
         <div class="lesson-bottom-note">
@@ -1650,12 +2050,55 @@
       })
     );
 
-    $('#toggleHighlightBtn').addEventListener('click', () => {
+    $$('[data-jump-lesson]', detailEl).forEach((btn) =>
+      btn.addEventListener('click', () => {
+        ui.activeLessonId = btn.dataset.jumpLesson;
+        ui.activeVideoStep = 0;
+        renderTheory();
+        $('#theoryDetail')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      })
+    );
+
+    $$('[data-tmode]', detailEl).forEach((btn) =>
+      btn.addEventListener('click', () => {
+        ui.theoryViewMode = btn.dataset.tmode;
+        renderTheory();
+      })
+    );
+
+    $$('[data-scroll-sec]', detailEl).forEach((btn) =>
+      btn.addEventListener('click', () => {
+        const target = document.getElementById(btn.dataset.scrollSec);
+        if (target) {
+          target.classList.remove('is-collapsed');
+          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      })
+    );
+
+    $$('[data-toggle-sec]', detailEl).forEach((head) =>
+      head.addEventListener('click', () => {
+        const card = document.getElementById(head.dataset.toggleSec);
+        if (card) card.classList.toggle('is-collapsed');
+      })
+    );
+
+    $('#theoryFontDec', detailEl)?.addEventListener('click', () => {
+      ui.theoryFontScale = Math.max(0.88, Number(((ui.theoryFontScale || 1) - 0.08).toFixed(2)));
+      renderTheory();
+    });
+
+    $('#theoryFontInc', detailEl)?.addEventListener('click', () => {
+      ui.theoryFontScale = Math.min(1.24, Number(((ui.theoryFontScale || 1) + 0.08).toFixed(2)));
+      renderTheory();
+    });
+
+    $('#toggleHighlightBtn', detailEl)?.addEventListener('click', () => {
       ui.highlightMode = !ui.highlightMode;
       renderTheory();
     });
 
-    $('#clearHighlightsBtn').addEventListener('click', () => {
+    $('#clearHighlightsBtn', detailEl)?.addEventListener('click', () => {
       delete st.highlights[lesson.id];
       Store.save();
       toast('Đã xóa các đoạn highlight của bài này.');
@@ -1683,13 +2126,13 @@
       });
     });
 
-    $('#saveLessonNoteBtn').addEventListener('click', () => {
+    $('#saveLessonNoteBtn', detailEl)?.addEventListener('click', () => {
       st.notes[lesson.id] = $('#lessonNoteInput').value;
       Store.save();
       toast('Đã lưu ghi chú cá nhân!', 'success');
     });
 
-    $('#theoryReportResultBtn')?.addEventListener('click', () => {
+    $('#theoryReportResultBtn', detailEl)?.addEventListener('click', () => {
       openActivityReportModal({
         kind: 'theory',
         id: lesson.id,
@@ -1707,15 +2150,15 @@
       navigate('trac-nghiem');
       startMcqSession(false);
     };
-    $('#practiceNowBtn').addEventListener('click', (e) => goPractice(e.currentTarget));
-    $('#practiceNowBtnBottom').addEventListener('click', (e) => goPractice(e.currentTarget));
+    $('#practiceNowBtn')?.addEventListener('click', (e) => goPractice(e.currentTarget));
+    $('#practiceNowBtnBottom')?.addEventListener('click', (e) => goPractice(e.currentTarget));
   }
 
   // ==================== 3. TRẮC NGHIỆM & THI THỬ ====================
   function populateMcqTopics() {
     const grade = $('#mcqGradeFilter').value;
     const topics = new Set();
-    MCQ.forEach((q) => {
+    getAllMcqQuestions().forEach((q) => {
       if (grade === 'all' || grade === 'mock' || q.grade === grade) topics.add(q.topic);
     });
     const sel = $('#mcqTopicFilter');
@@ -1739,41 +2182,243 @@
     }
   }
 
+  function getStudentExamDoneInfo(ex) {
+    const st = Store.getState();
+    const curStudent = Store.getCurrentStudent();
+    if (!curStudent || !ex) return null;
+    const examLogs = st.examLogs || [];
+    const exKey = ex.id === '__builtin_mock__' ? 'mock-18-4-6' : 'custom-exam-' + ex.id;
+    const matched = examLogs.filter(
+      (lg) =>
+        (lg.studentId === curStudent.id || (curStudent.accountId && lg.accountId === curStudent.accountId)) &&
+        (lg.examKey === exKey || (lg.examTitle && lg.examTitle === ex.title))
+    );
+    if (!matched.length) return null;
+    const bestScore = matched.reduce((mx, r) => Math.max(mx, Number(r.score) || 0), 0);
+    return { count: matched.length, bestScore: Number(bestScore.toFixed(2)) };
+  }
+
   function renderTeacherExamsBanner() {
     const wrap = $('#teacherExamsBannerWrap');
     if (!wrap) return;
-    const exams = Store.getState().customExams || [];
+    const st = Store.getState();
+    const exams = st.customExams || [];
     if (!exams.length) {
       wrap.innerHTML = '';
       return;
     }
+
     wrap.innerHTML = `
       <div class="teacher-exams-banner">
-        <strong>📚 Đề thi 3 phần (18–4–6) giáo viên đã tải lên:</strong>
+        <div class="teacher-exams-head">
+          <strong>📚 Đề thi 3 phần (18–4–6) giáo viên đã tải lên:</strong>
+          <div class="exam-status-legend">
+            <span class="exam-legend-pill is-todo">● Chưa làm</span>
+            <span class="exam-legend-pill is-done">✓ Đã làm</span>
+          </div>
+        </div>
         <div class="exam-chip-list">
           ${exams
-            .map(
-              (ex) => `
-              <button class="btn btn-primary btn-sm" data-start-custom-exam="${esc(ex.id)}" type="button">
-                📝 ${esc(ex.title)} (Địa ${esc(ex.grade)} · ${ex.part1.length}-${ex.part2.length}-${ex.part3.length})
-              </button>`
-            )
+            .map((ex) => {
+              const doneInfo = getStudentExamDoneInfo(ex);
+              const isDone = Boolean(doneInfo);
+              const statusTag = isDone
+                ? `<span class="exam-chip-badge is-done">✓ Đã làm · ${doneInfo.bestScore}đ</span>`
+                : `<span class="exam-chip-badge is-todo">Chưa làm</span>`;
+              return `
+              <button class="btn btn-sm exam-chip-btn ${isDone ? 'exam-chip-done' : 'exam-chip-todo'}" data-start-custom-exam="${esc(ex.id)}" type="button">
+                <span>${isDone ? '✅' : '📝'} ${esc(ex.title)} (Địa ${esc(ex.grade)} · ${ex.part1.length}-${ex.part2.length}-${ex.part3.length})</span>
+                ${statusTag}
+              </button>`;
+            })
             .join('')}
         </div>
       </div>`;
     $$('[data-start-custom-exam]', wrap).forEach((btn) => {
       btn.addEventListener('click', () => {
         const ex = (Store.getState().customExams || []).find((x) => x.id === btn.dataset.startCustomExam);
-        if (ex) startCustomWordExam(ex);
+        if (ex) startCustomWordExam(ex, true);
       });
     });
   }
 
+  function renderFullExamSelector() {
+    const wrap = $('#fullExamSelectorWrap');
+    if (!wrap) return;
+    const st = Store.getState();
+    const exams = st.customExams || [];
+    const activeId = ui.activeCustomExam ? ui.activeCustomExam.id : ui.isFullMock ? '__builtin_mock__' : '';
+
+    const mockDoneInfo = getStudentExamDoneInfo({ id: '__builtin_mock__', title: 'Đề thi thử TN THPT chuẩn 18–4–6 (35 phút)' });
+    const mockIsDone = Boolean(mockDoneInfo);
+
+    wrap.innerHTML = `
+      <div class="teacher-exams-banner full-exam-selector-card">
+        <div class="teacher-exams-head">
+          <strong>📚 Danh sách Đề thi trọn bộ 3 phần (${exams.length ? exams.length + ' đề giáo viên đăng' : 'Đề thi thử chuẩn 18–4–6'}):</strong>
+          <div class="exam-status-legend">
+            <span class="exam-legend-pill is-todo">● Chưa làm</span>
+            <span class="exam-legend-pill is-done">✓ Đã làm</span>
+          </div>
+        </div>
+        <div class="exam-chip-list">
+          ${exams
+            .map((ex) => {
+              const doneInfo = getStudentExamDoneInfo(ex);
+              const isDone = Boolean(doneInfo);
+              const isActive = activeId === ex.id;
+              const statusTag = isDone
+                ? `<span class="exam-chip-badge is-done">✓ Đã làm · ${doneInfo.bestScore}đ</span>`
+                : `<span class="exam-chip-badge is-todo">Chưa làm</span>`;
+              return `
+              <button class="btn btn-sm exam-chip-btn ${isDone ? 'exam-chip-done' : 'exam-chip-todo'} ${isActive ? 'is-selected-exam' : ''}" data-pick-full-exam="${esc(ex.id)}" type="button">
+                <span>${isDone ? '✅' : '📝'} ${esc(ex.title)} (Địa ${esc(ex.grade)} · ${ex.part1.length}-${ex.part2.length}-${ex.part3.length})</span>
+                ${statusTag}
+              </button>`;
+            })
+            .join('')}
+          ${
+            !exams.length
+              ? `<button class="btn btn-sm exam-chip-btn ${mockIsDone ? 'exam-chip-done' : 'exam-chip-todo'} ${activeId === '__builtin_mock__' ? 'is-selected-exam' : ''}" data-pick-full-exam="__builtin_mock__" type="button">
+                  <span>${mockIsDone ? '✅' : '🎯'} Đề thi thử TN THPT chuẩn Bộ GD (18-4-6)</span>
+                  ${mockIsDone ? `<span class="exam-chip-badge is-done">✓ Đã làm · ${mockDoneInfo.bestScore}đ</span>` : '<span class="exam-chip-badge is-todo">Chưa làm</span>'}
+                </button>`
+              : ''
+          }
+        </div>
+      </div>`;
+
+    $$('[data-pick-full-exam]', wrap).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.pickFullExam;
+        if (id === '__builtin_mock__') {
+          startMcqSession(true, true);
+        } else {
+          const ex = (Store.getState().customExams || []).find((x) => x.id === id);
+          if (ex) startCustomWordExam(ex, true);
+        }
+        renderFullExamSelector();
+      });
+    });
+  }
+
+  function renderFullExamPage() {
+    const exams = Store.getState().customExams || [];
+    const curStuId = Store.getCurrentStudent()?.id || '';
+    const studentChanged = ui.lastFullExamStudentId && ui.lastFullExamStudentId !== curStuId;
+    ui.lastFullExamStudentId = curStuId;
+    const needsLoad =
+      studentChanged ||
+      !ui.isFullMock ||
+      !ui.mcqList.length ||
+      (exams.length > 0 && (!ui.activeCustomExam || !exams.some((x) => x.id === ui.activeCustomExam.id)));
+
+    if (needsLoad) {
+      if (exams.length > 0) {
+        const firstUndone = exams.find((ex) => !getStudentExamDoneInfo(ex)) || exams[0];
+        startCustomWordExam(firstUndone, false);
+      } else {
+        startMcqSession(true, false);
+      }
+    } else {
+      renderMcqWorkspace();
+    }
+    renderFullExamSelector();
+  }
+
   const EXAM_DURATION_SEC = 35 * 60; // 35 phút cho mỗi đề thi
+
+  function getMcqWorkspaceEl() {
+    const isDeThi = ui.route === 'de-thi';
+    const activeEl = isDeThi ? $('#fullExamWorkspace') : $('#mcqWorkspace');
+    const otherEl = isDeThi ? $('#mcqWorkspace') : $('#fullExamWorkspace');
+    if (otherEl && otherEl.innerHTML) otherEl.innerHTML = '';
+    return activeEl;
+  }
+
+  function computeLiveExamSnapshot() {
+    const mcqList = ui.mcqList || [];
+    const tfList = ui.isFullMock ? (ui.mockTfList && ui.mockTfList.length ? ui.mockTfList : TF) : [];
+    const saList = ui.isFullMock ? (ui.mockSaList && ui.mockSaList.length ? ui.mockSaList : SA) : [];
+
+    const p1Ans = mcqList.filter((q) => ui.mcqAnswers[q.id] !== undefined).length;
+    const p1Right = mcqList.filter((q) => ui.mcqAnswers[q.id] === q.answer).length;
+
+    let p2Ans = 0;
+    let p2Score = 0;
+    tfList.forEach((q) => {
+      const ans = ui.mockTfAnswers[q.id] || {};
+      if (Object.keys(ans).length > 0) p2Ans++;
+      let c = 0;
+      (q.statements || []).forEach((s) => {
+        if (ans[s.key] === s.answer) c++;
+      });
+      p2Score += tfScoreForCount(c);
+    });
+
+    let p3Ans = 0;
+    let p3Right = 0;
+    saList.forEach((q) => {
+      const v = String(ui.mockSaAnswers[q.id] || '').trim();
+      if (v.length > 0) p3Ans++;
+      if (checkShortAnswer(q, v)) p3Right++;
+    });
+
+    const totalCount = ui.isFullMock ? mcqList.length + tfList.length + saList.length : mcqList.length;
+    const answeredCount = ui.isFullMock ? p1Ans + p2Ans + p3Ans : p1Ans;
+    const liveScore = ui.isFullMock
+      ? Number((p1Right * 0.25 + p2Score + p3Right * 0.25).toFixed(2))
+      : mcqList.length
+        ? Number(((p1Right / mcqList.length) * 10).toFixed(2))
+        : 0;
+
+    return { answeredCount, totalCount: Math.max(1, totalCount), liveScore };
+  }
+
+  function syncLiveExamSession(extra = {}) {
+    if (ui.mcqMode !== 'exam' || ui.mcqSubmitted || !ui.mcqList.length) return;
+    const snap = computeLiveExamSnapshot();
+    const curStu = Store.getCurrentStudent();
+    if (window.GeoV2Core && curStu) {
+      const saved = window.GeoV2Core.saveDraftAnswers(curStu.id, getActiveExamKey(), {
+        mcqAnswers: ui.mcqAnswers,
+        mockTfAnswers: ui.mockTfAnswers,
+        mockSaAnswers: ui.mockSaAnswers
+      });
+      if (saved && saved.savedAtMs) ui.lastDraftSavedAt = saved.savedAtMs;
+    }
+    Store.upsertLiveExamSession({
+      examKey: getActiveExamKey(),
+      examTitle: getActiveExamTitle(),
+      startedAt: ui.mcqStartTime || Date.now(),
+      answeredCount: snap.answeredCount,
+      totalCount: snap.totalCount,
+      liveScore: snap.liveScore,
+      violationCount: ui.examViolationCount || 0,
+      status: 'in_progress',
+      ...extra
+    });
+  }
+
+  function ensureExamTimerStarted() {
+    if (ui.mcqMode !== 'exam' || ui.mcqSubmitted || ui.mcqTimerId) return;
+    ui.mcqStartTime = Date.now();
+    syncLiveExamSession({ leftTabSince: null });
+    ui.mcqTimerId = setInterval(() => {
+      ui.mcqTimeLeft--;
+      const tEl = $('#examTimerLabel');
+      if (tEl) tEl.textContent = formatTime(Math.max(0, ui.mcqTimeLeft));
+      if (ui.mcqTimeLeft <= 0) submitMcqExam();
+    }, 1000);
+    const pill = $('#examMonitorPill');
+    if (pill && ui.examViolationCount === 0) {
+      pill.textContent = '🛡️ Đang giám sát thi';
+    }
+  }
 
   function isExamMonitoringActive() {
     return (
-      ui.route === 'trac-nghiem' &&
+      (ui.route === 'trac-nghiem' || ui.route === 'de-thi') &&
       ui.mcqMode === 'exam' &&
       !ui.mcqSubmitted &&
       ui.mcqList.length > 0 &&
@@ -1825,7 +2470,8 @@
   }
 
   function updateViolationBannerInDom() {
-    const bar = $('.exam-bar', $('#mcqWorkspace'));
+    const ws = getMcqWorkspaceEl();
+    const bar = ws ? $('.exam-bar', ws) : null;
     if (bar && ui.examViolationCount > 0) {
       bar.classList.add('is-violation');
       const pill = $('#examMonitorPill');
@@ -1865,39 +2511,76 @@
     ui.examViolationEvents = [...rec.events];
     ui.examViolationRecordId = rec.id;
 
+    syncLiveExamSession({ leftTabSince: Date.now(), violationCount: rec.count });
     updateViolationBannerInDom();
     renderNotifications();
     showViolationModal(rec, reason);
     toast(`🚨 BÁO ĐỎ PHẠM QUY (${rec.count} lần)! Đã gửi báo cáo về Giáo viên để trừ điểm.`, 'warn');
   }
 
-  function startCustomWordExam(exam) {
+  function getConfiguredExamDurationSec() {
+    const st = Store.getState();
+    const mins = Number((st.v2Settings && st.v2Settings.examDurationMinutes) || (window.GEO_V2_CONFIG && window.GEO_V2_CONFIG.DEFAULT_EXAM_MINUTES) || 35);
+    return Math.max(5, mins) * 60;
+  }
+
+  function startCustomWordExam(exam, autoStartTimer = true) {
     stopMcqTimer();
     resetExamViolationState();
     ui.isFullMock = true;
     ui.activeCustomExam = exam;
     ui.mcqMode = 'exam';
     updateMcqModeBtns();
-    ui.mcqAnswers = {};
-    ui.mockTfAnswers = {};
-    ui.mockSaAnswers = {};
-    ui.mcqSubmitted = false;
-    ui.mcqStartTime = Date.now();
+
+    const curStu = Store.getCurrentStudent();
+    const stuId = curStu ? curStu.id : 'anon';
+    const exKey = 'custom-exam-' + exam.id;
+    const durSec = getConfiguredExamDurationSec();
 
     ui.mcqList = exam.part1 || [];
     ui.mockTfList = exam.part2 || [];
     ui.mockSaList = exam.part3 || [];
-    ui.mcqTimeLeft = EXAM_DURATION_SEC; // 35 phút mỗi đề
-    ui.mcqTimerId = setInterval(() => {
-      ui.mcqTimeLeft--;
-      const tEl = $('#examTimerLabel');
-      if (tEl) tEl.textContent = formatTime(Math.max(0, ui.mcqTimeLeft));
-      if (ui.mcqTimeLeft <= 0) submitMcqExam();
-    }, 1000);
+
+    // Phục hồi nháp & hạn giờ chuẩn V2.0 (T06, T07): tải lại trang giữ nguyên đáp án & không tăng thêm giờ
+    const existingDraft = window.GeoV2Core ? window.GeoV2Core.getActiveDraft(stuId, exKey) : null;
+    if (existingDraft && !existingDraft.submitted) {
+      ui.activeAttemptId = existingDraft.attemptId;
+      ui.mcqAnswers = Object.assign({}, existingDraft.mcqAnswers || {});
+      ui.mockTfAnswers = JSON.parse(JSON.stringify(existingDraft.mockTfAnswers || {}));
+      ui.mockSaAnswers = Object.assign({}, existingDraft.mockSaAnswers || {});
+      ui.mcqSubmitted = false;
+      ui.mcqStartTime = existingDraft.startedAtMs || Date.now();
+      ui.mcqTimeLeft = Math.max(0, Math.floor((existingDraft.deadlineMs - Date.now()) / 1000));
+      ui.lastDraftSavedAt = existingDraft.savedAtMs || Date.now();
+      if (autoStartTimer || Object.keys(ui.mcqAnswers).length || Object.keys(ui.mockTfAnswers).length || Object.keys(ui.mockSaAnswers).length) {
+        ensureExamTimerStarted();
+      }
+    } else {
+      ui.mcqAnswers = {};
+      ui.mockTfAnswers = {};
+      ui.mockSaAnswers = {};
+      ui.mcqSubmitted = false;
+      ui.mcqStartTime = Date.now();
+      ui.mcqTimeLeft = durSec;
+      ui.lastDraftSavedAt = null;
+      if (window.GeoV2Core) {
+        const draft = window.GeoV2Core.startOrResumeDraft({
+          studentId: stuId,
+          examKey: exKey,
+          examVersion: exam.version || 1,
+          durationSec: durSec,
+          frozenSnapshot: { title: exam.title, p1: ui.mcqList.length, p2: ui.mockTfList.length, p3: ui.mockSaList.length }
+        });
+        ui.activeAttemptId = draft.attemptId;
+      }
+      if (autoStartTimer) {
+        ensureExamTimerStarted();
+      }
+    }
     renderMcqWorkspace();
   }
 
-  function startMcqSession(fullMock) {
+  function startMcqSession(fullMock, autoStartTimer = true) {
     stopMcqTimer();
     resetExamViolationState();
     ui.activeCustomExam = null;
@@ -1909,36 +2592,33 @@
     ui.mcqStartTime = Date.now();
 
     if (ui.isFullMock) {
+      const custom12 = (Store.getState().customExams || []).find((ex) => String(ex.grade || '12') === '12') || (Store.getState().customExams || [])[0];
+      if (custom12) {
+        startCustomWordExam(custom12, autoStartTimer);
+        return;
+      }
       ui.mcqMode = 'exam';
       updateMcqModeBtns();
-      ui.mcqList = MCQ.slice(0, 18); // 18 câu × 0.25đ = 4.5đ
-      ui.mockTfList = TF.slice(0, 4); // 4 câu × 1.0đ = 4.0đ
-      ui.mockSaList = SA.slice(0, 6); // 6 câu × 0.25đ = 1.5đ
+      ui.mcqList = getAllMcqQuestions().slice(0, 18); // 18 câu × 0.25đ = 4.5đ
+      ui.mockTfList = getAllTfQuestions().slice(0, 4); // 4 câu × 1.0đ = 4.0đ
+      ui.mockSaList = getAllSaQuestions().slice(0, 6); // 6 câu × 0.25đ = 1.5đ
       ui.mcqTimeLeft = EXAM_DURATION_SEC; // 35 phút mỗi đề
-      ui.mcqTimerId = setInterval(() => {
-        ui.mcqTimeLeft--;
-        const tEl = $('#examTimerLabel');
-        if (tEl) tEl.textContent = formatTime(Math.max(0, ui.mcqTimeLeft));
-        if (ui.mcqTimeLeft <= 0) submitMcqExam();
-      }, 1000);
+      if (autoStartTimer) {
+        ensureExamTimerStarted();
+      }
     } else {
       const grade = $('#mcqGradeFilter').value;
       const topic = $('#mcqTopicFilter').value;
       const level = $('#mcqLevelFilter').value;
-      ui.mcqList = MCQ.filter((q) => {
+      ui.mcqList = getAllMcqQuestions().filter((q) => {
         if (grade !== 'all' && q.grade !== grade) return false;
         if (topic !== 'all' && q.topic !== topic) return false;
         if (level !== 'all' && q.level !== level) return false;
         return true;
       });
-      if (ui.mcqMode === 'exam' && ui.mcqList.length) {
+      if (ui.mcqMode === 'exam' && ui.mcqList.length && autoStartTimer) {
         ui.mcqTimeLeft = EXAM_DURATION_SEC; // 35 phút mỗi đề
-        ui.mcqTimerId = setInterval(() => {
-          ui.mcqTimeLeft--;
-          const tEl = $('#examTimerLabel');
-          if (tEl) tEl.textContent = formatTime(Math.max(0, ui.mcqTimeLeft));
-          if (ui.mcqTimeLeft <= 0) submitMcqExam();
-        }, 1000);
+        ensureExamTimerStarted();
       }
     }
     renderMcqWorkspace();
@@ -2476,9 +3156,37 @@
     }
 
     const examTitle = getActiveExamTitle();
+    const activeExamKey = getActiveExamKey();
+    const curStu = Store.getCurrentStudent();
+    let wrongItemsForBook = [];
+    if (window.GeoV2Core) {
+      const g2 = window.GeoV2Core.gradeFullExamV2({
+        mcqList: ui.mcqList,
+        tfList: ui.isFullMock ? (ui.mockTfList && ui.mockTfList.length ? ui.mockTfList : TF) : [],
+        saList: ui.isFullMock ? (ui.mockSaList && ui.mockSaList.length ? ui.mockSaList : SA) : [],
+        mcqAnswers: ui.mcqAnswers,
+        tfAnswers: ui.mockTfAnswers,
+        saAnswers: ui.mockSaAnswers
+      });
+      wrongItemsForBook = g2.wrongItems || [];
+      if (ui.isFullMock) {
+        scoreOn10 = g2.scoreOn10;
+      }
+      // Chống nộp trùng (Idempotent — T06): bấm nộp 2 lần không tạo thêm kết quả hoặc cộng XP lần 2
+      if (curStu && ui.activeAttemptId) {
+        const idem = window.GeoV2Core.finalizeDraftIdempotent(curStu.id, activeExamKey, ui.activeAttemptId, { scoreOn10, elapsedSec });
+        if (idem.idempotentReplay) {
+          toast('Bài thi này đã được ghi nhận trước đó (chống nộp trùng).', 'warn');
+          return;
+        }
+      }
+    }
+    Store.clearLiveExamSession(null, activeExamKey);
     const res = Store.recordPracticeResult(scoreOn10, elapsedSec, 'trac-nghiem', {
-      examKey: getActiveExamKey(),
+      examKey: activeExamKey,
       examTitle,
+      isFullMock: ui.isFullMock,
+      wrongItems: wrongItemsForBook,
       violationCount: ui.examViolationCount
     });
     if (ui.examViolationRecordId) {
@@ -2491,6 +3199,8 @@
       ui.examViolationCount > 0 ? 'warn' : 'success'
     );
     renderHeader();
+    renderTeacherExamsBanner();
+    renderFullExamSelector();
     renderMcqWorkspace(scoreOn10, elapsedSec);
     renderMcqAnalytics();
 
@@ -2512,7 +3222,8 @@
   }
 
   function renderMcqWorkspace(finalScore = null, elapsedSec = 0) {
-    const ws = $('#mcqWorkspace');
+    const ws = getMcqWorkspaceEl();
+    if (!ws) return;
     if (!ui.mcqList.length) {
       ws.innerHTML = `
         <div class="card" style="text-align:center;padding:30px;">
@@ -2528,6 +3239,11 @@
     if (ui.mcqMode === 'exam' && !ui.mcqSubmitted) {
       const mockTitle = ui.activeCustomExam ? `📝 ${esc(ui.activeCustomExam.title)}` : '🎯 ĐỀ THI THỬ TN THPT CHUẨN 18–4–6 (35 PHÚT)';
       const hasVio = ui.examViolationCount > 0;
+      const monitorText = hasVio
+        ? `🚨 PHẠM QUY: ${ui.examViolationCount} lần`
+        : ui.mcqTimerId
+          ? '🛡️ Đang giám sát thi'
+          : '⏳ Sẵn sàng (tính giờ khi chọn đáp án)';
       html += `
         <div class="exam-bar ${hasVio ? 'is-violation' : ''}">
           <div>
@@ -2535,7 +3251,7 @@
             <div class="small" style="opacity:0.88;">${ui.isFullMock ? `Phần 1: ${ui.mcqList.length} TN (4,5đ) · Phần 2: ${(ui.mockTfList || TF).length} Đúng/Sai (4,0đ) · Phần 3: ${(ui.mockSaList || SA).length} Trả lời ngắn (1,5đ)` : `Số câu: ${ui.mcqList.length} câu · Không mở tab khác khi đang làm bài`}</div>
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <span class="exam-monitor-pill ${hasVio ? 'danger' : ''}" id="examMonitorPill">${hasVio ? `🚨 PHẠM QUY: ${ui.examViolationCount} lần` : '🛡️ Đang giám sát thi'}</span>
+            <span class="exam-monitor-pill ${hasVio ? 'danger' : ''}" id="examMonitorPill">${monitorText}</span>
             <span class="timer-pill" id="examTimerLabel">${formatTime(ui.mcqTimeLeft)}</span>
             <button class="btn btn-orange btn-sm" id="submitExamBtn" type="button">✔ Nộp bài</button>
           </div>
@@ -2551,6 +3267,21 @@
               </div>`
             : ''
         }</div>`;
+    }
+
+    if (ui.isFullMock) {
+      const tfLen = (ui.mockTfList && ui.mockTfList.length ? ui.mockTfList : TF).length;
+      const saLen = (ui.mockSaList && ui.mockSaList.length ? ui.mockSaList : SA).length;
+      const p1Done = ui.mcqList.filter((q) => ui.mcqAnswers[q.id] !== undefined).length;
+      const p2Done = (ui.mockTfList && ui.mockTfList.length ? ui.mockTfList : TF).filter((q) => Object.keys(ui.mockTfAnswers[q.id] || {}).length > 0).length;
+      const p3Done = (ui.mockSaList && ui.mockSaList.length ? ui.mockSaList : SA).filter((q) => String(ui.mockSaAnswers[q.id] || '').trim().length > 0).length;
+      html += `
+        <div class="full-exam-part-nav" aria-label="Chuyển nhanh giữa 3 phần trong cùng 1 đề thi">
+          <span class="fepn-label">📋 Trọn bộ 3 phần:</span>
+          <button class="fepn-chip" data-jump-part="examPart1Anchor" type="button"><b>P1</b> Trắc nghiệm (${p1Done}/${ui.mcqList.length})</button>
+          <button class="fepn-chip" data-jump-part="examPart2Anchor" type="button"><b>P2</b> Đúng/Sai (${p2Done}/${tfLen})</button>
+          <button class="fepn-chip" data-jump-part="examPart3Anchor" type="button"><b>P3</b> Trả lời ngắn (${p3Done}/${saLen})</button>
+        </div>`;
     }
 
     if (ui.mcqSubmitted && finalScore !== null) {
@@ -2572,7 +3303,7 @@
     }
 
     if (ui.isFullMock) {
-      html += `<h3 style="margin:14px 0 10px;">PHẦN 1. Trắc nghiệm nhiều phương án (${ui.mcqList.length} câu — 4,5 điểm)</h3>`;
+      html += `<h3 id="examPart1Anchor" class="full-exam-part-heading">PHẦN 1. Trắc nghiệm nhiều phương án (${ui.mcqList.length} câu — 4,5 điểm)</h3>`;
     }
 
     html += ui.mcqList
@@ -2624,7 +3355,7 @@
       const tfSource = ui.mockTfList && ui.mockTfList.length ? ui.mockTfList : TF;
       const saSource = ui.mockSaList && ui.mockSaList.length ? ui.mockSaList : SA;
 
-      html += `<h3 style="margin:20px 0 10px;">PHẦN 2. Trắc nghiệm Đúng / Sai (${tfSource.length} câu — 4,0 điểm)</h3>`;
+      html += `<h3 id="examPart2Anchor" class="full-exam-part-heading">PHẦN 2. Trắc nghiệm Đúng / Sai (${tfSource.length} câu — 4,0 điểm)</h3>`;
       html += tfSource.map((q, idx) => {
         const ansObj = ui.mockTfAnswers[q.id] || {};
         let correctC = 0;
@@ -2658,7 +3389,7 @@
           </div>`;
       }).join('');
 
-      html += `<h3 style="margin:20px 0 10px;">PHẦN 3. Trắc nghiệm trả lời ngắn (${saSource.length} câu — 1,5 điểm · Tối đa 4 kí tự)</h3>`;
+      html += `<h3 id="examPart3Anchor" class="full-exam-part-heading">PHẦN 3. Trắc nghiệm trả lời ngắn (${saSource.length} câu — 1,5 điểm · Tối đa 4 kí tự)</h3>`;
       html += saSource.map((q, idx) => {
         const val = String(ui.mockSaAnswers[q.id] || '').slice(0, 4);
         const ok = ui.mcqSubmitted && checkShortAnswer(q, val);
@@ -2697,12 +3428,21 @@
 
     ws.innerHTML = html;
 
+    $$('[data-jump-part]', ws).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = document.getElementById(btn.dataset.jumpPart);
+        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
+
     $$('.option-btn', ws).forEach((btn) => {
       btn.addEventListener('click', () => {
         if (ui.mcqSubmitted) return;
+        if (ui.mcqMode === 'exam') ensureExamTimerStarted();
         const qid = btn.dataset.qid;
         const oi = Number(btn.dataset.oi);
         ui.mcqAnswers[qid] = oi;
+        if (ui.mcqMode === 'exam') syncLiveExamSession({ leftTabSince: null });
         if (ui.mcqMode === 'practice') {
           const qObj = ui.mcqList.find((x) => x.id === qid);
           if (qObj) {
@@ -2716,17 +3456,23 @@
 
     $$('[data-mock-tf]', ws).forEach((btn) => {
       btn.addEventListener('click', () => {
+        if (ui.mcqSubmitted) return;
+        if (ui.mcqMode === 'exam') ensureExamTimerStarted();
         const qid = btn.dataset.mockTf;
         if (!ui.mockTfAnswers[qid]) ui.mockTfAnswers[qid] = {};
         ui.mockTfAnswers[qid][btn.dataset.key] = btn.dataset.val === 'true';
+        if (ui.mcqMode === 'exam') syncLiveExamSession({ leftTabSince: null });
         renderMcqWorkspace();
       });
     });
 
     $$('[data-mock-sa]', ws).forEach((inp) => {
       inp.addEventListener('input', () => {
+        if (ui.mcqSubmitted) return;
+        if (ui.mcqMode === 'exam') ensureExamTimerStarted();
         if (inp.value.length > 4) inp.value = inp.value.slice(0, 4);
         ui.mockSaAnswers[inp.dataset.mockSa] = inp.value;
+        if (ui.mcqMode === 'exam') syncLiveExamSession({ leftTabSince: null });
         const cnt = ws.querySelector(`[data-mock-sa-cnt="${inp.dataset.mockSa}"]`);
         if (cnt) cnt.textContent = `${inp.value.length}/4 kí tự`;
       });
@@ -2806,7 +3552,7 @@
   // ==================== 4. ĐÚNG / SAI ====================
   function renderTrueFalse() {
     $$('#tfGradeTabs .tab-pill').forEach((b) => b.classList.toggle('active', b.dataset.grade === ui.tfGrade));
-    const list = TF.filter((q) => ui.tfGrade === 'all' || q.grade === ui.tfGrade);
+    const list = getAllTfQuestions().filter((q) => ui.tfGrade === 'all' || q.grade === ui.tfGrade);
     const wrap = $('#tfList');
 
     wrap.innerHTML = list
@@ -2894,7 +3640,7 @@
   }
 
   function gradeAllTrueFalse() {
-    const list = TF.filter((q) => ui.tfGrade === 'all' || q.grade === ui.tfGrade);
+    const list = getAllTfQuestions().filter((q) => ui.tfGrade === 'all' || q.grade === ui.tfGrade);
     let totalScore = 0;
     let maxScore = list.length;
     let perfectAny = false;
@@ -2954,30 +3700,30 @@
 
   // ==================== 5. BÀI TẬP TRẢ LỜI NGẮN ====================
   function checkShortAnswer(q, rawInput) {
+    if (window.GeoV2Core) return window.GeoV2Core.checkShortAnswerV2(q, rawInput);
     const cleaned = String(rawInput || '').trim();
     if (!cleaned) return false;
-
+    const norm = cleaned.replace(/\s+/g, '').replace(',', '.');
     if (q.numericAnswer !== null && q.numericAnswer !== undefined) {
-      const normalizedNumStr = cleaned
-        .replace(/%/g, '')
-        .replace(/°c/gi, '')
-        .replace(/người\/km2|nguoi\/km2|người\/km²/gi, '')
-        .replace(/\s+/g, '')
-        .replace(',', '.');
-      const numVal = parseFloat(normalizedNumStr);
-      if (!Number.isNaN(numVal) && Math.abs(numVal - q.numericAnswer) <= (q.tolerance ?? 0.1)) {
-        return true;
-      }
+      const numVal = parseFloat(norm);
+      if (!Number.isNaN(numVal) && Math.abs(numVal - q.numericAnswer) <= (q.tolerance ?? 0.0001)) return true;
     }
-
     const normInput = stripAccents(cleaned).replace(/\s+/g, ' ');
     return (q.acceptedText || []).some((acc) => stripAccents(acc).replace(/\s+/g, ' ') === normInput);
   }
 
   function renderShortAnswer() {
     $$('#saCategoryTabs .tab-pill').forEach((b) => b.classList.toggle('active', b.dataset.cat === ui.saCategory));
-    const list = SA.filter((q) => ui.saCategory === 'all' || q.category === ui.saCategory);
+    const saGrade = ui.saGrade || 'all';
+    $$('#saGradeTabs .cat-mini').forEach((b) => b.classList.toggle('active', b.dataset.sagrade === saGrade));
+    const list = getAllSaQuestions().filter(
+      (q) => (ui.saCategory === 'all' || q.category === ui.saCategory) && (saGrade === 'all' || String(q.grade) === String(saGrade))
+    );
     const wrap = $('#saList');
+    if (!list.length) {
+      wrap.innerHTML = '<div class="card" style="text-align:center;padding:24px;"><p class="muted">Chưa có câu Trả lời ngắn khớp bộ lọc khối/dạng bài này.</p></div>';
+      return;
+    }
 
     wrap.innerHTML = list
       .map((q, idx) => {
@@ -3040,7 +3786,7 @@
   }
 
   function gradeAllShortAnswer() {
-    const list = SA.filter((q) => ui.saCategory === 'all' || q.category === ui.saCategory);
+    const list = getAllSaQuestions().filter((q) => ui.saCategory === 'all' || q.category === ui.saCategory);
     let right = 0;
     list.forEach((q) => {
       ui.saGraded[q.id] = true;
@@ -3563,13 +4309,90 @@
     });
   }
 
+  function renderGeoDataTablesHub() {
+    const wrap = $('#geoDataTablesHub');
+    if (!wrap) return;
+    wrap.innerHTML = CHARTS.map((chart) => {
+      let tbl = '';
+      if (chart.type === 'bar') {
+        tbl = `<table class="data-table"><thead><tr><th>Đối tượng / Vùng</th><th>Giá trị (${esc(chart.unit)})</th></tr></thead><tbody>${chart.labels
+          .map((l, i) => `<tr><td>${esc(l)}</td><td><strong>${chart.values[i]}</strong></td></tr>`)
+          .join('')}</tbody></table>`;
+      } else if (chart.type === 'pie') {
+        tbl = `<table class="data-table"><thead><tr><th>Khu vực</th><th>Tỉ trọng (%)</th></tr></thead><tbody>${chart.slices
+          .map((s) => `<tr><td>${esc(s.label)}</td><td><strong>${s.value}%</strong></td></tr>`)
+          .join('')}</tbody></table>`;
+      } else {
+        tbl = `<table class="data-table"><thead><tr><th>Chỉ tiêu</th>${chart.labels.map((y) => `<th>${esc(y)}</th>`).join('')}</tr></thead><tbody>${chart.series
+          .map((s) => `<tr><td>${esc(s.name)}</td>${s.data.map((d) => `<td>${d}</td>`).join('')}</tr>`)
+          .join('')}</tbody></table>`;
+      }
+      return `
+        <div class="v2-table-card">
+          <div class="card-head wrap-head" style="margin-bottom:8px;">
+            <div>
+              <h4>${esc(chart.title)}</h4>
+              <div class="muted small">${esc(chart.subtitle || '')}</div>
+            </div>
+            <span class="pill-soft grade-pill-11">${esc(chart.typeLabel)}</span>
+          </div>
+          <div class="table-responsive" style="margin-bottom:8px;">${tbl}</div>
+          <div class="chart-analysis-box" style="margin-top:6px;"><strong>📌 Nhận xét &amp; Chọn biểu đồ:</strong> ${esc(chart.analysis)}</div>
+        </div>`;
+    }).join('');
+  }
+
   function switchMediaSub(sub) {
     ui.mediaSub = sub;
     $$('#mediaSubTabs .tab-pill').forEach((b) => b.classList.toggle('active', b.dataset.sub === sub));
     $$('.media-subview').forEach((v) => v.classList.toggle('active', v.id === 'subview-' + sub));
     if (sub === 'atlas') renderAtlas();
     else if (sub === 'charts') renderInteractiveChart();
+    else if (sub === 'tables') renderGeoDataTablesHub();
+    else if (sub === 'skills') updateGeoCalcLabels();
     else renderThematicGallery();
+  }
+
+  const GEO_CALC_SPECS = {
+    density: { la: 'Dân số (người)', lb: 'Diện tích (km²)', unit: 'người/km²', fn: (a, b) => a / b, formula: 'Dân số / Diện tích' },
+    share: { la: 'Giá trị bộ phận', lb: 'Tổng giá trị', unit: '%', fn: (a, b) => (a / b) * 100, formula: '(Giá trị bộ phận / Tổng) × 100' },
+    growth: { la: 'Giá trị năm sau', lb: 'Giá trị năm gốc', unit: '%', fn: (a, b) => (a / b) * 100, formula: '(Năm sau / Năm gốc) × 100' },
+    trade_bal: { la: 'Kim ngạch xuất khẩu', lb: 'Kim ngạch nhập khẩu', unit: 'triệu/tỉ USD', fn: (a, b) => a - b, formula: 'Xuất khẩu − Nhập khẩu' },
+    yield: { la: 'Sản lượng (tấn)', lb: 'Diện tích (ha)', unit: 'tạ/ha', fn: (a, b) => (a * 10) / b, formula: '(Sản lượng × 10) / Diện tích' },
+    temp_amp: { la: 'Nhiệt độ tháng cao nhất (°C)', lb: 'Nhiệt độ tháng thấp nhất (°C)', unit: '°C', fn: (a, b) => a - b, formula: 'Max − Min' }
+  };
+
+  function updateGeoCalcLabels() {
+    const k = $('#geoCalcFormulaSelect')?.value || 'density';
+    const sp = GEO_CALC_SPECS[k] || GEO_CALC_SPECS.density;
+    if ($('#geoCalcLabelA')) $('#geoCalcLabelA').textContent = sp.la;
+    if ($('#geoCalcLabelB')) $('#geoCalcLabelB').textContent = sp.lb;
+  }
+
+  function runGeoCalculator() {
+    const k = $('#geoCalcFormulaSelect')?.value || 'density';
+    const sp = GEO_CALC_SPECS[k] || GEO_CALC_SPECS.density;
+    const out = $('#geoCalcOutput');
+    if (!out) return;
+    const rawA = String($('#geoCalcValA')?.value || '').trim().replace(/\s+/g, '').replace(',', '.');
+    const rawB = String($('#geoCalcValB')?.value || '').trim().replace(/\s+/g, '').replace(',', '.');
+    const a = Number(rawA);
+    const b = Number(rawB);
+    if (!rawA || !rawB || Number.isNaN(a) || Number.isNaN(b)) {
+      out.innerHTML = '<span style="color:#dc2626;font-weight:700;">⚠️ Vui lòng nhập đầy đủ 2 giá trị số hợp lệ (chấp nhận cả dấu phẩy và chấm).</span>';
+      return;
+    }
+    if ((k === 'density' || k === 'share' || k === 'growth' || k === 'yield') && b === 0) {
+      out.innerHTML = '<span style="color:#dc2626;font-weight:700;">⚠️ Mẫu số phải khác 0.</span>';
+      return;
+    }
+    const val = sp.fn(a, b);
+    const r1 = Number(val.toFixed(1));
+    const r0 = Math.round(val);
+    out.innerHTML = `
+      <div><strong>Công thức:</strong> ${esc(sp.formula)}</div>
+      <div style="margin-top:4px;"><strong>Kết quả chính xác:</strong> <span style="color:#0f766e;font-weight:900;font-size:1.05rem;">${val.toFixed(2).replace('.', ',')} ${esc(sp.unit)}</span></div>
+      <div class="small muted" style="margin-top:4px;">Làm tròn 1 chữ số thập phân (phiếu thi 4 kí tự): <code>${String(r1).replace('.', ',')}</code> · Làm tròn hàng đơn vị: <code>${r0}</code></div>`;
   }
 
   // ==================== 7. HỆ THỐNG HỌC SINH ====================
@@ -3635,6 +4458,9 @@
     `;
 
     renderLeaderboard();
+    renderStudentV2Hub(cur);
+    renderStudentProgressAndHistory(cur, streak);
+    renderThiDuaShowcase(cur);
 
     const pending = Store.getPendingAssignmentsFor(cur);
     $('#pendingCountPill').textContent = `${pending.length} bài`;
@@ -3658,6 +4484,313 @@
             </div>`;
         })
         .join('');
+    }
+  }
+
+  function renderStudentV2Hub(cur) {
+    const wrap = $('#studentV2PersonalHub');
+    if (!wrap || !cur || !window.GeoV2Core) return;
+    const st = Store.getState();
+    window.GeoV2Core.ensureV2State(st);
+    const goal = Number(st.studentGoals[cur.id] || 8);
+    const xpInfo = window.GeoV2Core.getStudentXpSummary(st, cur.id);
+    const xpPct = Math.min(100, Math.round((xpInfo.todayNormal / Math.max(1, xpInfo.cap)) * 100));
+    const mistakes = (st.mistakeBook[cur.id] || []).filter((m) => m.status !== 'mastered');
+    const masteredCnt = (st.mistakeBook[cur.id] || []).filter((m) => m.status === 'mastered').length;
+    const classComp = window.GeoV2Core.calcClassCompetition(st);
+
+    wrap.innerHTML = `
+      <div class="v2-student-grid">
+        <!-- 1. Mục tiêu điểm & Sổ giao dịch XP (Trần 100 XP/ngày) -->
+        <div class="card">
+          <div class="card-head wrap-head">
+            <h3>🎯 Mục tiêu cá nhân &amp; Sổ giao dịch XP</h3>
+            <span class="pill-soft grade-pill-10">Tổng sổ XP: ${xpInfo.totalXp} XP</span>
+          </div>
+          <div class="v2-goal-bar">
+            <span class="small muted">Điểm mục tiêu TN THPT:</span>
+            <div class="v2-goal-pills">
+              ${[6, 7, 8, 9.5]
+                .map(
+                  (g) =>
+                    `<button class="cat-mini ${goal === g ? 'active' : ''}" data-set-goal="${g}" type="button">${g === 6 ? '5–6đ' : g === 9.5 ? '9–10đ' : g + 'đ'}</button>`
+                )
+                .join('')}
+            </div>
+          </div>
+          <div class="v2-xp-cap-box">
+            <div style="display:flex;justify-content:space-between;font-size:0.8rem;font-weight:800;margin-bottom:5px;">
+              <span>XP thường hôm nay (chống cày ảo)</span>
+              <span style="color:#0f766e;">${xpInfo.todayNormal} / ${xpInfo.cap} XP</span>
+            </div>
+            <div class="progress-track"><div class="progress-fill high" style="width:${xpPct}%"></div></div>
+            <div class="muted small" style="margin-top:5px;">Quy tắc V2.0: Chuyên cần (+5 XP) chỉ tính khi hoàn thành ≥ 1 nhiệm vụ hợp lệ trong ngày; thưởng chuỗi 7/30 ngày nằm ngoài trần.</div>
+          </div>
+          <div class="v2-xp-mini-list">
+            ${
+              xpInfo.entries.length
+                ? xpInfo.entries
+                    .slice(0, 4)
+                    .map(
+                      (e) =>
+                        `<div class="v2-xp-row"><span>${esc(e.sourceType)} · ${formatDateVN(e.studyDate)} ${esc(e.time || '')}</span><strong style="color:#15803d;">+${e.xpAmount} XP</strong></div>`
+                    )
+                    .join('')
+                : '<p class="muted small" style="margin:8px 0 0;">Hoàn thành 1 bài luyện hoặc Đề thi để ghi nhận giao dịch XP minh bạch đầu tiên.</p>'
+            }
+          </div>
+        </div>
+
+        <!-- 2. Sổ lỗi sai (Ôn lặp 1 - 3 - 7 ngày) -->
+        <div class="card profile-section-anchor" id="hs-mistakes">
+          <div class="card-head wrap-head">
+            <h3>📕 Sổ tay lỗi sai (Ôn lặp 1 · 3 · 7 ngày)</h3>
+            <span class="pill-soft grade-pill-12">${mistakes.length} cần ôn · ${masteredCnt} đã nắm vững</span>
+          </div>
+          ${
+            !mistakes.length
+              ? '<p class="muted small">🎉 Hiện em chưa có câu sai nào cần ôn lại! Các câu làm sai khi thi sẽ tự động lưu vào đây để ôn lặp sau 1, 3 và 7 ngày.</p>'
+              : `<div class="v2-mistake-list">
+                  ${mistakes
+                    .slice(0, 4)
+                    .map(
+                      (m) => `
+                      <div class="v2-mistake-item">
+                        <div class="v2-m-top">
+                          <span class="pill-soft ${gradePillClass(m.grade || '12')}">${esc(m.topic || 'Địa lí')}</span>
+                          <span class="muted small">Ôn lại: <strong>${formatDateVN(m.nextReviewDate)}</strong> (${m.consecutiveCorrect || 0}/2 lần đúng)</span>
+                        </div>
+                        <p class="v2-m-stem">${esc(m.stem)}</p>
+                        <div class="v2-m-actions">
+                          <select class="select-input v2-m-reason" data-m-reason="${esc(m.id)}" aria-label="Nguyên nhân sai">
+                            <option value="" ${!m.reason ? 'selected' : ''}>Gắn nguyên nhân sai...</option>
+                            <option value="Quên kiến thức" ${m.reason === 'Quên kiến thức' ? 'selected' : ''}>Quên kiến thức</option>
+                            <option value="Đọc nhầm đề" ${m.reason === 'Đọc nhầm đề' ? 'selected' : ''}>Đọc nhầm đề</option>
+                            <option value="Sai công thức" ${m.reason === 'Sai công thức' ? 'selected' : ''}>Sai công thức</option>
+                            <option value="Nhầm Atlat" ${m.reason === 'Nhầm Atlat' ? 'selected' : ''}>Nhầm Atlat</option>
+                          </select>
+                          <button class="btn btn-outline btn-sm" data-m-pass="${esc(m.id)}" type="button">✓ Đã làm đúng lại</button>
+                        </div>
+                      </div>`
+                    )
+                    .join('')}
+                </div>`
+          }
+        </div>
+      </div>`;
+
+    // Bảng Thi đua giữa các lớp đặt gọn trong mục Thi đua -> Bảng xếp hạng
+    const compWrap = $('#thiDuaClassCompWrap');
+    if (compWrap) {
+      compWrap.innerHTML = `
+        <div class="card">
+          <div class="card-head wrap-head">
+            <div>
+              <h3>🏫 Thi đua giữa các lớp (Công thức công bằng theo tỉ lệ)</h3>
+              <p class="muted small">40% tỉ lệ chuyên cần + 40% tỉ lệ hoàn thành nhiệm vụ đúng hạn + 20% điểm TB bài chung quy đổi về 100.</p>
+            </div>
+            <span class="pill-soft grade-pill-11">${classComp.length} lớp</span>
+          </div>
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr><th>Hạng</th><th>Lớp (Sĩ số)</th><th>Chuyên cần (40%)</th><th>Đúng hạn (40%)</th><th>ĐTB bài chung (20%)</th><th>Chỉ số Thi đua</th></tr>
+              </thead>
+              <tbody>
+                ${classComp
+                  .map(
+                    (c, idx) => `
+                    <tr>
+                      <td><strong>#${idx + 1}</strong></td>
+                      <td><strong>${esc(c.className)}</strong> <span class="muted small">(${c.memberCount} HS)</span></td>
+                      <td>${c.attendanceRate}% <span class="muted small">(${c.attendedToday || 0}/${c.memberCount})</span></td>
+                      <td>${c.onTimeRate}%</td>
+                      <td>${c.sampleExams ? `${c.avgScore10}đ <span class="muted small">(${c.sampleExams} lượt)</span>` : '<span class="muted small">Chưa đủ mẫu</span>'}</td>
+                      <td>${c.insufficientData ? '<span class="pill-soft" style="background:#f1f5f9;color:#64748b;">Chưa đủ dữ liệu</span>' : `<strong style="color:#0f766e;">${c.totalIndex} / 100</strong>`}</td>
+                    </tr>`
+                  )
+                  .join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+    }
+
+    $$('[data-set-goal]', wrap).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        st.studentGoals[cur.id] = Number(btn.dataset.setGoal);
+        Store.save();
+        toast('🎯 Đã cập nhật điểm mục tiêu cá nhân!', 'success');
+        renderStudentV2Hub(cur);
+      });
+    });
+
+    $$('[data-m-reason]', wrap).forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const item = (st.mistakeBook[cur.id] || []).find((m) => m.id === sel.dataset.mReason);
+        if (item) {
+          item.reason = sel.value;
+          Store.save();
+        }
+      });
+    });
+
+    $$('[data-m-pass]', wrap).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const res = window.GeoV2Core.reviewMistakeResult(st, cur.id, btn.dataset.mPass, true);
+        Store.save();
+        toast(
+          res.mastered
+            ? `✅ Tuyệt vời! Em đã nắm vững câu này (+${res.xpGranted} XP)!`
+            : '👍 Ghi nhận lần đúng 1/2 — Hệ thống hẹn ôn lại sau 3 ngày!',
+          'success'
+        );
+        renderStudentV2Hub(cur);
+      });
+    });
+  }
+
+  function renderStudentProgressAndHistory(cur, streak) {
+    const st = Store.getState();
+    const kpiWrap = $('#studentProgressOverview');
+    const totalLessons = getAllTheoryLessons().length;
+    const completedCnt = (cur.completedAssignments || []).length;
+    const avgScore = cur.avgScore || 0;
+    const bestScore = cur.bestLessonScore || 0;
+    const mistakesCnt = ((st.mistakeBook && st.mistakeBook[cur.id]) || []).filter((m) => m.status !== 'mastered').length;
+
+    if (kpiWrap) {
+      kpiWrap.innerHTML = `
+        <div class="pkpi-card">
+          <small>Học sinh · Lớp</small>
+          <strong style="font-size:1.12rem;color:#047868;">${esc(cur.name)}</strong>
+          <span>ID: <code>${esc(cur.accountId)}</code> · Lớp ${esc(cur.className)}</span>
+        </div>
+        <div class="pkpi-card">
+          <small>Điểm trung bình</small>
+          <strong style="color:#1d4ed8;">${avgScore} / 10</strong>
+          <span>Cao nhất: <strong>${bestScore}đ</strong> · Chuỗi ${streak} ngày</span>
+        </div>
+        <div class="pkpi-card">
+          <small>Bài đã hoàn thành</small>
+          <strong style="color:#047868;">${completedCnt} bài</strong>
+          <span>Thư viện hiện có ${totalLessons} bài Lý thuyết</span>
+        </div>
+        <div class="pkpi-card">
+          <small>Sổ tay lỗi sai</small>
+          <strong style="color:${mistakesCnt ? '#c2410c' : '#047868'};">${mistakesCnt} câu</strong>
+          <span>Ôn lặp chuẩn 1 · 3 · 7 ngày</span>
+        </div>`;
+    }
+
+    const histWrap = $('#studentExamHistoryWrap');
+    if (histWrap) {
+      const myFiles = (st.examResultFiles || []).filter(
+        (f) => f.studentId === cur.id || f.accountId === cur.accountId
+      );
+      const myHistory = Array.isArray(cur.history) ? cur.history : [];
+      const rows = [];
+      myFiles.forEach((f) => {
+        rows.push({
+          title: f.examTitle || 'Đề thi TN THPT',
+          type: 'Đề thi 18–4–6',
+          score: Number(f.score || 0).toFixed(2),
+          date: f.submittedAt ? String(f.submittedAt).slice(0, 10) : Store.getToday(),
+          time: f.submittedAt && String(f.submittedAt).length > 10 ? String(f.submittedAt).slice(11, 16) : ''
+        });
+      });
+      myHistory.forEach((h) => {
+        rows.push({
+          title: h.title || h.topic || 'Luyện tập Địa lí',
+          type: typeLabel(h.type || 'trac-nghiem'),
+          score: Number(h.score || 0).toFixed(2),
+          date: h.date || Store.getToday(),
+          time: h.time || ''
+        });
+      });
+
+      if (!rows.length) {
+        histWrap.innerHTML =
+          '<p class="muted small">Chưa có lượt nộp bài nào được ghi nhận. Em hãy vào mục <strong>Luyện tập → Thi thử</strong> để bắt đầu bài đầu tiên!</p>';
+      } else {
+        histWrap.innerHTML = `
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead><tr><th>STT</th><th>Tên bài / Đề thi</th><th>Dạng bài</th><th>Điểm số</th><th>Thời gian nộp</th></tr></thead>
+              <tbody>
+                ${rows
+                  .slice(0, 20)
+                  .map(
+                    (r, i) => `
+                    <tr>
+                      <td>${i + 1}</td>
+                      <td><strong>${esc(r.title)}</strong></td>
+                      <td><span class="pill-soft grade-pill-11">${esc(r.type)}</span></td>
+                      <td><strong style="color:${Number(r.score) >= 5 ? '#047868' : '#dc2626'};">${esc(r.score)} đ</strong></td>
+                      <td class="muted small">${formatDateVN(r.date)} ${esc(r.time)}</td>
+                    </tr>`
+                  )
+                  .join('')}
+              </tbody>
+            </table>
+          </div>`;
+      }
+    }
+  }
+
+  function renderThiDuaShowcase(cur) {
+    const st = Store.getState();
+    // 1. Thử thách học tập trong trang Thi đua (đồng bộ cùng bảng nhiệm vụ)
+    const tdBoard = $('#thiDuaMissionBoard');
+    const homeBoard = $('#homeMissionBoard');
+    if (tdBoard) {
+      if (homeBoard && !homeBoard.innerHTML.trim()) renderHomeMissionBoard();
+      if (homeBoard) {
+        tdBoard.innerHTML = homeBoard.innerHTML;
+        $$('[data-m-tab]', tdBoard).forEach((btn) => {
+          btn.addEventListener('click', () => {
+            ui.missionTab = btn.dataset.mTab;
+            renderHomeMissionBoard();
+            renderThiDuaShowcase(cur);
+          });
+        });
+        const tdCheckin = $('[id="missionCheckinBtn"]', tdBoard);
+        if (tdCheckin) tdCheckin.addEventListener('click', handleCheckIn);
+      }
+    }
+
+    // 2. Bục Vinh danh Top 3 Học sinh xuất sắc tuần
+    const honorStage = $('#thiDuaHonorStage');
+    if (honorStage) {
+      const top3 = [...st.students]
+        .sort((a, b) => b.weeklyPoints - a.weeklyPoints)
+        .slice(0, 3);
+      const medals = ['🥇 Hạng Nhất Tuần', '🥈 Hạng Nhì Tuần', '🥉 Hạng Ba Tuần'];
+      honorStage.innerHTML = `
+        <div class="card-head wrap-head">
+          <div>
+            <h3>🌟 Bảng Vinh danh Học sinh xuất sắc tuần này</h3>
+            <p class="muted small">Ghi nhận các gương mặt dẫn đầu về điểm tích lũy và chuỗi chuyên cần.</p>
+          </div>
+          <span class="pill-soft grade-pill-10">Tuần hiện tại</span>
+        </div>
+        <div class="td-honor-podium">
+          ${top3
+            .map(
+              (s, idx) => `
+              <div class="td-podium-card ${idx === 0 ? 'rank-1' : ''}">
+                <div class="td-podium-rank">${medals[idx]}</div>
+                <h4>${esc(s.name)}</h4>
+                <div class="muted small" style="margin-bottom:8px;">Lớp <strong>${esc(s.className)}</strong></div>
+                <div style="display:flex;justify-content:center;gap:12px;font-size:0.84rem;">
+                  <span><strong>${s.weeklyPoints}</strong> điểm tuần</span>
+                  <span>🔥 <strong>${Store.calcStreak(s.attendanceDates)}</strong> ngày</span>
+                  <span>ĐTB <strong>${s.avgScore}</strong></span>
+                </div>
+              </div>`
+            )
+            .join('')}
+        </div>`;
     }
   }
 
@@ -4211,7 +5344,7 @@
                   <div class="muted small">P1: ${ex.part1.length} TN · P2: ${ex.part2.length} Đ/S · P3: ${ex.part3.length} TLN (4 kí tự)</div>
                 </div>
                 <div class="btn-row">
-                  <button class="btn btn-primary btn-sm" data-run-custom-exam="${esc(ex.id)}" type="button">▶ Thi thử ngay</button>
+                  <button class="btn btn-orange btn-sm" data-run-custom-exam="${esc(ex.id)}" type="button">▶ Thi thử ngay</button>
                   <button class="btn btn-danger-outline btn-sm" data-del-custom-exam="${esc(ex.id)}" type="button">Xóa</button>
                 </div>
               </div>`
@@ -4222,8 +5355,11 @@
         b.addEventListener('click', () => {
           const ex = (st.customExams || []).find((x) => x.id === b.dataset.runCustomExam);
           if (ex) {
-            navigate('trac-nghiem');
-            startCustomWordExam(ex);
+            ui.activeCustomExam = ex;
+            ui.isFullMock = true;
+            navigate('de-thi');
+            startCustomWordExam(ex, true);
+            renderFullExamSelector();
           }
         });
       });
@@ -4474,6 +5610,10 @@
 
     // Sub 4: Per-class detailed reports (Lý thuyết · Điểm danh · Làm bài kiểm tra)
     renderTeacherClassReports(classes);
+    // Sub 5 & 6 & 7: Sổ điểm lớp, Kho Game học tập & Quản trị V2.0
+    renderTeacherGradebook(classes);
+    renderTeacherGames();
+    renderTeacherV2Admin(classes);
 
     // Sub 4: Reports charts
     $('#teacherClassProgressChart').innerHTML = classes
@@ -4538,6 +5678,732 @@
       renderNotifications();
       toast(`Đã gửi nhắc nhở tới ${r.student.name}!`, 'success');
     });
+  }
+
+  // ==================== SỔ ĐIỂM LỚP & ĐỒNG BỘ FILE KẾT QUẢ ĐỀ KIỂM TRA ====================
+  function calcGradebookAvg(row) {
+    if (!row) return null;
+    const cols = Store.GRADEBOOK_COLS || [];
+    let sum = 0;
+    let weightSum = 0;
+    cols.forEach((c) => {
+      const val = row[c.key];
+      if (val !== '' && val !== null && val !== undefined && !Number.isNaN(Number(val))) {
+        sum += Number(val) * c.weight;
+        weightSum += c.weight;
+      }
+    });
+    if (!weightSum) return null;
+    return Number((sum / weightSum).toFixed(1));
+  }
+
+  function renderTeacherGradebook(classes) {
+    const clsSel = $('#gbClassSelect');
+    const fileSel = $('#gbExamFileSelect');
+    const wrap = $('#gbTableWrap');
+    if (!clsSel || !fileSel || !wrap) return;
+
+    const st = Store.getState();
+    const classList = classes && classes.length ? classes : Store.getUniqueClasses();
+    if (!ui.gbClass || (ui.gbClass !== 'all' && !classList.includes(ui.gbClass))) {
+      const firstWithStudents = classList.find((cl) => (st.students || []).some((s) => s.className === cl));
+      ui.gbClass = firstWithStudents || classList[0] || 'all';
+    }
+    clsSel.innerHTML =
+      classList
+        .map((c) => {
+          const cnt = (st.students || []).filter((s) => s.className === c).length;
+          return `<option value="${esc(c)}" ${ui.gbClass === c ? 'selected' : ''}>Lớp ${esc(c)} (${cnt} HS)</option>`;
+        })
+        .join('') +
+      `<option value="all" ${ui.gbClass === 'all' ? 'selected' : ''}>Tất cả các lớp (${(st.students || []).length} HS)</option>`;
+
+    const examFiles = Store.getExamResultFiles();
+    const filesBadge = $('#gbSavedFilesBadge');
+    if (filesBadge) filesBadge.textContent = `${examFiles.length} file kết quả đề`;
+
+    if (!ui.gbSelectedExamKey || !examFiles.some((f) => f.examKey === ui.gbSelectedExamKey)) {
+      const firstWithSub = examFiles.find((f) => f.count > 0);
+      ui.gbSelectedExamKey = (firstWithSub || examFiles[0] || { examKey: '' }).examKey;
+    }
+
+    if (!examFiles.length) {
+      fileSel.innerHTML = '<option value="">Chưa có file đề kiểm tra nào</option>';
+    } else {
+      fileSel.innerHTML = examFiles
+        .map(
+          (f) =>
+            `<option value="${esc(f.examKey)}" ${f.examKey === ui.gbSelectedExamKey ? 'selected' : ''}>📄 ${esc(f.examTitle)} (${f.count} HS đã nộp)</option>`
+        )
+        .join('');
+    }
+
+    const stripEl = $('#gbExamFilesStrip');
+    if (stripEl) {
+      if (!examFiles.length) {
+        stripEl.innerHTML = '<span class="muted small">Khi học sinh ấn Nộp bài ở bất kỳ đề kiểm tra nào, hệ thống tự động tạo 1 file kết quả tại đây.</span>';
+      } else {
+        stripEl.innerHTML = `
+          <span class="gb-files-label">📂 File kết quả đã tự lưu:</span>
+          ${examFiles
+            .map(
+              (f) => `
+              <button class="gb-file-chip ${f.examKey === ui.gbSelectedExamKey ? 'active' : ''}" data-gb-pick-file="${esc(f.examKey)}" type="button" title="${esc(f.fileName)}">
+                <span>📄 ${esc(f.fileName)}</span>
+                <b>${f.count} HS</b>
+              </button>`
+            )
+            .join('')}`;
+        $$('[data-gb-pick-file]', stripEl).forEach((btn) => {
+          btn.addEventListener('click', () => {
+            ui.gbSelectedExamKey = btn.dataset.gbPickFile;
+            renderTeacherGradebook(classList);
+          });
+        });
+      }
+    }
+
+    const q = stripAccents(ui.gbSearch || '');
+    const classStudents = (st.students || []).filter((s) => ui.gbClass === 'all' || s.className === ui.gbClass);
+    const visible = classStudents.filter((s) => !q || stripAccents(`${s.name} ${s.accountId} ${s.className}`).includes(q));
+    const cols = Store.GRADEBOOK_COLS;
+
+    const scoredStudents = classStudents.filter((s) => {
+      const r = Store.getGradebookRow(s);
+      return cols.some((c) => r[c.key] !== '' && r[c.key] !== null && r[c.key] !== undefined);
+    }).length;
+
+    const titleEl = $('#gbTableTitle');
+    if (titleEl) titleEl.textContent = ui.gbClass === 'all' ? '📒 Sổ điểm tất cả các lớp' : `📒 Sổ điểm lớp ${ui.gbClass}`;
+    const sumEl = $('#gbTableSummary');
+    if (sumEl) {
+      sumEl.textContent = `Tổng ${classStudents.length} học sinh · Đã có điểm: ${scoredStudents}/${classStudents.length} HS · Nhấp ô điểm để chỉnh tay hoặc ấn Đồng bộ từ file đề.`;
+    }
+
+    if (!visible.length) {
+      wrap.innerHTML = '<p class="muted small" style="padding:14px 4px;">Không có học sinh nào trong lớp này.</p>';
+      return;
+    }
+
+    const syncedSet = new Set(ui.gbLastSyncedKeys || []);
+    const syncedCol = ui.gbLastSyncedCol || '';
+
+    wrap.innerHTML = `
+      <table class="gb-table">
+        <thead>
+          <tr class="gb-head-top">
+            <th rowspan="2" class="gb-col-stt">STT</th>
+            <th rowspan="2" class="gb-col-name">HỌ VÀ TÊN</th>
+            <th colspan="${cols.length}" class="gb-col-group">ĐIỂM SỐ</th>
+            <th rowspan="2" class="gb-col-avg">ĐTB</th>
+          </tr>
+          <tr class="gb-head-sub">
+            ${cols.map((c) => `<th class="gb-col-score ${c.key === 'gk' || c.key === 'ck' ? 'is-major' : ''}">${esc(c.label)}</th>`).join('')}
+          </tr>
+        </thead>
+        <tbody>
+          ${visible
+            .map((s, idx) => {
+              const stuKey = String(s.accountId || s.id);
+              const row = Store.getGradebookRow(s);
+              const avg = calcGradebookAvg(row);
+              const avgCls = avg === null ? '' : avg >= 5 ? 'is-pass' : 'is-low';
+              return `
+                <tr>
+                  <td class="gb-td-stt">${esc(s.stt || String(idx + 1).padStart(2, '0'))}</td>
+                  <td class="gb-td-name">
+                    <strong>${esc(s.name)}</strong>
+                    <small>${esc(s.className)} · ID: ${esc(s.accountId)}</small>
+                  </td>
+                  ${cols
+                    .map((c) => {
+                      const val = row[c.key];
+                      const hasVal = val !== '' && val !== null && val !== undefined;
+                      const isJustSynced = syncedCol === c.key && syncedSet.has(stuKey);
+                      const scoreTone = hasVal ? (Number(val) >= 5 ? 'is-pass' : 'is-low') : '';
+                      return `
+                        <td class="gb-td-score ${c.key === 'gk' || c.key === 'ck' ? 'is-major' : ''} ${isJustSynced ? 'is-just-synced' : ''}">
+                          <input
+                            type="text"
+                            inputmode="decimal"
+                            class="gb-score-input ${scoreTone}"
+                            data-gb-stu="${esc(stuKey)}"
+                            data-gb-col="${esc(c.key)}"
+                            value="${hasVal ? esc(String(val)) : ''}"
+                            placeholder="—"
+                            aria-label="${esc(c.label)} của ${esc(s.name)}"
+                          />
+                        </td>`;
+                    })
+                    .join('')}
+                  <td class="gb-td-avg ${avgCls}" data-gb-avg="${esc(stuKey)}">${avg !== null ? avg.toFixed(1) : '—'}</td>
+                </tr>`;
+            })
+            .join('')}
+        </tbody>
+      </table>`;
+
+    $$('.gb-score-input', wrap).forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const stuKey = inp.dataset.gbStu;
+        const colKey = inp.dataset.gbCol;
+        const ok = Store.setGradebookCell(stuKey, colKey, inp.value);
+        if (!ok) {
+          toast('Vui lòng nhập điểm hợp lệ từ 0 đến 10.', 'warn');
+          const stu = (Store.getState().students || []).find((x) => String(x.accountId || x.id) === stuKey);
+          inp.value = stu ? String(Store.getGradebookRow(stu)[colKey] ?? '') : '';
+          return;
+        }
+        const stu = (Store.getState().students || []).find((x) => String(x.accountId || x.id) === stuKey);
+        const row = Store.getGradebookRow(stu);
+        const val = row[colKey];
+        inp.value = val !== '' && val !== null && val !== undefined ? String(val) : '';
+        inp.classList.toggle('is-pass', inp.value !== '' && Number(val) >= 5);
+        inp.classList.toggle('is-low', inp.value !== '' && Number(val) < 5);
+        const avg = calcGradebookAvg(row);
+        const avgEl = wrap.querySelector(`[data-gb-avg="${stuKey}"]`);
+        if (avgEl) {
+          avgEl.textContent = avg !== null ? avg.toFixed(1) : '—';
+          avgEl.className = 'gb-td-avg ' + (avg === null ? '' : avg >= 5 ? 'is-pass' : 'is-low');
+        }
+      });
+    });
+  }
+
+  function exportGradebookExcel() {
+    const st = Store.getState();
+    const cls = ui.gbClass || 'all';
+    const students = (st.students || []).filter((s) => cls === 'all' || s.className === cls);
+    if (!students.length) return toast('Lớp hiện tại chưa có học sinh để tải sổ điểm.', 'warn');
+
+    const cols = Store.GRADEBOOK_COLS;
+    const today = Store.getToday();
+    const title = cls === 'all' ? 'SỔ ĐIỂM MÔN ĐỊA LÍ THPT — TẤT CẢ CÁC LỚP' : `SỔ ĐIỂM MÔN ĐỊA LÍ — LỚP ${cls}`;
+    const filename = `So_Diem_${cls === 'all' ? 'Tat_ca_lop' : 'Lop_' + cls}_${today}.xls`;
+
+    const html = `
+      <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">
+      <head><meta charset="UTF-8"/></head>
+      <body>
+        <h3 style="font-family:Arial,sans-serif;color:#14532d;">${esc(title)}</h3>
+        <p style="font-family:Arial,sans-serif;font-size:12px;">GV: Nguyễn Thị Ngọc Trâm · Ngày xuất: ${formatDateVN(today)} · Sĩ số: ${students.length} học sinh</p>
+        <table border="1" style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:12px;">
+          <thead>
+            <tr style="background:#1e6b48;color:#ffffff;font-weight:bold;text-align:center;">
+              <th rowspan="2" style="padding:6px;">STT</th>
+              <th rowspan="2" style="padding:6px;">HỌ VÀ TÊN</th>
+              <th rowspan="2" style="padding:6px;">LỚP</th>
+              <th colspan="${cols.length}" style="padding:6px;background:#ea580c;">ĐIỂM SỐ</th>
+              <th rowspan="2" style="padding:6px;background:#0f766e;">ĐTB</th>
+            </tr>
+            <tr style="background:#ffedd5;color:#7c2d12;font-weight:bold;text-align:center;">
+              ${cols.map((c) => `<th style="padding:6px;">${esc(c.label)}</th>`).join('')}
+            </tr>
+          </thead>
+          <tbody>
+            ${students
+              .map((s, idx) => {
+                const row = Store.getGradebookRow(s);
+                const avg = calcGradebookAvg(row);
+                return `
+                  <tr>
+                    <td style="text-align:center;mso-number-format:'\\@';">${esc(s.stt || String(idx + 1).padStart(2, '0'))}</td>
+                    <td style="padding:4px 8px;">${esc(s.name)}</td>
+                    <td style="text-align:center;">${esc(s.className)}</td>
+                    ${cols
+                      .map((c) => {
+                        const v = row[c.key];
+                        return `<td style="text-align:center;">${v !== '' && v !== null && v !== undefined ? esc(String(v)) : ''}</td>`;
+                      })
+                      .join('')}
+                    <td style="text-align:center;font-weight:bold;">${avg !== null ? avg.toFixed(1) : ''}</td>
+                  </tr>`;
+              })
+              .join('')}
+          </tbody>
+        </table>
+      </body></html>`;
+
+    const blob = new Blob(['\uFEFF' + html], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast(`⬇️ Đã tải Sổ điểm: ${filename}`, 'success');
+  }
+
+  function exportSingleExamResultFile() {
+    const examKey = $('#gbExamFileSelect')?.value || ui.gbSelectedExamKey;
+    const files = Store.getExamResultFiles();
+    const file = files.find((f) => f.examKey === examKey);
+    if (!file) return toast('Chưa có file kết quả đề thi để tải.', 'warn');
+    const st = Store.getState();
+    const cls = ui.gbClass || 'all';
+    const students = (st.students || []).filter((s) => cls === 'all' || s.className === cls);
+    const headers = ['STT', 'ID', 'Họ và tên', 'Lớp', 'Điểm số', 'Ngày nộp', 'Giờ nộp'];
+    const rows = students.map((s, idx) => {
+      const rec = file.records[String(s.accountId)] || file.records[s.id];
+      return [
+        s.stt || String(idx + 1).padStart(2, '0'),
+        s.accountId,
+        s.name,
+        s.className,
+        rec ? rec.score : 'Chưa nộp',
+        rec ? formatDateVN(rec.date) : '—',
+        rec ? rec.time : '—'
+      ];
+    });
+    exportExcelFile(file.fileName, `FILE KẾT QUẢ ĐỀ KIỂM TRA: ${file.examTitle}`, headers, rows);
+  }
+
+  // ==================== KHO GAME HỌC TẬP (UPLOAD HTML5 / LINK + TRÌNH CHƠI GAME) ====================
+  const BUILTIN_ATLAS_ROUNDS = [
+    { q: 'Thành phố Hà Nội thuộc vùng kinh tế – xã hội nào?', opts: ['Đồng bằng sông Hồng', 'Trung du và miền núi phía Bắc', 'Bắc Trung Bộ', 'Đông Nam Bộ'], ans: 0 },
+    { q: 'Vùng nào có diện tích trồng cà phê lớn nhất nước ta?', opts: ['Tây Nguyên', 'Đông Nam Bộ', 'Đồng bằng sông Cửu Long', 'Duyên hải Nam Trung Bộ'], ans: 0 },
+    { q: 'TP. Hồ Chí Minh là trung tâm kinh tế lớn nhất thuộc vùng nào?', opts: ['Đông Nam Bộ', 'Đồng bằng sông Cửu Long', 'Đồng bằng sông Hồng', 'Nam Trung Bộ'], ans: 0 },
+    { q: 'Vựa lúa lớn nhất Việt Nam nằm ở vùng nào?', opts: ['Đồng bằng sông Cửu Long', 'Đồng bằng sông Hồng', 'Bắc Trung Bộ', 'Đông Nam Bộ'], ans: 0 },
+    { q: 'Tỉnh Quảng Ninh nổi tiếng nhất với loại khoáng sản nào?', opts: ['Than đá', 'Bô-xít', 'Dầu khí', 'Sắt'], ans: 0 },
+    { q: 'Sau sáp nhập 2025, Việt Nam có bao nhiêu tỉnh/thành phố trực thuộc TW?', opts: ['34 tỉnh/TP', '63 tỉnh/TP', '45 tỉnh/TP', '28 tỉnh/TP'], ans: 0 },
+    { q: 'Bể trầm tích nào có trữ lượng dầu khí lớn nhất thềm lục địa nước ta?', opts: ['Cửu Long & Nam Côn Sơn', 'Sông Hồng', 'Phú Khánh', 'Thổ Chu – Mã Lai'], ans: 0 },
+    { q: 'Đỉnh núi cao nhất Việt Nam (Phan-xi-păng) thuộc dãy núi nào?', opts: ['Hoàng Liên Sơn', 'Trường Sơn Bắc', 'Bạch Mã', 'Con Voi'], ans: 0 }
+  ];
+
+  let activeBuiltinGameTimer = null;
+
+  function renderTeacherGames() {
+    const grid = $('#teacherGameCardsGrid');
+    if (!grid) return;
+    const allGames = Store.getGames();
+
+    const totalPlays = allGames.reduce((acc, g) => acc + (Number(g.plays) || 0), 0);
+    if ($('#ghTotalGames')) $('#ghTotalGames').textContent = String(allGames.length);
+    if ($('#ghTotalPlays')) $('#ghTotalPlays').textContent = String(totalPlays);
+
+    const gFilter = ui.gameGradeFilter || 'all';
+    const gSearch = stripAccents(ui.gameSearch || '');
+    $$('#gameFilterTabs .tab-pill').forEach((b) => b.classList.toggle('active', b.dataset.ggrade === gFilter));
+
+    const visible = allGames.filter((g) => {
+      if (gFilter !== 'all' && String(g.grade) !== String(gFilter) && g.grade !== 'all') return false;
+      if (gSearch && !stripAccents(`${g.title} ${g.topic} ${g.description}`).includes(gSearch)) return false;
+      return true;
+    });
+
+    if (!visible.length) {
+      grid.innerHTML = '<div class="card" style="grid-column:1/-1;text-align:center;padding:28px;"><p class="muted">Chưa có trò chơi phù hợp bộ lọc. Cô hãy tải lên file Game HTML5 hoặc gắn link ở khung phía trên nhé!</p></div>';
+      return;
+    }
+
+    const srcLabel = (g) => {
+      if (g.sourceType === 'html') return '📦 Game HTML5';
+      if (g.sourceType === 'url') return '🔗 Link trực tuyến';
+      return '⭐ Tích hợp sẵn';
+    };
+
+    grid.innerHTML = visible
+      .map(
+        (g) => `
+        <article class="game-card-pro theme-${esc(g.theme || 'neon')}">
+          <div class="game-card-cover">
+            <div class="game-cover-badges">
+              <span class="game-src-pill">${srcLabel(g)}</span>
+              <span class="game-grade-pill">${g.grade === 'all' ? 'THPT' : 'Địa ' + esc(g.grade)}</span>
+            </div>
+            <div class="game-cover-emoji" aria-hidden="true">${esc(g.icon || '🎮')}</div>
+            <div class="game-cover-glow" aria-hidden="true"></div>
+          </div>
+          <div class="game-card-body">
+            <div class="game-topic-tag">${esc(g.topic || 'Địa lí THPT')}</div>
+            <h4 class="game-card-title">${esc(g.title)}</h4>
+            <p class="game-card-desc">${esc(g.description || 'Trò chơi học tập Địa lí tương tác.')}</p>
+            <div class="game-card-foot">
+              <span class="game-plays-meta">▶ ${Number(g.plays) || 0} lượt chơi</span>
+              <div class="game-card-btns">
+                <button class="btn btn-game-play btn-sm" data-play-game="${esc(g.id)}" type="button">▶ Chơi ngay</button>
+                <button class="btn btn-danger-outline btn-sm" data-del-game="${esc(g.id)}" type="button" title="Xóa game">🗑️</button>
+              </div>
+            </div>
+          </div>
+        </article>`
+      )
+      .join('');
+
+    $$('[data-play-game]', grid).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const g = Store.getGames().find((x) => x.id === btn.dataset.playGame);
+        if (g) openGamePlayerModal(g);
+      });
+    });
+
+    $$('[data-del-game]', grid).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        Store.deleteCustomGame(btn.dataset.delGame);
+        toast('Đã xóa trò chơi khỏi kho Game.');
+        renderTeacherGames();
+      });
+    });
+  }
+
+  function closeGamePlayerModal() {
+    if (activeBuiltinGameTimer) {
+      clearInterval(activeBuiltinGameTimer);
+      activeBuiltinGameTimer = null;
+    }
+    const stage = $('#gpStage');
+    if (stage) stage.innerHTML = '';
+    $('#gamePlayerModal')?.classList.add('hidden');
+    document.body.style.overflow = '';
+  }
+
+  function mountBuiltinArcadeGame(game, stage) {
+    let pool = [];
+    if (game.builtinKey === 'geo_blitz') {
+      const mcqs = getAllMcqQuestions().slice(0, 10);
+      pool = mcqs.length
+        ? mcqs.map((m) => ({ q: m.stem, opts: m.options, ans: m.answer }))
+        : BUILTIN_ATLAS_ROUNDS;
+    } else {
+      pool = BUILTIN_ATLAS_ROUNDS;
+    }
+    // Xáo nhẹ lựa chọn mỗi lượt
+    const rounds = pool.map((r) => {
+      const pairs = r.opts.map((txt, i) => ({ txt, ok: i === r.ans }));
+      for (let i = pairs.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pairs[i], pairs[j]] = [pairs[j], pairs[i]];
+      }
+      return { q: r.q, opts: pairs.map((p) => p.txt), ans: pairs.findIndex((p) => p.ok) };
+    });
+
+    let cur = 0;
+    let score = 0;
+    let combo = 0;
+    let rightCnt = 0;
+    let timeLeft = 60;
+
+    if (activeBuiltinGameTimer) clearInterval(activeBuiltinGameTimer);
+
+    const renderFinish = () => {
+      if (activeBuiltinGameTimer) {
+        clearInterval(activeBuiltinGameTimer);
+        activeBuiltinGameTimer = null;
+      }
+      const pct = Math.round((rightCnt / Math.max(1, rounds.length)) * 100);
+      stage.innerHTML = `
+        <div class="bg-arcade-finish">
+          <div class="bg-finish-trophy">${pct >= 80 ? '🏆' : pct >= 50 ? '🎉' : '🌟'}</div>
+          <h2>${pct >= 80 ? 'BÁ KHÍ QUÁ! CHIẾN THẮNG RỰC RỠ!' : 'HOÀN THÀNH THỬ THÁCH!'}</h2>
+          <div class="bg-finish-stats">
+            <div><span>Điểm Game</span><strong>${score}</strong></div>
+            <div><span>Trả lời đúng</span><strong>${rightCnt}/${rounds.length}</strong></div>
+            <div><span>Tỉ lệ chuẩn</span><strong>${pct}%</strong></div>
+          </div>
+          <button class="btn btn-game-launch" id="bgReplayBtn" type="button">🔁 Chơi lại ngay</button>
+        </div>`;
+      $('#bgReplayBtn', stage)?.addEventListener('click', () => mountBuiltinArcadeGame(game, stage));
+    };
+
+    const renderRound = () => {
+      if (cur >= rounds.length || timeLeft <= 0) {
+        renderFinish();
+        return;
+      }
+      const r = rounds[cur];
+      const letters = ['A', 'B', 'C', 'D'];
+      stage.innerHTML = `
+        <div class="bg-arcade-wrap">
+          <div class="bg-arcade-hud">
+            <span class="bg-hud-pill is-q">Câu ${cur + 1}/${rounds.length}</span>
+            <span class="bg-hud-pill is-score">⭐ ${score} điểm</span>
+            ${combo >= 2 ? `<span class="bg-hud-pill is-combo">🔥 Combo ×${combo}</span>` : ''}
+            <span class="bg-hud-pill is-time" id="bgTimerPill">⏱️ ${timeLeft}s</span>
+          </div>
+          <div class="bg-arcade-card">
+            <h3>${esc(r.q)}</h3>
+            <div class="bg-arcade-opts">
+              ${r.opts
+                .map(
+                  (opt, idx) => `
+                  <button class="bg-opt-btn opt-c${idx % 4}" data-bg-opt="${idx}" type="button">
+                    <b>${letters[idx]}</b>
+                    <span>${esc(opt)}</span>
+                  </button>`
+                )
+                .join('')}
+            </div>
+          </div>
+        </div>`;
+
+      $$('[data-bg-opt]', stage).forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const picked = Number(btn.dataset.bgOpt);
+          $$('[data-bg-opt]', stage).forEach((b) => (b.disabled = true));
+          if (picked === r.ans) {
+            combo++;
+            rightCnt++;
+            score += 100 * Math.min(3, combo);
+            btn.classList.add('is-right');
+          } else {
+            combo = 0;
+            btn.classList.add('is-wrong');
+            const rightBtn = stage.querySelector(`[data-bg-opt="${r.ans}"]`);
+            if (rightBtn) rightBtn.classList.add('is-right');
+          }
+          setTimeout(() => {
+            cur++;
+            renderRound();
+          }, 650);
+        });
+      });
+    };
+
+    activeBuiltinGameTimer = setInterval(() => {
+      timeLeft--;
+      const tEl = $('#bgTimerPill', stage);
+      if (tEl) tEl.textContent = `⏱️ ${Math.max(0, timeLeft)}s`;
+      if (timeLeft <= 0) renderFinish();
+    }, 1000);
+
+    renderRound();
+  }
+
+  function openGamePlayerModal(game) {
+    const modal = $('#gamePlayerModal');
+    const stage = $('#gpStage');
+    if (!modal || !stage || !game) return;
+
+    Store.incrementGamePlays(game.id);
+    renderTeacherGames();
+
+    if ($('#gpIcon')) $('#gpIcon').textContent = game.icon || '🎮';
+    if ($('#gpTitle')) $('#gpTitle').textContent = game.title;
+    if ($('#gpMeta')) {
+      $('#gpMeta').textContent = `${game.grade === 'all' ? 'Địa lí THPT' : 'Địa lí ' + game.grade} · ${game.topic || 'Trò chơi học tập'}`;
+    }
+
+    const extBtn = $('#gpOpenExternalBtn');
+    if (extBtn) {
+      if (game.sourceType === 'url' && game.url) {
+        extBtn.href = game.url;
+        extBtn.classList.remove('hidden');
+      } else {
+        extBtn.classList.add('hidden');
+      }
+    }
+
+    stage.innerHTML = '';
+    if (game.sourceType === 'html' && game.htmlContent) {
+      const iframe = document.createElement('iframe');
+      iframe.className = 'gp-iframe';
+      iframe.setAttribute('sandbox', 'allow-scripts allow-forms allow-pointer-lock allow-popups allow-modals');
+      iframe.srcdoc = game.htmlContent;
+      stage.appendChild(iframe);
+    } else if (game.sourceType === 'url' && game.url) {
+      stage.innerHTML = `
+        <div class="gp-url-banner">
+          <span>🔗 Đang mở trò chơi trực tuyến. Nếu trang chặn nhúng, cô bấm <strong>↗ Mở tab mới</strong> ở góc phải phía trên.</span>
+        </div>
+        <iframe class="gp-iframe" src="${esc(game.url)}" allowfullscreen allow="autoplay; fullscreen"></iframe>`;
+    } else {
+      mountBuiltinArcadeGame(game, stage);
+    }
+
+    modal.classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+  }
+
+  // ==================== QUẢN TRỊ V2.0 (CẢNH BÁO 1/3/5/7 NGÀY · HEATMAP · CHUYỂN LỚP · DUYỆT · AUDIT LOGS) ====================
+  function renderTeacherV2Admin(classes) {
+    if (!window.GeoV2Core) return;
+    const st = Store.getState();
+    window.GeoV2Core.ensureV2State(st);
+    const classList = classes && classes.length ? classes : Store.getUniqueClasses();
+
+    // 1. Trạng thái kết nối Supabase (minh bạch 100%, không giả vờ)
+    const bannerEl = $('#v2BackendStatusBanner');
+    if (bannerEl) {
+      const info = window.GeoV2Core.Backend.getModeInfo();
+      bannerEl.innerHTML = `
+        <div class="v2-sb-info">
+          <strong>${esc(info.label)}</strong>
+          <span>Bản migration SQL chuẩn V2.0 (UUID + RLS + Server Grading + 218 HS thật) đã sẵn sàng trong <code>supabase/migrations/</code>.</span>
+        </div>
+        <span class="pill-soft grade-pill-10">V2.0 Core Active</span>`;
+    }
+
+    // 2. Bộ lọc lớp Cảnh báo & Trung tâm Cảnh báo học tập
+    const warnClsSel = $('#v2WarnClassFilter');
+    if (warnClsSel) {
+      const curCls = ui.v2WarnClass || 'all';
+      warnClsSel.innerHTML =
+        `<option value="all" ${curCls === 'all' ? 'selected' : ''}>Tất cả lớp</option>` +
+        classList.map((c) => `<option value="${esc(c)}" ${curCls === c ? 'selected' : ''}>Lớp ${esc(c)}</option>`).join('');
+    }
+    const warnWrap = $('#v2WarningsWrap');
+    if (warnWrap) {
+      const warnings = window.GeoV2Core.computeEarlyWarnings(st, ui.v2WarnClass || 'all');
+      if (!warnings.length) {
+        warnWrap.innerHTML = '<p class="muted small">🎉 Không có học sinh nào thuộc diện cảnh báo trong phạm vi lọc.</p>';
+      } else {
+        warnWrap.innerHTML = `
+          <div class="v2-warn-summary small muted" style="margin-bottom:8px;">Hiển thị <strong>${Math.min(8, warnings.length)}/${warnings.length}</strong> trường hợp ưu tiên (chỉ nhắc riêng học sinh, không công khai danh sách yếu).</div>
+          <div class="v2-warn-list">
+            ${warnings
+              .slice(0, 8)
+              .map(
+                (w) => `
+                <div class="v2-warn-row sev-${esc(w.severity)}">
+                  <div>
+                    <strong>${esc(w.student.name)}</strong> <span class="pill-soft ${gradePillClass(w.student.className)}" style="padding:1px 6px;font-size:0.7rem;">${esc(w.student.className)}</span>
+                    <div class="small muted">${esc(w.ruleLabel)}</div>
+                  </div>
+                  <div class="btn-row">
+                    <button class="btn btn-outline btn-sm" data-v2-remind="${esc(w.student.id)}" data-v2-rname="${esc(w.student.name)}" type="button">🔔 Nhắc riêng</button>
+                    <button class="btn btn-outline btn-sm" data-v2-excuse="${esc(w.student.id)}" type="button">✅ Nghỉ có phép</button>
+                    <button class="btn btn-outline btn-sm" data-v2-close-warn="${esc(w.student.id)}" type="button">Đóng</button>
+                  </div>
+                </div>`
+              )
+              .join('')}
+          </div>`;
+
+        $$('[data-v2-remind]', warnWrap).forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const sid = btn.dataset.v2Remind;
+            const sname = btn.dataset.v2Rname;
+            const res = window.GeoV2Core.sendDedupReminder(
+              st,
+              sid,
+              'inactivity',
+              `Nhắc riêng ${sname}`,
+              'Cô Trâm nhắc em dành 15 phút hoàn thành nhiệm vụ Địa lí hôm nay nhé!'
+            );
+            Store.save();
+            renderNotifications();
+            toast(
+              res.duplicate
+                ? `Hôm nay đã gửi nhắc riêng tới ${sname} rồi (chống gửi trùng T12).`
+                : `🔔 Đã gửi thông báo nhắc riêng tới ${sname}!`,
+              res.duplicate ? 'warn' : 'success'
+            );
+          });
+        });
+        $$('[data-v2-excuse]', warnWrap).forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const sid = btn.dataset.v2Excuse;
+            st.excusedAbsences.push({ studentId: sid, date: window.GeoV2Core.getVietnamDate(), reason: 'Nghỉ có phép' });
+            st.alertDispositions[sid] = { status: 'excused', at: window.GeoV2Core.getVietnamDate() };
+            window.GeoV2Core.appendAuditLog(st, { actor: 'Cô Trâm (GV)', action: 'Xác nhận nghỉ có phép', target: sid, detail: 'Loại khỏi danh sách cảnh báo chuyên cần' });
+            Store.save();
+            toast('✅ Đã xác nhận nghỉ có phép — không làm đứt chuỗi & loại khỏi cảnh báo.', 'success');
+            renderTeacherV2Admin(classList);
+          });
+        });
+        $$('[data-v2-close-warn]', warnWrap).forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const sid = btn.dataset.v2CloseWarn;
+            st.alertDispositions[sid] = { status: 'closed', at: window.GeoV2Core.getVietnamDate() };
+            window.GeoV2Core.appendAuditLog(st, { actor: 'Cô Trâm (GV)', action: 'Đóng cảnh báo học tập', target: sid, detail: 'Giáo viên đã kiểm tra và đóng cảnh báo' });
+            Store.save();
+            renderTeacherV2Admin(classList);
+          });
+        });
+      }
+    }
+
+    // 3. Chuyển lớp & Cấu hình thi/XP
+    const tStuSel = $('#v2TransferStudentSel');
+    const tClsSel = $('#v2TransferNewClassSel');
+    if (tStuSel && tClsSel) {
+      tStuSel.innerHTML = (st.students || [])
+        .map((s) => `<option value="${esc(s.id)}">${esc(s.name)} (${esc(s.className)} · ${esc(s.accountId)})</option>`)
+        .join('');
+      tClsSel.innerHTML = classList.map((c) => `<option value="${esc(c)}">Lớp ${esc(c)}</option>`).join('');
+    }
+    if ($('#v2ExamDurationSetting')) $('#v2ExamDurationSetting').value = String((st.v2Settings && st.v2Settings.examDurationMinutes) || 35);
+    if ($('#v2DailyXpCapSetting')) $('#v2DailyXpCapSetting').value = String((st.v2Settings && st.v2Settings.dailyXpCap) || 100);
+
+    // 4. Heatmap chuyên đề (kèm số mẫu, không tô màu kết luận khi n < 3)
+    const hmWrap = $('#v2HeatmapWrap');
+    if (hmWrap) {
+      const stats = Object.entries(st.topicStats || {});
+      if (!stats.length) {
+        hmWrap.innerHTML = '<p class="muted small">Chưa có dữ liệu làm câu hỏi theo chuyên đề. Khi học sinh làm bài, Heatmap sẽ hiển thị tỉ lệ đúng kèm số lượng câu mẫu.</p>';
+      } else {
+        hmWrap.innerHTML = `<div class="v2-heatmap-grid">${stats
+          .map(([topic, d]) => {
+            const total = Number(d.total) || 0;
+            const pct = total ? Math.round(((Number(d.correct) || 0) / total) * 100) : 0;
+            const tone = total < 3 ? 'is-neutral' : pct >= 75 ? 'is-strong' : pct >= 50 ? 'is-mid' : 'is-weak';
+            return `
+              <div class="v2-hm-cell ${tone}">
+                <strong>${esc(topic)}</strong>
+                <span>${total < 3 ? `Chưa đủ mẫu (${total} câu)` : `${pct}% đúng (${d.correct}/${total} câu)`}</span>
+              </div>`;
+          })
+          .join('')}</div>`;
+      }
+    }
+
+    // 5. Vòng đời kiểm duyệt học liệu & Đề thi
+    const appWrap = $('#v2ApprovalsWrap');
+    if (appWrap) {
+      const items = [
+        ...(st.customLessons || []).map((l) => ({ key: 'lesson:' + l.id, kind: 'Lý thuyết', title: l.title })),
+        ...(st.customExams || []).map((e) => ({ key: 'exam:' + e.id, kind: 'Đề 18–4–6', title: e.title }))
+      ];
+      appWrap.innerHTML = !items.length
+        ? '<p class="muted small">Chưa có học liệu / đề thi tải lên.</p>'
+        : `<div class="v2-approve-list">${items
+            .map((it) => {
+              const curStatus = st.contentApprovals[it.key] || 'published';
+              return `
+                <div class="v2-approve-row">
+                  <div>
+                    <span class="pill-soft grade-pill-12" style="font-size:0.7rem;padding:1px 7px;">${esc(it.kind)}</span>
+                    <strong style="margin-left:6px;font-size:0.84rem;">${esc(it.title)}</strong>
+                  </div>
+                  <select class="select-input v2-status-sel" data-approve-key="${esc(it.key)}" data-approve-title="${esc(it.title)}" style="width:136px;height:32px;font-size:0.78rem;">
+                    <option value="draft" ${curStatus === 'draft' ? 'selected' : ''}>Nháp</option>
+                    <option value="pending_review" ${curStatus === 'pending_review' ? 'selected' : ''}>Chờ duyệt</option>
+                    <option value="published" ${curStatus === 'published' ? 'selected' : ''}>✅ Xuất bản</option>
+                    <option value="archived" ${curStatus === 'archived' ? 'selected' : ''}>Lưu trữ</option>
+                  </select>
+                </div>`;
+            })
+            .join('')}</div>`;
+      $$('[data-approve-key]', appWrap).forEach((sel) => {
+        sel.addEventListener('change', () => {
+          st.contentApprovals[sel.dataset.approveKey] = sel.value;
+          window.GeoV2Core.appendAuditLog(st, {
+            actor: 'Cô Trâm (GV)',
+            action: 'Cập nhật trạng thái duyệt học liệu',
+            target: sel.dataset.approveTitle,
+            detail: `Trạng thái mới: ${sel.value}`
+          });
+          Store.save();
+          toast(`✅ Đã cập nhật trạng thái duyệt cho "${sel.dataset.approveTitle}".`, 'success');
+          renderTeacherV2Admin(classList);
+        });
+      });
+    }
+
+    // 6. Nhật ký thao tác (Audit Logs)
+    const audWrap = $('#v2AuditLogsWrap');
+    if (audWrap) {
+      const logs = st.auditLogs || [];
+      audWrap.innerHTML = !logs.length
+        ? '<p class="muted small">Chưa có nhật ký thao tác nào. Mọi thao tác chuyển lớp, đồng bộ sổ điểm, đổi cấu hình sẽ được ghi nhận tự động tại đây.</p>'
+        : `<div class="table-responsive"><table class="data-table"><thead><tr><th>Thời gian</th><th>Người thực hiện</th><th>Hành động</th><th>Đối tượng</th><th>Chi tiết</th></tr></thead><tbody>${logs
+            .slice(0, 15)
+            .map(
+              (l) =>
+                `<tr><td class="small">${formatDateVN(l.date)} ${esc(l.time || '')}</td><td><strong>${esc(l.actor)}</strong></td><td>${esc(l.action)}</td><td>${esc(l.target)}</td><td class="small muted">${esc(l.detail)}</td></tr>`
+            )
+            .join('')}</tbody></table></div>`;
+    }
   }
 
   function exportExcelFile(filename, title, headers, rows) {
@@ -4986,6 +6852,8 @@
     else if (ui.route === 'ly-thuyet') {
       if (Store.getState().role === 'student') Store.markDailyActivity('studiedTheory');
       renderTheory();
+    } else if (ui.route === 'de-thi') {
+      renderFullExamPage();
     } else if (ui.route === 'trac-nghiem') {
       renderTeacherExamsBanner();
       populateMcqTopics();
@@ -5000,13 +6868,19 @@
     } else if (ui.route === 'kho-hinh-anh') {
       if (Store.getState().role === 'student') Store.markDailyActivity('exploredAtlat');
       switchMediaSub(ui.mediaSub);
-    } else if (ui.route === 'hoc-sinh') renderStudentHub();
+    } else if (ui.route === 'hoc-sinh' || ui.route === 'thi-dua') renderStudentHub();
     else if (ui.route === 'giao-vien') renderTeacher();
   }
 
   // ==================== GLOBAL EVENTS ====================
   function bindGlobalEvents() {
     document.addEventListener('click', (e) => {
+      const navActionEl = e.target.closest('[data-nav-action]');
+      if (navActionEl && navActionEl.dataset.navAction) {
+        e.preventDefault();
+        handleNavAction(navActionEl.dataset.navAction);
+        return;
+      }
       const routeLink = e.target.closest('[data-route]');
       if (routeLink) {
         e.preventDefault();
@@ -5330,12 +7204,192 @@
       });
     });
 
+    // V2.0: Lọc khối 10/11/12 cho Trả lời ngắn & Geo Calculator
+    $$('#saGradeTabs .cat-mini').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ui.saGrade = btn.dataset.sagrade;
+        renderShortAnswer();
+      });
+    });
+    $('#geoCalcFormulaSelect')?.addEventListener('change', updateGeoCalcLabels);
+    $('#geoCalcRunBtn')?.addEventListener('click', runGeoCalculator);
+
+    // V2.0 Quản trị Giáo viên: Cảnh báo, Chuyển lớp lịch sử & Cấu hình thi/XP
+    $('#v2WarnClassFilter')?.addEventListener('change', (e) => {
+      ui.v2WarnClass = e.target.value;
+      renderTeacherV2Admin(Store.getUniqueClasses());
+    });
+
+    $('#v2TransferClassForm')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!window.GeoV2Core) return;
+      const stuId = $('#v2TransferStudentSel')?.value;
+      const newCls = $('#v2TransferNewClassSel')?.value;
+      const reason = ($('#v2TransferReason')?.value || '').trim() || 'Chuyển lớp';
+      const res = window.GeoV2Core.transferStudentClass(Store.getState(), stuId, newCls, reason);
+      if (!res.ok) return toast(res.error || 'Không thể chuyển lớp.', 'warn');
+      Store.save();
+      if ($('#v2TransferReason')) $('#v2TransferReason').value = '';
+      toast(`🔀 Đã chuyển ${res.student.name}: ${res.oldClass} → ${res.newClass} (giữ nguyên toàn bộ điểm cũ)!`, 'success');
+      renderHeader();
+      renderTeacher();
+    });
+
+    $('#v2SaveSettingsBtn')?.addEventListener('click', () => {
+      const st = Store.getState();
+      if (window.GeoV2Core) window.GeoV2Core.ensureV2State(st);
+      const mins = Number($('#v2ExamDurationSetting')?.value || 35);
+      const cap = Math.max(20, Math.min(500, Number($('#v2DailyXpCapSetting')?.value || 100)));
+      st.v2Settings = { examDurationMinutes: mins, dailyXpCap: cap };
+      if (window.GeoV2Core) {
+        window.GeoV2Core.appendAuditLog(st, {
+          actor: 'Cô Trâm (GV)',
+          action: 'Cập nhật cấu hình hệ thống',
+          target: 'v2Settings',
+          detail: `Thời gian thi: ${mins} phút · Trần XP/ngày: ${cap} XP`
+        });
+      }
+      Store.save();
+      toast(`💾 Đã lưu cấu hình V2.0 (${mins} phút/đề · trần ${cap} XP/ngày)!`, 'success');
+      renderTeacherV2Admin(Store.getUniqueClasses());
+    });
+
     // Teacher subtabs & Excel Account Generator
     $$('#teacherSubTabs .tab-pill').forEach((b) => {
       b.addEventListener('click', () => {
+        if (!b.dataset.tsub) return;
         ui.teacherSub = b.dataset.tsub;
         renderTeacher();
       });
+    });
+
+    // ==================== SỰ KIỆN SỔ ĐIỂM ====================
+    $('#gbClassSelect')?.addEventListener('change', (e) => {
+      ui.gbClass = e.target.value;
+      ui.gbLastSyncedKeys = [];
+      renderTeacherGradebook(Store.getUniqueClasses());
+    });
+    $('#gbExamFileSelect')?.addEventListener('change', (e) => {
+      ui.gbSelectedExamKey = e.target.value;
+      renderTeacherGradebook(Store.getUniqueClasses());
+    });
+    $('#gbSearchInput')?.addEventListener('input', (e) => {
+      ui.gbSearch = e.target.value;
+      renderTeacherGradebook(Store.getUniqueClasses());
+    });
+    $('#gbSyncNowBtn')?.addEventListener('click', () => {
+      const examKey = $('#gbExamFileSelect')?.value || ui.gbSelectedExamKey;
+      const targetCol = $('#gbTargetColSelect')?.value || 'tx1';
+      const cls = ui.gbClass || 'all';
+      if (!examKey) return toast('Chưa có file kết quả đề thi nào để đồng bộ.', 'warn');
+      const res = Store.syncExamFileToGradebook(examKey, targetCol, cls);
+      if (!res.syncedCount) {
+        toast(`Chưa có học sinh nào của ${cls === 'all' ? 'các lớp' : 'lớp ' + cls} nộp bài trong file "${res.examTitle}".`, 'warn');
+        return;
+      }
+      ui.gbLastSyncedKeys = res.updatedKeys || [];
+      ui.gbLastSyncedCol = targetCol;
+      renderTeacherGradebook(Store.getUniqueClasses());
+      toast(`✅ Đã đồng bộ ${res.syncedCount} điểm từ "${res.examTitle}" vào cột ${res.colLabel}!`, 'success');
+    });
+    $('#gbDownloadExamFileBtn')?.addEventListener('click', exportSingleExamResultFile);
+    $('#gbDownloadExcelBtn')?.addEventListener('click', exportGradebookExcel);
+
+    // ==================== SỰ KIỆN KHO GAME HỌC TẬP ====================
+    ui.gameUploadSource = 'html';
+    ui.pendingGameHtml = '';
+    ui.pendingGameFileName = '';
+
+    $$('#gameUploadSourceTabs .mode-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ui.gameUploadSource = btn.dataset.gsource || 'html';
+        $$('#gameUploadSourceTabs .mode-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        $('#gameSourceHtmlBox')?.classList.toggle('hidden', ui.gameUploadSource !== 'html');
+        $('#gameSourceUrlBox')?.classList.toggle('hidden', ui.gameUploadSource !== 'url');
+      });
+    });
+
+    $('#gameHtmlFileInput')?.addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        ui.pendingGameHtml = String(reader.result || '');
+        ui.pendingGameFileName = file.name;
+        const lbl = $('#gameFileNameLabel');
+        if (lbl) lbl.textContent = `✅ Đã chọn: ${file.name} (${Math.max(1, Math.round(file.size / 1024))} KB)`;
+        if (!$('#gameTitleInput').value.trim()) {
+          $('#gameTitleInput').value = file.name.replace(/\.(html?|HTML?)$/, '').replace(/[_-]+/g, ' ');
+        }
+      };
+      reader.readAsText(file, 'utf-8');
+    });
+
+    $('#teacherGameUploadForm')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const title = $('#gameTitleInput').value.trim();
+      const grade = $('#gameGradeSelect').value;
+      const topic = $('#gameTopicInput').value.trim() || 'Địa lí THPT';
+      const icon = $('#gameIconSelect').value || '🎮';
+      const theme = $('#gameThemeSelect').value || 'neon';
+      const description = $('#gameDescInput').value.trim();
+      if (!title) return toast('Cô vui lòng nhập tên trò chơi.', 'warn');
+
+      if (ui.gameUploadSource === 'html') {
+        if (!ui.pendingGameHtml) return toast('Cô vui lòng chọn file Game (.html / .htm) trước khi đăng.', 'warn');
+        Store.addCustomGame({
+          title,
+          grade,
+          topic,
+          icon,
+          theme,
+          description,
+          sourceType: 'html',
+          htmlContent: ui.pendingGameHtml,
+          fileName: ui.pendingGameFileName
+        });
+        ui.pendingGameHtml = '';
+        ui.pendingGameFileName = '';
+        if ($('#gameHtmlFileInput')) $('#gameHtmlFileInput').value = '';
+        if ($('#gameFileNameLabel')) $('#gameFileNameLabel').textContent = 'Chạm để chọn file Game (.html / .htm) từ máy tính';
+      } else {
+        const url = $('#gameUrlInput').value.trim();
+        if (!url || !/^https?:\/\//i.test(url)) {
+          return toast('Cô vui lòng dán đường link Game hợp lệ (bắt đầu bằng https://).', 'warn');
+        }
+        Store.addCustomGame({
+          title,
+          grade,
+          topic,
+          icon,
+          theme,
+          description,
+          sourceType: 'url',
+          url
+        });
+        $('#gameUrlInput').value = '';
+      }
+
+      $('#gameTitleInput').value = '';
+      $('#gameTopicInput').value = '';
+      $('#gameDescInput').value = '';
+      renderTeacherGames();
+      toast(`🎮 Đã đăng trò chơi "${title}" lên kho Game thành công!`, 'success');
+    });
+
+    $$('#gameFilterTabs .tab-pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ui.gameGradeFilter = btn.dataset.ggrade;
+        renderTeacherGames();
+      });
+    });
+    $('#gameSearchInput')?.addEventListener('input', (e) => {
+      ui.gameSearch = e.target.value;
+      renderTeacherGames();
+    });
+    $('#closeGamePlayerBtn')?.addEventListener('click', closeGamePlayerModal);
+    $('#gamePlayerModal')?.addEventListener('click', (e) => {
+      if (e.target.id === 'gamePlayerModal') closeGamePlayerModal();
     });
 
     ['#academicYearPrefix', '#saStt', '#saClass', '#saFullName'].forEach((sel) => {
@@ -5650,6 +7704,8 @@
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && isExamMonitoringActive()) {
         triggerExamViolation('Mở tab khác / thu nhỏ trình duyệt khi đang thi');
+      } else if (!document.hidden && isExamMonitoringActive()) {
+        syncLiveExamSession({ leftTabSince: null });
       }
     });
     window.addEventListener('blur', () => {
@@ -5657,9 +7713,481 @@
         triggerExamViolation('Rời màn hình thi / mở cửa sổ hoặc ứng dụng bên ngoài');
       }
     });
+    window.addEventListener('focus', () => {
+      if (isExamMonitoringActive()) {
+        syncLiveExamSession({ leftTabSince: null });
+      }
+    });
     $('#closeViolationModalBtn')?.addEventListener('click', () => {
       $('#violationAlertModal')?.classList.add('hidden');
     });
+
+    // ==================== BẢNG THEO DÕI GIÁM SÁT PHÒNG THI TRỰC TIẾP ====================
+    const lmState = {
+      open: false,
+      theme: 'light',
+      simMode: false,
+      examKey: '',
+      classFilter: 'all',
+      timerId: null,
+      simAnchorTs: 0,
+      simCache: null
+    };
+
+    const formatElapsedShort = (sec) => {
+      const s = Math.max(0, Math.round(Number(sec) || 0));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return `${m}p ${r}s`;
+    };
+
+    const formatScoreTwo = (n) => {
+      const num = Number(n) || 0;
+      return num.toFixed(2);
+    };
+
+    const buildSimulatedMonitorData = (examTitle, totalQuestions) => {
+      const st = Store.getState();
+      const allStudents = (st.students || []).filter((s) => s && s.name);
+      // Ưu tiên lấy học sinh thật lớp 12A17 & 12A15 để mô phỏng chân thực nhất
+      const pool = [
+        ...allStudents.filter((s) => s.className === '12A17'),
+        ...allStudents.filter((s) => s.className === '12A15'),
+        ...allStudents.filter((s) => s.className !== '12A17' && s.className !== '12A15')
+      ];
+      if (!lmState.simAnchorTs) lmState.simAnchorTs = Date.now();
+      const elapsedDelta = Math.floor((Date.now() - lmState.simAnchorTs) / 1000);
+      const totalQ = Math.max(10, Number(totalQuestions) || 28);
+
+      const workingBlueprints = [
+        { ansRatio: 1.0, score: 7.5, baseSec: 642, vio: 0, awaySec: 0 },
+        { ansRatio: 1.0, score: 7.1, baseSec: 1252, vio: 0, awaySec: 0 },
+        { ansRatio: 0.86, score: 7.0, baseSec: 938, vio: 0, awaySec: 0 },
+        { ansRatio: 1.0, score: 6.5, baseSec: 1109, vio: 0, awaySec: 145 },
+        { ansRatio: 1.0, score: 6.35, baseSec: 1446, vio: 0, awaySec: 0 },
+        { ansRatio: 0.91, score: 6.25, baseSec: 764, vio: 0, awaySec: 0 },
+        { ansRatio: 0.73, score: 6.0, baseSec: 1082, vio: 0, awaySec: 0 },
+        { ansRatio: 0.95, score: 5.85, baseSec: 880, vio: 0, awaySec: 0 },
+        { ansRatio: 0.91, score: 5.75, baseSec: 1178, vio: 1, awaySec: 0 },
+        { ansRatio: 0.95, score: 5.1, baseSec: 1320, vio: 0, awaySec: 0 },
+        { ansRatio: 0.73, score: 4.6, baseSec: 1496, vio: 0, awaySec: 0 },
+        { ansRatio: 0.82, score: 4.6, baseSec: 940, vio: 1, awaySec: 0 }
+      ];
+
+      const submittedBlueprints = [
+        { score: 8.75, sec: 595, vio: 0 },
+        { score: 7.25, sec: 984, vio: 0 },
+        { score: 4.25, sec: 966, vio: 1 },
+        { score: 6.5, sec: 975, vio: 0 },
+        { score: 6.1, sec: 543, vio: 0 },
+        { score: 6.85, sec: 620, vio: 0 },
+        { score: 7.25, sec: 1272, vio: 0 },
+        { score: 9.25, sec: 785, vio: 0 },
+        { score: 4.5, sec: 1120, vio: 0 },
+        { score: 8.0, sec: 840, vio: 0 }
+      ];
+
+      const working = workingBlueprints.map((bp, i) => {
+        const stu = pool[i % Math.max(1, pool.length)] || {
+          id: 'sim-w-' + i,
+          accountId: '271217' + String(i + 1).padStart(2, '0'),
+          name: 'Học sinh ' + (i + 1),
+          className: '12A17'
+        };
+        const ans = Math.min(totalQ, Math.max(1, Math.round(totalQ * bp.ansRatio)));
+        return {
+          studentId: stu.id,
+          accountId: stu.accountId,
+          studentName: stu.name,
+          className: stu.className || '12A17',
+          examTitle,
+          elapsedSec: bp.baseSec + elapsedDelta,
+          answeredCount: ans,
+          totalCount: totalQ,
+          liveScore: bp.score,
+          violationCount: bp.vio,
+          awaySec: bp.awaySec > 0 ? bp.awaySec + elapsedDelta : 0,
+          isSim: true
+        };
+      });
+
+      const submitted = submittedBlueprints.map((bp, i) => {
+        const stu = pool[(workingBlueprints.length + i) % Math.max(1, pool.length)] || {
+          id: 'sim-s-' + i,
+          accountId: '271217' + String(i + 20).padStart(2, '0'),
+          name: 'Học sinh nộp ' + (i + 1),
+          className: '12A17'
+        };
+        return {
+          studentId: stu.id,
+          accountId: stu.accountId,
+          studentName: stu.name,
+          className: stu.className || '12A17',
+          examTitle,
+          elapsedSec: bp.sec,
+          score: bp.score,
+          violationCount: bp.vio,
+          time: new Date().toTimeString().slice(0, 5),
+          date: Store.getToday(),
+          isSim: true
+        };
+      });
+
+      return { working, submitted };
+    };
+
+    function populateLiveMonitorFilters() {
+      const st = Store.getState();
+      const exams = st.customExams || [];
+      const examSel = $('#lmExamSelect');
+      if (examSel) {
+        const opts = [
+          ...exams.map((ex) => ({
+            key: 'custom-exam-' + ex.id,
+            title: ex.title,
+            totalQ: (ex.part1 || []).length + (ex.part2 || []).length + (ex.part3 || []).length
+          })),
+          { key: 'all', title: 'Tất cả bài kiểm tra / đề thi', totalQ: 28 }
+        ];
+        if (!lmState.examKey || !opts.some((o) => o.key === lmState.examKey)) {
+          lmState.examKey = opts[0].key;
+        }
+        examSel.innerHTML = opts
+          .map((o) => `<option value="${esc(o.key)}" ${o.key === lmState.examKey ? 'selected' : ''}>${esc(o.title)}</option>`)
+          .join('');
+      }
+
+      const clsSel = $('#lmClassSelect');
+      if (clsSel) {
+        const classes = Store.getUniqueClasses();
+        clsSel.innerHTML =
+          `<option value="all" ${lmState.classFilter === 'all' ? 'selected' : ''}>Tất cả lớp</option>` +
+          classes
+            .map((c) => `<option value="${esc(c)}" ${lmState.classFilter === c ? 'selected' : ''}>Lớp ${esc(c)}</option>`)
+            .join('');
+      }
+    }
+
+    function openLmStudentDetail(item, isSubmitted) {
+      const drawer = $('#lmDetailDrawer');
+      const nameEl = $('#lmDetailName');
+      const bodyEl = $('#lmDetailBody');
+      if (!drawer || !nameEl || !bodyEl) return;
+      nameEl.textContent = `${item.studentName} (${item.className})`;
+      const st = Store.getState();
+      const vios = (st.examViolations || []).filter(
+        (v) => v.studentId === item.studentId || (item.accountId && v.accountId === item.accountId)
+      );
+      bodyEl.innerHTML = `
+        <div class="lm-detail-grid">
+          <div><span>Mã ID</span><strong>${esc(item.accountId || '—')}</strong></div>
+          <div><span>Lớp</span><strong>${esc(item.className)}</strong></div>
+          <div><span>Trạng thái</span><strong>${isSubmitted ? '✅ Đã nộp bài' : item.awaySec > 0 ? '⚠️ Đang rời trang' : '🟢 Đang làm bài'}</strong></div>
+          <div><span>Thời gian</span><strong>${formatElapsedShort(item.elapsedSec)}</strong></div>
+          <div><span>${isSubmitted ? 'Điểm chính thức' : 'Điểm tạm tính'}</span><strong class="${(isSubmitted ? item.score : item.liveScore) >= 5 ? 'is-pass' : 'is-low'}">${formatScoreTwo(isSubmitted ? item.score : item.liveScore)} / 10</strong></div>
+          <div><span>Số lần phạm quy</span><strong class="${(item.violationCount || 0) > 0 ? 'is-low' : 'is-pass'}">${item.violationCount || 0} lần</strong></div>
+        </div>
+        ${
+          !isSubmitted
+            ? `<div class="lm-detail-note">Tiến độ hiện tại: <strong>${item.answeredCount}/${item.totalCount} câu (${Math.round((item.answeredCount / Math.max(1, item.totalCount)) * 100)}%)</strong> · Đề: ${esc(item.examTitle || '')}</div>`
+            : `<div class="lm-detail-note">Đề thi: <strong>${esc(item.examTitle || '')}</strong>${item.time ? ` · Nộp lúc ${esc(item.time)} (${formatDateVN(item.date)})` : ''}</div>`
+        }
+        ${
+          vios.length && !item.isSim
+            ? `<div class="lm-detail-vios">
+                <strong>🚨 Nhật ký vi phạm ghi nhận:</strong>
+                <ul>${vios
+                  .slice(0, 5)
+                  .map((v) => `<li><strong>${esc(v.lastTime || '')}</strong> — ${esc((v.events && v.events[0] && v.events[0].reason) || 'Chuyển tab / rời màn hình')} (${v.count} lần)</li>`)
+                  .join('')}</ul>
+              </div>`
+            : ''
+        }
+        ${item.isSim ? '<p class="muted small" style="margin:10px 0 0;">* Đang hiển thị ở chế độ Xem thử mô phỏng phòng thi.</p>' : ''}
+      `;
+      drawer.classList.remove('hidden');
+    }
+
+    function renderLiveMonitorBoard() {
+      if (!lmState.open) return;
+      Store.reloadFromStorage();
+      const st = Store.getState();
+      const clockEl = $('#lmClockTime');
+      if (clockEl) {
+        const now = new Date();
+        clockEl.textContent = [now.getHours(), now.getMinutes(), now.getSeconds()]
+          .map((n) => String(n).padStart(2, '0'))
+          .join(':');
+      }
+
+      const shell = $('#liveMonitorShell');
+      if (shell) shell.dataset.theme = lmState.theme;
+      const themeBtn = $('#lmThemeToggleBtn');
+      if (themeBtn) themeBtn.textContent = lmState.theme === 'dark' ? '☀️ NỀN SÁNG' : '🌙 NỀN TỐI';
+      const simBtn = $('#lmSimToggleBtn');
+      if (simBtn) {
+        simBtn.classList.toggle('is-active', lmState.simMode);
+        simBtn.textContent = lmState.simMode ? '📡 Về dữ liệu thực' : '👁️ Xem thử lớp thi';
+      }
+      const modeHint = $('#lmModeHint');
+      if (modeHint) {
+        modeHint.textContent = lmState.simMode
+          ? 'Chế độ xem thử mô phỏng (không ảnh hưởng dữ liệu thật)'
+          : 'Dữ liệu thực trực tiếp từ phiên thi & bảng điểm';
+      }
+
+      const exams = st.customExams || [];
+      const selectedExamObj = exams.find((ex) => 'custom-exam-' + ex.id === lmState.examKey) || null;
+      const activeTitle = selectedExamObj ? selectedExamObj.title : 'Tất cả bài kiểm tra / đề thi';
+      const activeTotalQ = selectedExamObj
+        ? (selectedExamObj.part1 || []).length + (selectedExamObj.part2 || []).length + (selectedExamObj.part3 || []).length
+        : 28;
+
+      let workingRows = [];
+      let submittedRows = [];
+
+      if (lmState.simMode) {
+        const sim = buildSimulatedMonitorData(activeTitle, activeTotalQ);
+        workingRows = sim.working;
+        submittedRows = sim.submitted;
+      } else {
+        const nowTs = Date.now();
+        const studentsMap = new Map((st.students || []).map((s) => [s.id, s]));
+        const rawLive = (st.liveSessions || []).filter((s) => {
+          if (s.status !== 'in_progress') return false;
+          if (lmState.examKey && lmState.examKey !== 'all' && s.examKey !== lmState.examKey) return false;
+          return true;
+        });
+        workingRows = rawLive.map((s) => {
+          const stu = studentsMap.get(s.studentId);
+          return {
+            studentId: s.studentId,
+            accountId: s.accountId || (stu ? stu.accountId : ''),
+            studentName: s.studentName || (stu ? stu.name : 'Học sinh'),
+            className: s.className || (stu ? stu.className : '12A15'),
+            examTitle: s.examTitle || activeTitle,
+            elapsedSec: Math.max(1, Math.floor((nowTs - (s.startedAt || nowTs)) / 1000)),
+            answeredCount: s.answeredCount || 0,
+            totalCount: s.totalCount || activeTotalQ,
+            liveScore: Number(s.liveScore || 0),
+            violationCount: Number(s.violationCount || 0),
+            awaySec: s.leftTabSince ? Math.max(1, Math.floor((nowTs - s.leftTabSince) / 1000)) : 0,
+            isSim: false
+          };
+        });
+
+        const rawLogs = (st.examLogs || []).filter((lg) => {
+          if (lmState.examKey && lmState.examKey !== 'all') {
+            if (lg.examKey === lmState.examKey) return true;
+            if (selectedExamObj && lg.examTitle === selectedExamObj.title) return true;
+            return false;
+          }
+          return true;
+        });
+        // Gộp lấy lần nộp gần nhất của mỗi học sinh trong đề đang xem
+        const seenSub = new Set();
+        rawLogs.forEach((lg) => {
+          const key = lg.studentId || lg.accountId;
+          if (!key || seenSub.has(key)) return;
+          seenSub.add(key);
+          const stu = studentsMap.get(lg.studentId) || (st.students || []).find((x) => String(x.accountId) === String(lg.accountId));
+          submittedRows.push({
+            studentId: lg.studentId,
+            accountId: lg.accountId || (stu ? stu.accountId : ''),
+            studentName: stu ? stu.name : 'Học sinh',
+            className: stu ? stu.className : '12A15',
+            examTitle: lg.examTitle || activeTitle,
+            elapsedSec: Number(lg.elapsedSec || 60),
+            score: Number(lg.score || 0),
+            violationCount: Number(lg.violationCount || 0),
+            time: lg.time || '',
+            date: lg.date || '',
+            isSim: false
+          });
+        });
+      }
+
+      if (lmState.classFilter && lmState.classFilter !== 'all') {
+        workingRows = workingRows.filter((r) => r.className === lmState.classFilter);
+        submittedRows = submittedRows.filter((r) => r.className === lmState.classFilter);
+      }
+
+      // Sắp xếp: ưu tiên học sinh có vi phạm hoặc tiến độ cao dễ quan sát
+      workingRows.sort((a, b) => b.liveScore - a.liveScore || b.answeredCount - a.answeredCount);
+
+      const totalEntered = workingRows.length + submittedRows.length;
+      if ($('#lmCountEntered')) $('#lmCountEntered').textContent = String(totalEntered);
+      if ($('#lmCountWorking')) $('#lmCountWorking').textContent = String(workingRows.length);
+      if ($('#lmCountSubmitted')) $('#lmCountSubmitted').textContent = String(submittedRows.length);
+      if ($('#lmWorkingHeadingCnt')) $('#lmWorkingHeadingCnt').textContent = String(workingRows.length);
+      if ($('#lmSubmittedHeadingCnt')) $('#lmSubmittedHeadingCnt').textContent = String(submittedRows.length);
+
+      const gridEl = $('#lmWorkingGrid');
+      if (gridEl) {
+        if (!workingRows.length) {
+          gridEl.innerHTML = `
+            <div class="lm-empty-state">
+              <div class="lm-empty-ico">📡</div>
+              <h4>Chưa có học sinh nào đang làm bài trực tiếp</h4>
+              <p>Khi học sinh mở tab <strong>Đề thi</strong> và bắt đầu chọn đáp án trên trình duyệt, thẻ tiến độ <strong>LIVE</strong>, thời gian làm bài và cảnh báo <strong>RỜI TRANG / LỖI</strong> sẽ hiện ngay tại đây.</p>
+              <button class="btn btn-primary btn-sm" id="lmEmptySimBtn" type="button">👁️ Xem thử phòng thi đang có 22 học sinh</button>
+            </div>`;
+          $('#lmEmptySimBtn', gridEl)?.addEventListener('click', () => {
+            lmState.simMode = true;
+            lmState.simAnchorTs = Date.now();
+            renderLiveMonitorBoard();
+          });
+        } else {
+          gridEl.innerHTML = workingRows
+            .map((r, idx) => {
+              const pct = Math.min(100, Math.round((r.answeredCount / Math.max(1, r.totalCount)) * 100));
+              const isAway = r.awaySec > 0;
+              const hasVio = (r.violationCount || 0) > 0;
+              const cardCls = hasVio ? 'has-violation' : isAway ? 'is-away' : '';
+              return `
+                <article class="lm-stu-card ${cardCls}" data-lm-widx="${idx}" title="Nhấn để xem chi tiết học sinh">
+                  <div class="lm-stu-top">
+                    <span class="lm-cls-badge ${hasVio ? 'is-danger' : ''}">${esc(r.className)}</span>
+                    <div class="lm-stu-info">
+                      <strong class="lm-stu-name">${esc(r.studentName.toUpperCase())}</strong>
+                      <div class="lm-stu-time-row">
+                        <span>⏱ ${formatElapsedShort(r.elapsedSec)}</span>
+                        ${!isAway ? '<span class="lm-badge-live">● LIVE</span>' : ''}
+                      </div>
+                      <div class="lm-stu-status-row">
+                        ${
+                          isAway
+                            ? `<span class="lm-badge-away">↪ RỜI TRANG (${r.awaySec}s)</span>`
+                            : '<span class="lm-badge-working">● ĐANG LÀM BÀI</span>'
+                        }
+                        ${hasVio ? `<span class="lm-badge-error">⚠ LỖI: ${r.violationCount}</span>` : ''}
+                      </div>
+                    </div>
+                  </div>
+                  <div class="lm-stu-metrics">
+                    <span class="lm-m-q">${r.answeredCount}/${r.totalCount} CÂU</span>
+                    <span class="lm-m-score">ĐIỂM: ${formatScoreTwo(r.liveScore)}</span>
+                    <span class="lm-m-pct">${pct}%</span>
+                  </div>
+                  <div class="lm-progress-track">
+                    <div class="lm-progress-fill ${hasVio ? 'is-danger' : isAway ? 'is-away' : ''}" style="width:${pct}%"></div>
+                  </div>
+                </article>`;
+            })
+            .join('');
+          $$('[data-lm-widx]', gridEl).forEach((card) => {
+            card.addEventListener('click', () => {
+              const item = workingRows[Number(card.dataset.lmWidx)];
+              if (item) openLmStudentDetail(item, false);
+            });
+          });
+        }
+      }
+
+      const subEl = $('#lmSubmittedList');
+      if (subEl) {
+        if (!submittedRows.length) {
+          subEl.innerHTML = '<div class="lm-sub-empty">Chưa có bài nộp nào cho đề này.</div>';
+        } else {
+          subEl.innerHTML = submittedRows
+            .map((r, idx) => {
+              const isPass = r.score >= 5;
+              return `
+                <div class="lm-sub-card">
+                  <div class="lm-sub-left">
+                    <strong class="lm-sub-name">${esc(r.studentName.toUpperCase())}</strong>
+                    <div class="lm-sub-meta">
+                      <span class="lm-cls-mini">${esc(r.className)}</span>
+                      <span>⏱ ${formatElapsedShort(r.elapsedSec)}</span>
+                      ${r.violationCount > 0 ? `<span class="lm-sub-vio">⚠ Lỗi: ${r.violationCount}</span>` : ''}
+                    </div>
+                  </div>
+                  <div class="lm-sub-right">
+                    <strong class="lm-sub-score ${isPass ? 'is-pass' : 'is-low'}">${formatScoreTwo(r.score)}</strong>
+                    <button class="lm-eye-btn" data-lm-sidx="${idx}" type="button" title="Xem chi tiết bài làm">
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                    </button>
+                  </div>
+                </div>`;
+            })
+            .join('');
+          $$('[data-lm-sidx]', subEl).forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const item = submittedRows[Number(btn.dataset.lmSidx)];
+              if (item) openLmStudentDetail(item, true);
+            });
+          });
+        }
+      }
+    }
+
+    function openLiveMonitorModal() {
+      const modal = $('#liveMonitorModal');
+      if (!modal) return;
+      lmState.open = true;
+      lmState.simAnchorTs = Date.now();
+      populateLiveMonitorFilters();
+      modal.classList.remove('hidden');
+      document.body.style.overflow = 'hidden';
+      renderLiveMonitorBoard();
+      if (lmState.timerId) clearInterval(lmState.timerId);
+      lmState.timerId = setInterval(() => {
+        if (lmState.open) renderLiveMonitorBoard();
+      }, 1000);
+    }
+
+    function closeLiveMonitorModal() {
+      lmState.open = false;
+      $('#liveMonitorModal')?.classList.add('hidden');
+      $('#lmDetailDrawer')?.classList.add('hidden');
+      document.body.style.overflow = '';
+      if (lmState.timerId) {
+        clearInterval(lmState.timerId);
+        lmState.timerId = null;
+      }
+    }
+
+    $('#openLiveMonitorHeaderBtn')?.addEventListener('click', openLiveMonitorModal);
+    $('#openLiveMonitorTabBtn')?.addEventListener('click', openLiveMonitorModal);
+    $('#openLiveMonitorQuickBtn')?.addEventListener('click', () => {
+      $('#accountPanel')?.classList.add('hidden');
+      openLiveMonitorModal();
+    });
+    $('#closeLiveMonitorBtn')?.addEventListener('click', closeLiveMonitorModal);
+    $('#closeLmDetailBtn')?.addEventListener('click', () => {
+      $('#lmDetailDrawer')?.classList.add('hidden');
+    });
+    $('#lmDetailDrawer')?.addEventListener('click', (e) => {
+      if (e.target.id === 'lmDetailDrawer') $('#lmDetailDrawer').classList.add('hidden');
+    });
+    $('#lmThemeToggleBtn')?.addEventListener('click', () => {
+      lmState.theme = lmState.theme === 'dark' ? 'light' : 'dark';
+      renderLiveMonitorBoard();
+    });
+    $('#lmSimToggleBtn')?.addEventListener('click', () => {
+      lmState.simMode = !lmState.simMode;
+      lmState.simAnchorTs = Date.now();
+      renderLiveMonitorBoard();
+    });
+    $('#lmExamSelect')?.addEventListener('change', (e) => {
+      lmState.examKey = e.target.value;
+      renderLiveMonitorBoard();
+    });
+    $('#lmClassSelect')?.addEventListener('change', (e) => {
+      lmState.classFilter = e.target.value;
+      renderLiveMonitorBoard();
+    });
+    window.addEventListener('storage', () => {
+      if (lmState.open) renderLiveMonitorBoard();
+    });
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const liveCh = new BroadcastChannel('diali_live_monitor');
+        liveCh.onmessage = () => {
+          if (lmState.open) renderLiveMonitorBoard();
+        };
+      }
+    } catch (e) {}
 
     const exportPublishedWebData = () => {
       const payload = Store.buildPublishedPayload();
