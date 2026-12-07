@@ -11956,10 +11956,13 @@
     }
 
     const mx = freshAs.matrixSnapshot || bmState.activeMatrix || getDefaultPresetMatrix();
-    const examObj = assembleStrictNoRepeatExamFromMatrix(mx, {
-      questionSource: freshAs.questionSource || 'teacher_priority',
-      title: freshAs.title
-    });
+    const examObj =
+      freshAs.deliveryMode === 'fixed_preview' && freshAs.fixedExamSnapshot && (freshAs.fixedExamSnapshot.part1 || []).length
+        ? JSON.parse(JSON.stringify(freshAs.fixedExamSnapshot))
+        : assembleStrictNoRepeatExamFromMatrix(mx, {
+            questionSource: freshAs.questionSource || 'teacher_priority',
+            title: freshAs.title
+          });
     if (!examObj.part1.length && !examObj.part2.length && !examObj.part3.length) {
       toast('⚠️ Bộ câu hỏi giáo viên hiện chưa có câu hỏi phù hợp với Ma trận này. Cô hãy upload thêm câu hỏi vào Ngân hàng!', 'warn');
       return;
@@ -12949,9 +12952,70 @@
     $('#asUseMatrix')?.addEventListener('change', (e) => {
       $('#asMatrixFieldsWrap')?.classList.toggle('hidden', !e.target.checked);
     });
+    $('#asOpenMatrixStudioBtn')?.addEventListener('click', () => {
+      ui.teacherSub = 'bank-matrix';
+      renderTeacher();
+    });
     $('#asEnableAntiCheat')?.addEventListener('change', (e) => {
       if ($('#asAntiCheatMaxLock')) $('#asAntiCheatMaxLock').disabled = !e.target.checked;
     });
+
+    const generateAssignPreviewExam = () => {
+      const st = Store.getState();
+      const mxId = $('#asMatrixSelect')?.value || '__current__';
+      const chosenMatrix =
+        mxId !== '__current__'
+          ? (st.customMatrices || []).find((m) => m.id === mxId) || bmState.activeMatrix || getDefaultPresetMatrix()
+          : bmState.activeMatrix || getDefaultPresetMatrix();
+      const qSource = $('#asQuestionSource')?.value || 'teacher_priority';
+      const examTitle = ($('#asTitle')?.value || '').trim() || chosenMatrix.title || 'Đề kiểm tra từ Ma trận';
+      const generated = assembleStrictNoRepeatExamFromMatrix(chosenMatrix, {
+        questionSource: qSource,
+        title: examTitle
+      });
+      ui.asPreviewExam = generated;
+      const box = $('#asMatrixExamPreview');
+      if (!box) return;
+      if (!generated.part1.length && !generated.part2.length && !generated.part3.length) {
+        box.classList.remove('hidden');
+        box.innerHTML = '<p class="small" style="color:#b91c1c;margin:0;">⚠️ Bộ câu hỏi giáo viên hiện chưa có câu hỏi phù hợp. Cô bấm <strong>✏️ Upload / Chỉnh Ma trận</strong> để nạp thêm câu hỏi hoặc chuyển nguồn sang <em>Ưu tiên bộ GV upload</em>.</p>';
+        return;
+      }
+      const letters = ['A', 'B', 'C', 'D'];
+      box.classList.remove('hidden');
+      box.innerHTML = `
+        <div class="as-mx-prev-head">
+          <div>
+            <strong>✅ Đã tạo đề từ Ma trận: ${generated.part1.length} TN · ${generated.part2.length} Đ/S · ${generated.part3.length} TLN (0 trùng câu)</strong>
+            ${generated.shortages > 0 ? `<div class="small" style="color:#b45309;">Lưu ý: nguồn câu hỏi hiện thiếu ${generated.shortages} câu so với Ma trận (không lấy lặp câu).</div>` : '<div class="small muted">Đủ chuẩn cấu trúc Ma trận — sẵn sàng giao ngay cho lớp!</div>'}
+          </div>
+          <div class="btn-row">
+            <button type="button" class="cat-mini" id="asRegenPreviewBtn">🔀 Đổi bộ câu khác</button>
+            <button type="button" class="cat-mini" id="asDownloadPreviewDocxBtn">📄 Tải Word (.docx)</button>
+          </div>
+        </div>
+        <div class="as-mx-prev-list">
+          ${generated.part1
+            .slice(0, 4)
+            .map((q, i) => `<div class="as-mx-prev-row"><b>P1·Câu ${i + 1}:</b> ${esc(q.stem)} <span style="color:#047857;font-weight:700;">[${letters[q.answer]}]</span></div>`)
+            .join('')}
+          ${generated.part1.length > 4 ? `<div class="small muted">... và ${generated.part1.length - 4} câu Trắc nghiệm khác</div>` : ''}
+          ${generated.part2.length ? `<div class="as-mx-prev-row"><b>P2·Đúng/Sai (${generated.part2.length} câu):</b> ${esc(generated.part2[0].context || generated.part2[0].title || '')}</div>` : ''}
+          ${generated.part3.length ? `<div class="as-mx-prev-row"><b>P3·Trả lời ngắn (${generated.part3.length} câu):</b> ${esc(generated.part3[0].stem || '')} <span style="color:#047857;font-weight:700;">[${esc(generated.part3[0].displayAnswer || '')}]</span></div>` : ''}
+        </div>`;
+      $('#asRegenPreviewBtn', box)?.addEventListener('click', generateAssignPreviewExam);
+      $('#asDownloadPreviewDocxBtn', box)?.addEventListener('click', async () => {
+        try {
+          await window.DocxParser.exportExamToDocx(ui.asPreviewExam);
+          toast('📄 Đã tải đề vừa tạo ra file Word (.docx) kèm đáp án gạch chân!', 'success');
+        } catch (err) {
+          toast(err.message || 'Không thể tải file Word.', 'warn');
+        }
+      });
+      toast(`⚡ Đã tạo xong đề từ Ma trận (${generated.part1.length} TN · ${generated.part2.length} Đ/S · ${generated.part3.length} TLN · 0 trùng câu)!`, 'success');
+    };
+
+    $('#asGenerateMatrixPreviewBtn')?.addEventListener('click', generateAssignPreviewExam);
 
     $('#createAssignmentForm').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -12981,6 +13045,17 @@
             ? (st.customMatrices || []).find((m) => m.id === mxId) || bmState.activeMatrix || getDefaultPresetMatrix()
             : bmState.activeMatrix || getDefaultPresetMatrix())
         : null;
+      const deliveryMode = $('#asDeliveryMode')?.value || 'per_student';
+      const qSource = $('#asQuestionSource')?.value || 'teacher_priority';
+      let fixedSnap = null;
+      if (useMatrix && deliveryMode === 'fixed_preview') {
+        fixedSnap =
+          ui.asPreviewExam ||
+          assembleStrictNoRepeatExamFromMatrix(chosenMatrix, {
+            questionSource: qSource,
+            title: $('#asTitle').value
+          });
+      }
       const enableAntiCheat = Boolean($('#asEnableAntiCheat')?.checked);
       const antiCheatMaxLock = enableAntiCheat ? Number($('#asAntiCheatMaxLock')?.value ?? 3) : 0;
       const hideAnswers = Boolean($('#asHideAnswersUntilReveal')?.checked);
@@ -13000,7 +13075,9 @@
         useMatrix,
         matrixId: chosenMatrix ? chosenMatrix.id : '',
         matrixSnapshot: chosenMatrix,
-        questionSource: $('#asQuestionSource')?.value || 'teacher_priority',
+        questionSource: qSource,
+        deliveryMode,
+        fixedExamSnapshot: fixedSnap,
         enableAntiCheat,
         antiCheatMaxLock,
         revealAnswers: !hideAnswers,
@@ -13009,6 +13086,8 @@
       });
       $('#asTitle').value = '';
       if ($('#asNote')) $('#asNote').value = '';
+      ui.asPreviewExam = null;
+      $('#asMatrixExamPreview')?.classList.add('hidden');
       renderHeader();
       renderTeacher();
       toast(

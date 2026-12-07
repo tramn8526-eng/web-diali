@@ -13443,6 +13443,49 @@ body.exam-lockdown-active .tf-statement-row {
   padding: 12px 14px;
 }
 
+.as-mx-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.as-mx-preview {
+  margin-top: 10px;
+  padding: 11px 12px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1.5px solid #86efac;
+}
+
+.as-mx-prev-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #dcfce7;
+  font-size: 0.84rem;
+  color: #065f46;
+}
+
+.as-mx-prev-list {
+  margin-top: 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.8rem;
+  color: #1e293b;
+}
+
+.as-mx-prev-row {
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: #f8fafc;
+}
+
 .as-security-toggles {
   background: linear-gradient(135deg, #fef2f2 0%, #f0fdf4 100%);
   border: 1px solid #fecaca;
