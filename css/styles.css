@@ -9874,8 +9874,12 @@ body {
 }
 
 .nav-pillar:hover .nav-caret,
-.nav-pillar:focus-within .nav-caret {
+.nav-pillar.open .nav-caret {
   transform: rotate(180deg);
+}
+
+.nav-pillar.just-closed .nav-caret {
+  transform: none;
 }
 
 .nav-dropdown {
@@ -9893,8 +9897,9 @@ body {
   gap: 2px;
   opacity: 0;
   visibility: hidden;
+  pointer-events: none;
   transform: translateY(6px);
-  transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
+  transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s ease;
   z-index: 260;
 }
 
@@ -9913,11 +9918,18 @@ body {
 }
 
 .nav-pillar:hover .nav-dropdown,
-.nav-pillar:focus-within .nav-dropdown,
 .nav-pillar.open .nav-dropdown {
   opacity: 1;
   visibility: visible;
+  pointer-events: auto;
   transform: translateY(0);
+}
+
+.nav-pillar.just-closed .nav-dropdown {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  transform: translateY(6px) !important;
 }
 
 .nav-dd-item {

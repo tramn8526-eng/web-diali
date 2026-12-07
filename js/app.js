@@ -223,7 +223,7 @@
 
   // ==================== ROUTING & HEADER ====================
   function navigate(route) {
-    const valid = ['home', 'ly-thuyet', 'de-thi', 'trac-nghiem', 'dung-sai', 'tra-loi-ngan', 'kho-hinh-anh', 'hoc-sinh', 'giao-vien'];
+    const valid = ['home', 'ly-thuyet', 'de-thi', 'trac-nghiem', 'dung-sai', 'tra-loi-ngan', 'kho-hinh-anh', 'hoc-sinh', 'thi-dua', 'giao-vien'];
     if (!valid.includes(route)) route = 'home';
     // Nếu học sinh đang trong chế độ thi thử 35 phút mà mở mục khác (VD: Lý thuyết, Atlat) -> báo đỏ phạm quy
     if ((ui.route === 'trac-nghiem' || ui.route === 'de-thi') && route !== ui.route && isExamMonitoringActive()) {
@@ -234,21 +234,130 @@
       history.replaceState(null, '', '#' + route);
     }
     $$('.page-view').forEach((v) => v.classList.toggle('active', v.dataset.view === route));
-    $$('.nav-link').forEach((a) => a.classList.toggle('active', a.dataset.route === route));
+
+    // Đồng bộ trạng thái active cho thanh điều hướng 6 nhóm chính
+    const pillarRouteMap = {
+      'ly-thuyet': 'ly-thuyet',
+      'de-thi': 'de-thi',
+      'trac-nghiem': 'de-thi',
+      'dung-sai': 'de-thi',
+      'tra-loi-ngan': 'de-thi',
+      'kho-hinh-anh': 'kho-hinh-anh',
+      'hoc-sinh': 'hoc-sinh',
+      'thi-dua': 'thi-dua',
+      'giao-vien': 'giao-vien'
+    };
+    const activeTop = pillarRouteMap[route] || '';
+    $$('.nav-link').forEach((a) => a.classList.toggle('active', a.dataset.route === activeTop));
 
     // Đồng bộ thanh điều hướng dưới cùng trên điện thoại
     const mobileMap = {
       'trac-nghiem': 'de-thi',
       'dung-sai': 'de-thi',
       'tra-loi-ngan': 'de-thi',
-      'giao-vien': 'hoc-sinh'
+      'hoc-sinh': 'thi-dua',
+      'giao-vien': 'thi-dua'
     };
     const activeMb = mobileMap[route] || route;
     $$('#mobileBottomNav .mb-item').forEach((b) => b.classList.toggle('active', b.dataset.route === activeMb));
 
     $('#mainNav').classList.remove('open');
+    $$('.nav-pillar.open').forEach((p) => p.classList.remove('open'));
     window.scrollTo({ top: 0, behavior: 'smooth' });
     renderCurrentView();
+  }
+
+  function scrollToAnchorSmooth(id) {
+    setTimeout(() => {
+      const el = document.getElementById(id);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
+  }
+
+  function closeAllNavDropdowns(triggerEl) {
+    $('#mainNav')?.classList.remove('open');
+    $$('.nav-pillar.open').forEach((p) => p.classList.remove('open'));
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
+    const pillar = triggerEl && triggerEl.closest ? triggerEl.closest('.nav-pillar') : null;
+    if (pillar) {
+      pillar.classList.add('just-closed');
+      const clearClosed = () => pillar.classList.remove('just-closed');
+      pillar.addEventListener('mouseleave', clearClosed, { once: true });
+      setTimeout(clearClosed, 650);
+    }
+  }
+
+  function handleNavAction(action, triggerEl) {
+    if (!action) return;
+    closeAllNavDropdowns(triggerEl);
+    $('#notifPanel')?.classList.add('hidden');
+    $('#accountPanel')?.classList.add('hidden');
+
+    // 1. KHO KIẾN THỨC
+    if (action === 'theory-10' || action === 'theory-11' || action === 'theory-12') {
+      ui.theoryGrade = action.split('-')[1];
+      ui.theoryViewMode = 'all';
+      ui.theorySearch = '';
+      ui.activeLessonId = null;
+      ui.activeVideoStep = 0;
+      const searchEl = $('#theorySearch');
+      if (searchEl) searchEl.value = '';
+      navigate('ly-thuyet');
+      return;
+    }
+    if (action === 'theory-mindmap') {
+      ui.theoryViewMode = 'mindmap';
+      navigate('ly-thuyet');
+      scrollToAnchorSmooth('theoryMindmapAnchor');
+      return;
+    }
+
+    // 3. KĨ NĂNG ĐỊA LÍ
+    if (action.startsWith('media-')) {
+      const sub = action.replace('media-', '');
+      ui.mediaSub = sub;
+      navigate('kho-hinh-anh');
+      return;
+    }
+
+    // 4. HỒ SƠ HỌC TẬP
+    if (action.startsWith('hs-')) {
+      navigate('hoc-sinh');
+      $$('#profileQuickJumpTabs .tab-pill').forEach((b) => b.classList.toggle('active', b.dataset.navAction === action));
+      scrollToAnchorSmooth(action);
+      return;
+    }
+
+    // 5. THI ĐUA
+    if (action.startsWith('td-')) {
+      navigate('thi-dua');
+      $$('#thiDuaQuickJumpTabs .tab-pill').forEach((b) => b.classList.toggle('active', b.dataset.navAction === action));
+      scrollToAnchorSmooth(action);
+      return;
+    }
+
+    // 6. QUẢN TRỊ
+    if (action.startsWith('gv-')) {
+      const subMap = {
+        'gv-classes': 'classes',
+        'gv-assign': 'assign',
+        'gv-reports': 'reports',
+        'gv-alerts': 'v2-admin',
+        'gv-gradebook': 'gradebook',
+        'gv-games': 'games'
+      };
+      if (action === 'gv-monitor') {
+        navigate('giao-vien');
+        setTimeout(() => {
+          if (typeof openLiveMonitorModal === 'function') openLiveMonitorModal();
+        }, 120);
+        return;
+      }
+      ui.teacherSub = subMap[action] || 'classes';
+      navigate('giao-vien');
+    }
   }
 
   function renderHeader() {
@@ -923,7 +1032,7 @@
       <div class="badges-grid" style="margin-bottom:12px;">
         ${topBadges.map((b) => `<span class="dynamic-badge ${b.style}" style="padding:5px 9px;font-size:0.75rem;">${b.icon} ${esc(b.name)}</span>`).join('')}
       </div>
-      <button class="btn btn-primary btn-sm" style="width:100%;" data-goto="hoc-sinh" type="button">
+      <button class="btn btn-primary btn-sm" style="width:100%;" data-nav-action="td-leaderboard" type="button">
         <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
         Xem Bảng xếp hạng Top 10
       </button>
@@ -4221,12 +4330,46 @@
     });
   }
 
+  function renderGeoDataTablesHub() {
+    const wrap = $('#geoDataTablesHub');
+    if (!wrap) return;
+    wrap.innerHTML = CHARTS.map((chart) => {
+      let tbl = '';
+      if (chart.type === 'bar') {
+        tbl = `<table class="data-table"><thead><tr><th>Đối tượng / Vùng</th><th>Giá trị (${esc(chart.unit)})</th></tr></thead><tbody>${chart.labels
+          .map((l, i) => `<tr><td>${esc(l)}</td><td><strong>${chart.values[i]}</strong></td></tr>`)
+          .join('')}</tbody></table>`;
+      } else if (chart.type === 'pie') {
+        tbl = `<table class="data-table"><thead><tr><th>Khu vực</th><th>Tỉ trọng (%)</th></tr></thead><tbody>${chart.slices
+          .map((s) => `<tr><td>${esc(s.label)}</td><td><strong>${s.value}%</strong></td></tr>`)
+          .join('')}</tbody></table>`;
+      } else {
+        tbl = `<table class="data-table"><thead><tr><th>Chỉ tiêu</th>${chart.labels.map((y) => `<th>${esc(y)}</th>`).join('')}</tr></thead><tbody>${chart.series
+          .map((s) => `<tr><td>${esc(s.name)}</td>${s.data.map((d) => `<td>${d}</td>`).join('')}</tr>`)
+          .join('')}</tbody></table>`;
+      }
+      return `
+        <div class="v2-table-card">
+          <div class="card-head wrap-head" style="margin-bottom:8px;">
+            <div>
+              <h4>${esc(chart.title)}</h4>
+              <div class="muted small">${esc(chart.subtitle || '')}</div>
+            </div>
+            <span class="pill-soft grade-pill-11">${esc(chart.typeLabel)}</span>
+          </div>
+          <div class="table-responsive" style="margin-bottom:8px;">${tbl}</div>
+          <div class="chart-analysis-box" style="margin-top:6px;"><strong>📌 Nhận xét &amp; Chọn biểu đồ:</strong> ${esc(chart.analysis)}</div>
+        </div>`;
+    }).join('');
+  }
+
   function switchMediaSub(sub) {
     ui.mediaSub = sub;
     $$('#mediaSubTabs .tab-pill').forEach((b) => b.classList.toggle('active', b.dataset.sub === sub));
     $$('.media-subview').forEach((v) => v.classList.toggle('active', v.id === 'subview-' + sub));
     if (sub === 'atlas') renderAtlas();
     else if (sub === 'charts') renderInteractiveChart();
+    else if (sub === 'tables') renderGeoDataTablesHub();
     else if (sub === 'skills') updateGeoCalcLabels();
     else renderThematicGallery();
   }
@@ -4337,6 +4480,8 @@
 
     renderLeaderboard();
     renderStudentV2Hub(cur);
+    renderStudentProgressAndHistory(cur, streak);
+    renderThiDuaShowcase(cur);
 
     const pending = Store.getPendingAssignmentsFor(cur);
     $('#pendingCountPill').textContent = `${pending.length} bài`;
@@ -4418,9 +4563,9 @@
         </div>
 
         <!-- 2. Sổ lỗi sai (Ôn lặp 1 - 3 - 7 ngày) -->
-        <div class="card">
+        <div class="card profile-section-anchor" id="hs-mistakes">
           <div class="card-head wrap-head">
-            <h3>📕 Sổ lỗi sai (Ôn lặp 1 · 3 · 7 ngày)</h3>
+            <h3>📕 Sổ tay lỗi sai (Ôn lặp 1 · 3 · 7 ngày)</h3>
             <span class="pill-soft grade-pill-12">${mistakes.length} cần ôn · ${masteredCnt} đã nắm vững</span>
           </div>
           ${
@@ -4453,40 +4598,44 @@
                 </div>`
           }
         </div>
-      </div>
-
-      <!-- 3. Bảng Thi đua giữa các lớp (40% chuyên cần + 40% hoàn thành đúng hạn + 20% ĐTB) -->
-      <div class="card" style="margin-top:16px;margin-bottom:16px;">
-        <div class="card-head wrap-head">
-          <div>
-            <h3>🏆 Thi đua giữa các lớp (Công thức công bằng theo tỉ lệ)</h3>
-            <p class="muted small">40% tỉ lệ chuyên cần + 40% tỉ lệ hoàn thành nhiệm vụ đúng hạn + 20% điểm TB bài chung quy đổi về 100.</p>
-          </div>
-          <span class="pill-soft grade-pill-11">${classComp.length} lớp</span>
-        </div>
-        <div class="table-responsive">
-          <table class="data-table">
-            <thead>
-              <tr><th>Hạng</th><th>Lớp (Sĩ số)</th><th>Chuyên cần (40%)</th><th>Đúng hạn (40%)</th><th>ĐTB bài chung (20%)</th><th>Chỉ số Thi đua</th></tr>
-            </thead>
-            <tbody>
-              ${classComp
-                .map(
-                  (c, idx) => `
-                  <tr>
-                    <td><strong>#${idx + 1}</strong></td>
-                    <td><strong>${esc(c.className)}</strong> <span class="muted small">(${c.memberCount} HS)</span></td>
-                    <td>${c.attendanceRate}% <span class="muted small">(${c.attendedToday || 0}/${c.memberCount})</span></td>
-                    <td>${c.onTimeRate}%</td>
-                    <td>${c.sampleExams ? `${c.avgScore10}đ <span class="muted small">(${c.sampleExams} lượt)</span>` : '<span class="muted small">Chưa đủ mẫu</span>'}</td>
-                    <td>${c.insufficientData ? '<span class="pill-soft" style="background:#f1f5f9;color:#64748b;">Chưa đủ dữ liệu</span>' : `<strong style="color:#0f766e;">${c.totalIndex} / 100</strong>`}</td>
-                  </tr>`
-                )
-                .join('')}
-            </tbody>
-          </table>
-        </div>
       </div>`;
+
+    // Bảng Thi đua giữa các lớp đặt gọn trong mục Thi đua -> Bảng xếp hạng
+    const compWrap = $('#thiDuaClassCompWrap');
+    if (compWrap) {
+      compWrap.innerHTML = `
+        <div class="card">
+          <div class="card-head wrap-head">
+            <div>
+              <h3>🏫 Thi đua giữa các lớp (Công thức công bằng theo tỉ lệ)</h3>
+              <p class="muted small">40% tỉ lệ chuyên cần + 40% tỉ lệ hoàn thành nhiệm vụ đúng hạn + 20% điểm TB bài chung quy đổi về 100.</p>
+            </div>
+            <span class="pill-soft grade-pill-11">${classComp.length} lớp</span>
+          </div>
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr><th>Hạng</th><th>Lớp (Sĩ số)</th><th>Chuyên cần (40%)</th><th>Đúng hạn (40%)</th><th>ĐTB bài chung (20%)</th><th>Chỉ số Thi đua</th></tr>
+              </thead>
+              <tbody>
+                ${classComp
+                  .map(
+                    (c, idx) => `
+                    <tr>
+                      <td><strong>#${idx + 1}</strong></td>
+                      <td><strong>${esc(c.className)}</strong> <span class="muted small">(${c.memberCount} HS)</span></td>
+                      <td>${c.attendanceRate}% <span class="muted small">(${c.attendedToday || 0}/${c.memberCount})</span></td>
+                      <td>${c.onTimeRate}%</td>
+                      <td>${c.sampleExams ? `${c.avgScore10}đ <span class="muted small">(${c.sampleExams} lượt)</span>` : '<span class="muted small">Chưa đủ mẫu</span>'}</td>
+                      <td>${c.insufficientData ? '<span class="pill-soft" style="background:#f1f5f9;color:#64748b;">Chưa đủ dữ liệu</span>' : `<strong style="color:#0f766e;">${c.totalIndex} / 100</strong>`}</td>
+                    </tr>`
+                  )
+                  .join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+    }
 
     $$('[data-set-goal]', wrap).forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -4520,6 +4669,150 @@
         renderStudentV2Hub(cur);
       });
     });
+  }
+
+  function renderStudentProgressAndHistory(cur, streak) {
+    const st = Store.getState();
+    const kpiWrap = $('#studentProgressOverview');
+    const totalLessons = getAllTheoryLessons().length;
+    const completedCnt = (cur.completedAssignments || []).length;
+    const avgScore = cur.avgScore || 0;
+    const bestScore = cur.bestLessonScore || 0;
+    const mistakesCnt = ((st.mistakeBook && st.mistakeBook[cur.id]) || []).filter((m) => m.status !== 'mastered').length;
+
+    if (kpiWrap) {
+      kpiWrap.innerHTML = `
+        <div class="pkpi-card">
+          <small>Học sinh · Lớp</small>
+          <strong style="font-size:1.12rem;color:#047868;">${esc(cur.name)}</strong>
+          <span>ID: <code>${esc(cur.accountId)}</code> · Lớp ${esc(cur.className)}</span>
+        </div>
+        <div class="pkpi-card">
+          <small>Điểm trung bình</small>
+          <strong style="color:#1d4ed8;">${avgScore} / 10</strong>
+          <span>Cao nhất: <strong>${bestScore}đ</strong> · Chuỗi ${streak} ngày</span>
+        </div>
+        <div class="pkpi-card">
+          <small>Bài đã hoàn thành</small>
+          <strong style="color:#047868;">${completedCnt} bài</strong>
+          <span>Thư viện hiện có ${totalLessons} bài Lý thuyết</span>
+        </div>
+        <div class="pkpi-card">
+          <small>Sổ tay lỗi sai</small>
+          <strong style="color:${mistakesCnt ? '#c2410c' : '#047868'};">${mistakesCnt} câu</strong>
+          <span>Ôn lặp chuẩn 1 · 3 · 7 ngày</span>
+        </div>`;
+    }
+
+    const histWrap = $('#studentExamHistoryWrap');
+    if (histWrap) {
+      const myFiles = (st.examResultFiles || []).filter(
+        (f) => f.studentId === cur.id || f.accountId === cur.accountId
+      );
+      const myHistory = Array.isArray(cur.history) ? cur.history : [];
+      const rows = [];
+      myFiles.forEach((f) => {
+        rows.push({
+          title: f.examTitle || 'Đề thi TN THPT',
+          type: 'Đề thi 18–4–6',
+          score: Number(f.score || 0).toFixed(2),
+          date: f.submittedAt ? String(f.submittedAt).slice(0, 10) : Store.getToday(),
+          time: f.submittedAt && String(f.submittedAt).length > 10 ? String(f.submittedAt).slice(11, 16) : ''
+        });
+      });
+      myHistory.forEach((h) => {
+        rows.push({
+          title: h.title || h.topic || 'Luyện tập Địa lí',
+          type: typeLabel(h.type || 'trac-nghiem'),
+          score: Number(h.score || 0).toFixed(2),
+          date: h.date || Store.getToday(),
+          time: h.time || ''
+        });
+      });
+
+      if (!rows.length) {
+        histWrap.innerHTML =
+          '<p class="muted small">Chưa có lượt nộp bài nào được ghi nhận. Em hãy vào mục <strong>Luyện tập → Thi thử</strong> để bắt đầu bài đầu tiên!</p>';
+      } else {
+        histWrap.innerHTML = `
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead><tr><th>STT</th><th>Tên bài / Đề thi</th><th>Dạng bài</th><th>Điểm số</th><th>Thời gian nộp</th></tr></thead>
+              <tbody>
+                ${rows
+                  .slice(0, 20)
+                  .map(
+                    (r, i) => `
+                    <tr>
+                      <td>${i + 1}</td>
+                      <td><strong>${esc(r.title)}</strong></td>
+                      <td><span class="pill-soft grade-pill-11">${esc(r.type)}</span></td>
+                      <td><strong style="color:${Number(r.score) >= 5 ? '#047868' : '#dc2626'};">${esc(r.score)} đ</strong></td>
+                      <td class="muted small">${formatDateVN(r.date)} ${esc(r.time)}</td>
+                    </tr>`
+                  )
+                  .join('')}
+              </tbody>
+            </table>
+          </div>`;
+      }
+    }
+  }
+
+  function renderThiDuaShowcase(cur) {
+    const st = Store.getState();
+    // 1. Thử thách học tập trong trang Thi đua (đồng bộ cùng bảng nhiệm vụ)
+    const tdBoard = $('#thiDuaMissionBoard');
+    const homeBoard = $('#homeMissionBoard');
+    if (tdBoard) {
+      if (homeBoard && !homeBoard.innerHTML.trim()) renderHomeMissionBoard();
+      if (homeBoard) {
+        tdBoard.innerHTML = homeBoard.innerHTML;
+        $$('[data-m-tab]', tdBoard).forEach((btn) => {
+          btn.addEventListener('click', () => {
+            ui.missionTab = btn.dataset.mTab;
+            renderHomeMissionBoard();
+            renderThiDuaShowcase(cur);
+          });
+        });
+        const tdCheckin = $('[id="missionCheckinBtn"]', tdBoard);
+        if (tdCheckin) tdCheckin.addEventListener('click', handleCheckIn);
+      }
+    }
+
+    // 2. Bục Vinh danh Top 3 Học sinh xuất sắc tuần
+    const honorStage = $('#thiDuaHonorStage');
+    if (honorStage) {
+      const top3 = [...st.students]
+        .sort((a, b) => b.weeklyPoints - a.weeklyPoints)
+        .slice(0, 3);
+      const medals = ['🥇 Hạng Nhất Tuần', '🥈 Hạng Nhì Tuần', '🥉 Hạng Ba Tuần'];
+      honorStage.innerHTML = `
+        <div class="card-head wrap-head">
+          <div>
+            <h3>🌟 Bảng Vinh danh Học sinh xuất sắc tuần này</h3>
+            <p class="muted small">Ghi nhận các gương mặt dẫn đầu về điểm tích lũy và chuỗi chuyên cần.</p>
+          </div>
+          <span class="pill-soft grade-pill-10">Tuần hiện tại</span>
+        </div>
+        <div class="td-honor-podium">
+          ${top3
+            .map(
+              (s, idx) => `
+              <div class="td-podium-card ${idx === 0 ? 'rank-1' : ''}">
+                <div class="td-podium-rank">${medals[idx]}</div>
+                <h4>${esc(s.name)}</h4>
+                <div class="muted small" style="margin-bottom:8px;">Lớp <strong>${esc(s.className)}</strong></div>
+                <div style="display:flex;justify-content:center;gap:12px;font-size:0.84rem;">
+                  <span><strong>${s.weeklyPoints}</strong> điểm tuần</span>
+                  <span>🔥 <strong>${Store.calcStreak(s.attendanceDates)}</strong> ngày</span>
+                  <span>ĐTB <strong>${s.avgScore}</strong></span>
+                </div>
+              </div>`
+            )
+            .join('')}
+        </div>`;
+    }
   }
 
   const BADGE_VISUALS = {
@@ -6596,16 +6889,24 @@
     } else if (ui.route === 'kho-hinh-anh') {
       if (Store.getState().role === 'student') Store.markDailyActivity('exploredAtlat');
       switchMediaSub(ui.mediaSub);
-    } else if (ui.route === 'hoc-sinh') renderStudentHub();
+    } else if (ui.route === 'hoc-sinh' || ui.route === 'thi-dua') renderStudentHub();
     else if (ui.route === 'giao-vien') renderTeacher();
   }
 
   // ==================== GLOBAL EVENTS ====================
   function bindGlobalEvents() {
+    window.__GEO_NAV_ACTION_READY = true;
     document.addEventListener('click', (e) => {
+      const navActionEl = e.target.closest('[data-nav-action]');
+      if (navActionEl && navActionEl.dataset.navAction) {
+        e.preventDefault();
+        handleNavAction(navActionEl.dataset.navAction, navActionEl);
+        return;
+      }
       const routeLink = e.target.closest('[data-route]');
       if (routeLink) {
         e.preventDefault();
+        closeAllNavDropdowns(routeLink);
         navigate(routeLink.dataset.route);
         return;
       }
