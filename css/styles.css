@@ -13434,3 +13434,58 @@ body.exam-lockdown-active .tf-statement-row {
     align-items: stretch;
   }
 }
+
+/* ==================== GIAO BÀI THEO MA TRẬN · GIÁM SÁT · KHÓA ĐÁP ÁN ==================== */
+.as-matrix-config-box {
+  background: linear-gradient(135deg, #f5f3ff 0%, #eff6ff 100%);
+  border: 1.5px solid #c4b5fd;
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+
+.as-security-toggles {
+  background: linear-gradient(135deg, #fef2f2 0%, #f0fdf4 100%);
+  border: 1px solid #fecaca;
+  border-radius: 12px;
+  padding: 11px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.answer-locked-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin: 14px 0 18px;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+  border: 2px solid #f59e0b;
+  color: #78350f;
+}
+
+.assigned-strip-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.assigned-strip-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1.5px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.assigned-strip-item.is-active {
+  border-color: #0d9488;
+  background: #f0fdfa;
+}

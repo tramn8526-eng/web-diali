@@ -1253,42 +1253,144 @@ window.SchoolStore = (function () {
     return before - state.examViolations.length;
   }
 
-  function createAssignment({ title, className, targetClasses, type, deadline, deadlineTime = '23:59', maxAttempts = 1, passScore = 5, note = '', channels }) {
+  function createAssignment({
+    title,
+    className,
+    targetClasses,
+    type,
+    startDate,
+    startTime = '07:00',
+    deadline,
+    deadlineTime = '23:59',
+    durationMinutes = 35,
+    maxAttempts = 1,
+    passScore = 5,
+    useMatrix = false,
+    matrixId = '',
+    matrixSnapshot = null,
+    questionSource = 'teacher_priority',
+    enableAntiCheat = true,
+    antiCheatMaxLock = 3,
+    revealAnswers = false,
+    note = '',
+    channels
+  }) {
     const clsList = Array.isArray(targetClasses) && targetClasses.length
       ? targetClasses
       : [className || 'Tất cả'];
     const displayCls = clsList.includes('Tất cả') ? 'Tất cả' : clsList.join(', ');
     const cleanAttempts = Math.max(0, Math.round(Number(maxAttempts) || 0));
     const cleanPass = Math.max(0, Math.min(10, Number(Number(passScore || 0).toFixed(1))));
+    const cleanDuration = Math.max(5, Math.min(180, Math.round(Number(durationMinutes) || 35)));
+    const cleanMaxLock = Math.max(0, Math.round(Number(antiCheatMaxLock) || 0));
     const as = {
       id: 'as-' + Date.now(),
       title: title.trim(),
       className: displayCls,
       targetClasses: clsList,
       type,
+      startDate: startDate || getToday(),
+      startTime: startTime || '07:00',
       deadline,
       deadlineTime: deadlineTime || '23:59',
+      durationMinutes: cleanDuration,
       maxAttempts: cleanAttempts,
       passScore: cleanPass,
+      useMatrix: Boolean(useMatrix),
+      matrixId: matrixId || '',
+      matrixSnapshot: matrixSnapshot ? JSON.parse(JSON.stringify(matrixSnapshot)) : null,
+      questionSource: questionSource || 'teacher_priority',
+      enableAntiCheat: Boolean(enableAntiCheat),
+      antiCheatMaxLock: cleanMaxLock,
+      revealAnswers: Boolean(revealAnswers),
       note: String(note || '').trim(),
       channels: Array.isArray(channels) && channels.length ? channels : ['Web'],
       createdAt: getToday(),
       completedBy: [],
       attemptsByStudent: {},
-      scoresByStudent: {}
+      scoresByStudent: {},
+      submissionsByStudent: {}
     };
     state.assignments.unshift(as);
     state.notificationsRead = false;
     state.customNotifications.unshift({
       id: 'n-' + Date.now(),
       title: `Nhiệm vụ mới (${displayCls}): ${as.title}`,
-      meta: `Hạn: ${deadline} ${as.deadlineTime} · ${cleanAttempts ? `Tối đa ${cleanAttempts} lần` : 'Không giới hạn lượt'} · Cần đạt ≥ ${cleanPass}đ`,
+      meta: `Mở: ${as.startDate} ${as.startTime} → Đóng: ${deadline} ${as.deadlineTime} · ${cleanDuration}p · ${cleanAttempts ? `Tối đa ${cleanAttempts} lần` : 'Không giới hạn'}${as.enableAntiCheat ? ' · 🛡️ Giám sát' : ''}`,
       level: 'urgent'
     });
     if (window.GeoV2Core && window.GeoV2Core.appendAuditLog) {
-      window.GeoV2Core.appendAuditLog(state, 'Giáo viên', 'CREATE_ASSIGNMENT', `Giao "${as.title}" cho ${displayCls} (Hạn ${deadline}, tối đa ${cleanAttempts || '∞'} lần, đạt ≥ ${cleanPass}đ)`);
+      window.GeoV2Core.appendAuditLog(
+        state,
+        'Giáo viên',
+        'CREATE_ASSIGNMENT',
+        `Giao "${as.title}" cho ${displayCls} (${as.useMatrix ? 'Theo Ma trận' : type}, ${cleanDuration}p, ${as.enableAntiCheat ? 'Giám sát bật' : 'Không giám sát'}, ${as.revealAnswers ? 'Hiện đáp án ngay' : 'Ẩn đáp án chờ lệnh GV'})`
+      );
     }
     save();
+    broadcastMonitorUpdate('assignment_update', as.id);
+    return as;
+  }
+
+  function toggleAssignmentRevealAnswers(assignmentId, revealBool) {
+    const as = (state.assignments || []).find((a) => a.id === assignmentId);
+    if (!as) return null;
+    as.revealAnswers = Boolean(revealBool);
+    as.revealedAt = as.revealAnswers ? new Date().toISOString() : null;
+    if (as.revealAnswers) {
+      state.notificationsRead = false;
+      state.customNotifications.unshift({
+        id: 'n-rev-' + Date.now(),
+        title: `👁️ Cô Trâm đã công bố đáp án: ${as.title}`,
+        meta: `Học sinh lớp ${as.className} đã có thể vào xem lại bài làm, đáp án đúng & lời giải chi tiết!`,
+        level: 'info'
+      });
+    }
+    if (window.GeoV2Core && window.GeoV2Core.appendAuditLog) {
+      window.GeoV2Core.appendAuditLog(
+        state,
+        'Giáo viên',
+        as.revealAnswers ? 'REVEAL_ANSWERS' : 'HIDE_ANSWERS',
+        `${as.revealAnswers ? 'Công bố' : 'Khóa lại'} đáp án nhiệm vụ "${as.title}" (${as.className})`
+      );
+    }
+    save();
+    broadcastMonitorUpdate('assignment_update', as.id);
+    return as;
+  }
+
+  function recordAssignmentSubmission(assignmentId, studentId, payload = {}) {
+    const as = (state.assignments || []).find((a) => a.id === assignmentId);
+    const st = studentId ? state.students.find((s) => s.id === studentId) : getCurrentStudent();
+    if (!as || !st) return null;
+    if (!as.attemptsByStudent) as.attemptsByStudent = {};
+    if (!as.scoresByStudent) as.scoresByStudent = {};
+    if (!as.submissionsByStudent) as.submissionsByStudent = {};
+    if (!Array.isArray(as.completedBy)) as.completedBy = [];
+
+    const prevAttempts = Number(as.attemptsByStudent[st.id] || 0);
+    as.attemptsByStudent[st.id] = prevAttempts + 1;
+    const score = Number(Number(payload.score || 0).toFixed(2));
+    const prevBest = as.scoresByStudent[st.id];
+    as.scoresByStudent[st.id] = prevBest !== undefined ? Math.max(Number(prevBest), score) : score;
+    const passSc = Number(as.passScore || 0);
+    if ((score >= passSc || Number(as.maxAttempts || 0) > 0) && !as.completedBy.includes(st.id)) {
+      as.completedBy.push(st.id);
+    }
+    as.submissionsByStudent[st.id] = {
+      attemptNo: as.attemptsByStudent[st.id],
+      score,
+      elapsedSec: Number(payload.elapsedSec || 0),
+      violationCount: Number(payload.violationCount || 0),
+      autoLocked: Boolean(payload.autoLocked),
+      submittedAt: new Date().toISOString(),
+      examSnapshot: payload.examSnapshot || null,
+      mcqAnswers: payload.mcqAnswers || {},
+      mockTfAnswers: payload.mockTfAnswers || {},
+      mockSaAnswers: payload.mockSaAnswers || {}
+    };
+    save();
+    broadcastMonitorUpdate('assignment_update', as.id);
     return as;
   }
 
@@ -1660,6 +1762,7 @@ window.SchoolStore = (function () {
         if (Array.isArray(parsed.liveSessions)) state.liveSessions = parsed.liveSessions;
         if (Array.isArray(parsed.examLogs)) state.examLogs = parsed.examLogs;
         if (Array.isArray(parsed.examViolations)) state.examViolations = parsed.examViolations;
+        if (Array.isArray(parsed.assignments)) state.assignments = parsed.assignments;
         if (Array.isArray(parsed.customNotifications)) state.customNotifications = parsed.customNotifications;
         if (parsed.v2Settings && typeof parsed.v2Settings === 'object') {
           state.v2Settings = Object.assign({}, state.v2Settings || {}, parsed.v2Settings);
@@ -1968,6 +2071,8 @@ window.SchoolStore = (function () {
     clearResolvedViolations,
     createAssignment,
     deleteAssignment,
+    toggleAssignmentRevealAnswers,
+    recordAssignmentSubmission,
     resetDemo,
     importState,
     buildPublishedPayload,

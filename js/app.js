@@ -1107,23 +1107,59 @@
     if (quickCheckin) quickCheckin.addEventListener('click', handleCheckIn);
 
     const pendEl = $('#homePendingList');
-    if (!pending.length) {
+    const myHomeAssigns = (st.assignments || []).filter((as) => Store.assignmentAppliesToStudent(as, cur));
+    if (!myHomeAssigns.length) {
       pendEl.innerHTML = '<p class="muted small">🎉 Tuyệt vời! Em không còn bài tập nào chưa hoàn thành.</p>';
     } else {
-      pendEl.innerHTML = pending
-        .slice(0, 4)
+      pendEl.innerHTML = myHomeAssigns
+        .slice(0, 5)
         .map((as) => {
-          const overdue = as.deadline < today;
+          const win = getAssignmentWindowStatus(as);
+          const sub = as.submissionsByStudent && as.submissionsByStudent[cur.id];
+          const usedAtt = Number((as.attemptsByStudent && as.attemptsByStudent[cur.id]) || (sub ? 1 : 0));
+          const maxAtt = Number(as.maxAttempts || 0);
+          const outOfAttempts = maxAtt > 0 && usedAtt >= maxAtt;
           return `
-            <div class="pending-item ${overdue ? 'overdue' : ''}">
+            <div class="pending-item ${win.state === 'ended' && !sub ? 'overdue' : ''}">
               <div>
                 <strong>${esc(as.title)}</strong>
-                <div class="muted small">${typeLabel(as.type)} · Hạn: <strong>${formatDateVN(as.deadline)}</strong> ${overdue ? '· <span style="color:var(--danger);font-weight:700;">Quá hạn</span>' : ''}</div>
+                <div class="muted small">
+                  ${as.useMatrix ? '📐 Đề theo Ma trận' : typeLabel(as.type)}
+                  · ⏱️ ${Number(as.durationMinutes || 35)}p
+                  · ${win.label}
+                  ${maxAtt > 0 ? ` · Lượt: <strong>${usedAtt}/${maxAtt}</strong>` : ''}
+                  ${as.enableAntiCheat ? ' · 🛡️ Giám sát' : ''}
+                </div>
               </div>
-              <button class="btn btn-primary btn-sm" data-goto="${esc(as.type)}" type="button">Làm ngay</button>
+              <div class="btn-row">
+                ${
+                  sub
+                    ? `<button class="btn btn-outline btn-sm" data-review-assign="${esc(as.id)}" type="button">${as.revealAnswers ? '👁️ Xem đáp án' : '🔒 Đã nộp (' + sub.score + 'đ)'}</button>`
+                    : ''
+                }
+                ${
+                  !outOfAttempts && win.state === 'open'
+                    ? `<button class="btn btn-primary btn-sm" ${as.useMatrix || as.type === 'de-thi' ? `data-start-assign="${esc(as.id)}"` : `data-goto="${esc(as.type)}"`} type="button">${sub ? 'Làm lại' : 'Làm ngay'}</button>`
+                    : !sub
+                      ? `<span class="pill-soft">${win.state === 'upcoming' ? '⏳ Chưa mở' : '⛔ Hết hạn'}</span>`
+                      : ''
+                }
+              </div>
             </div>`;
         })
         .join('');
+      $$('[data-start-assign]', pendEl).forEach((b) => {
+        b.addEventListener('click', () => {
+          const as = (Store.getState().assignments || []).find((x) => x.id === b.dataset.startAssign);
+          if (as) startAssignedMatrixExam(as);
+        });
+      });
+      $$('[data-review-assign]', pendEl).forEach((b) => {
+        b.addEventListener('click', () => {
+          const as = (Store.getState().assignments || []).find((x) => x.id === b.dataset.reviewAssign);
+          if (as) openAssignedExamReview(as);
+        });
+      });
     }
 
     const top5 = [...st.students].sort((a, b) => b.weeklyPoints - a.weeklyPoints).slice(0, 5);
@@ -2416,17 +2452,21 @@
   }
 
   function renderFullExamPage() {
+    renderStudentAssignedExamsStrip();
     const exams = Store.getState().customExams || [];
     const curStuId = Store.getCurrentStudent()?.id || '';
     const studentChanged = ui.lastFullExamStudentId && ui.lastFullExamStudentId !== curStuId;
     ui.lastFullExamStudentId = curStuId;
+    const hasActiveAssign = Boolean(ui.activeAssignmentId && ui.mcqList.length && !studentChanged);
     const needsLoad =
-      studentChanged ||
-      !ui.isFullMock ||
-      !ui.mcqList.length ||
-      (exams.length > 0 && (!ui.activeCustomExam || !exams.some((x) => x.id === ui.activeCustomExam.id)));
+      !hasActiveAssign &&
+      (studentChanged ||
+        !ui.isFullMock ||
+        !ui.mcqList.length ||
+        (exams.length > 0 && (!ui.activeCustomExam || !exams.some((x) => x.id === ui.activeCustomExam.id))));
 
     if (needsLoad) {
+      ui.activeAssignmentId = null;
       if (exams.length > 0) {
         const firstUndone = exams.find((ex) => !getStudentExamDoneInfo(ex)) || exams[0];
         startCustomWordExam(firstUndone, false);
@@ -2555,7 +2595,27 @@
     } catch (_) {}
   }
 
+  function getActiveAssignmentObj() {
+    if (!ui.activeAssignmentId) return null;
+    Store.reloadFromStorage();
+    return (Store.getState().assignments || []).find((a) => a.id === ui.activeAssignmentId) || null;
+  }
+
+  function shouldRevealExamAnswers() {
+    if (Store.getState().role === 'teacher') return true;
+    const as = getActiveAssignmentObj();
+    if (!as) return true;
+    return Boolean(as.revealAnswers);
+  }
+
   function getMaxViolationsLimit() {
+    const as = getActiveAssignmentObj();
+    if (as && as.enableAntiCheat) {
+      const av = as.antiCheatMaxLock;
+      if (av === 0 || av === '0') return 0;
+      const an = Number(av);
+      if (Number.isFinite(an) && an >= 1) return an;
+    }
     const st = Store.getState();
     const v = st.v2Settings && st.v2Settings.maxViolationsBeforeLock;
     if (v === 0 || v === '0') return 0;
@@ -2677,6 +2737,8 @@
 
   function isExamMonitoringActive() {
     if (Store.getState().role === 'teacher') return false;
+    const as = getActiveAssignmentObj();
+    if (as && as.enableAntiCheat === false) return false;
     return (
       (ui.route === 'trac-nghiem' || ui.route === 'de-thi') &&
       ui.mcqMode === 'exam' &&
@@ -3494,6 +3556,24 @@
     if (ui.examViolationRecordId) {
       Store.attachScoreToViolation(ui.examViolationRecordId, scoreOn10, Boolean(autoLocked || ui.examAutoLocked));
     }
+    if (ui.activeAssignmentId && curStu) {
+      Store.recordAssignmentSubmission(ui.activeAssignmentId, curStu.id, {
+        score: scoreOn10,
+        elapsedSec,
+        violationCount: ui.examViolationCount || 0,
+        autoLocked: Boolean(autoLocked || ui.examAutoLocked),
+        examSnapshot: {
+          title: examTitle,
+          part1: ui.mcqList || [],
+          part2: ui.isFullMock ? (ui.mockTfList || []) : [],
+          part3: ui.isFullMock ? (ui.mockSaList || []) : []
+        },
+        mcqAnswers: Object.assign({}, ui.mcqAnswers || {}),
+        mockTfAnswers: JSON.parse(JSON.stringify(ui.mockTfAnswers || {})),
+        mockSaAnswers: Object.assign({}, ui.mockSaAnswers || {})
+      });
+      renderStudentAssignedExamsStrip();
+    }
     toast(
       ui.examViolationCount > 0
         ? `Đã nộp bài: ${scoreOn10}/10đ (🚨 Có ${ui.examViolationCount} lần phạm quy — đã gửi về Giáo viên)`
@@ -3539,7 +3619,9 @@
     let html = '';
 
     // Cổng khóa Phòng thi Chống gian lận (Bắt buộc với Học sinh trước khi lộ đề thi tính giờ)
-    if (ui.mcqMode === 'exam' && !ui.mcqSubmitted && !ui.examLockEngaged && Store.getState().role !== 'teacher') {
+    const activeAsForGate = getActiveAssignmentObj();
+    const needsAntiCheatGate = !activeAsForGate || activeAsForGate.enableAntiCheat !== false;
+    if (ui.mcqMode === 'exam' && !ui.mcqSubmitted && !ui.examLockEngaged && needsAntiCheatGate && Store.getState().role !== 'teacher') {
       const mockTitle = ui.activeCustomExam ? ui.activeCustomExam.title : 'Đề thi thử TN THPT chuẩn 18–4–6 (35 phút)';
       const maxLock = getMaxViolationsLimit();
       const osLabel = detectDeviceOS();
@@ -3622,8 +3704,12 @@
         </div>`;
     }
 
+    const revealAns = shouldRevealExamAnswers();
+    const activeAsNow = getActiveAssignmentObj();
+
     if (ui.mcqSubmitted && finalScore !== null) {
       const correctCount = ui.mcqList.filter((q) => ui.mcqAnswers[q.id] === q.answer).length;
+      const canRetry = !activeAsNow || Number(activeAsNow.maxAttempts || 0) === 0 || (Number((activeAsNow.attemptsByStudent || {})[Store.getCurrentStudent()?.id] || 0) < Number(activeAsNow.maxAttempts));
       html += `
         <div class="score-summary-card">
           <div>
@@ -3636,18 +3722,29 @@
                 : ''
             }
           </div>
-          <button class="btn btn-warm" id="retryMcqBtn" type="button">↺ Làm lại đề này</button>
+          ${canRetry ? '<button class="btn btn-warm" id="retryMcqBtn" type="button">↺ Làm lại đề này</button>' : '<span class="pill-soft" style="background:rgba(255,255,255,0.2);color:#fff;">Đã dùng hết lượt làm bài</span>'}
         </div>`;
+
+      if (!revealAns) {
+        html += `
+          <div class="answer-locked-banner" id="answerLockedBanner">
+            <div>
+              <strong>🔒 ĐÁP ÁN CHI TIẾT ĐANG ĐƯỢC GIÁO VIÊN KHÓA CHỜ CẢ LỚP HOÀN THÀNH</strong>
+              <p class="small" style="margin:4px 0 0;">Hệ thống đã lưu bài làm và điểm số của em. Khi cả lớp làm xong và Cô Trâm bấm lệnh <strong>"👁️ Hiện đáp án cho lớp"</strong>, em sẽ xem được đầy đủ đáp án đúng &amp; lời giải chi tiết.</p>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="checkRevealAnswersBtn">🔄 Kiểm tra cô đã mở đáp án chưa</button>
+          </div>`;
+      }
     }
 
     if (ui.isFullMock) {
-      html += `<h3 id="examPart1Anchor" class="full-exam-part-heading">PHẦN 1. Trắc nghiệm nhiều phương án (${ui.mcqList.length} câu — 4,5 điểm)</h3>`;
+      html += `<h3 id="examPart1Anchor" class="full-exam-part-heading">PHẦN 1. Trắc nghiệm nhiều phương án (${ui.mcqList.length} câu — ${(ui.mcqList.length * 0.25).toFixed(2).replace('.', ',')} điểm)</h3>`;
     }
 
     html += ui.mcqList
       .map((q, idx) => {
         const chosen = ui.mcqAnswers[q.id];
-        const showFeedback = (ui.mcqMode === 'practice' && chosen !== undefined) || ui.mcqSubmitted;
+        const showFeedback = (ui.mcqMode === 'practice' && chosen !== undefined) || (ui.mcqSubmitted && revealAns);
 
         const optsHtml = q.options
           .map((opt, oi) => {
@@ -3659,7 +3756,7 @@
               cls = 'selected';
             }
             return `
-              <button class="option-btn ${cls}" data-qid="${esc(q.id)}" data-oi="${oi}" ${showFeedback && ui.mcqMode === 'practice' ? 'disabled' : ''} type="button">
+              <button class="option-btn ${cls}" data-qid="${esc(q.id)}" data-oi="${oi}" ${(showFeedback && ui.mcqMode === 'practice') || ui.mcqSubmitted ? 'disabled' : ''} type="button">
                 <span class="opt-letter">${letters[oi]}</span>
                 <span>${esc(opt)}</span>
               </button>`;
@@ -3691,7 +3788,9 @@
                 ? `<div class="explanation-box">
                     <strong>${chosen === q.answer ? '✅ Chính xác!' : `❌ Đáp án đúng: ${letters[q.answer]}.`}</strong> ${esc(q.explanation)}
                   </div>`
-                : ''
+                : ui.mcqSubmitted && !revealAns
+                  ? '<div class="muted small" style="margin-top:8px;">🔒 Đáp án &amp; lời giải đang tạm ẩn theo cấu hình của Giáo viên.</div>'
+                  : ''
             }
           </div>`;
       })
@@ -3701,7 +3800,7 @@
       const tfSource = ui.mockTfList && ui.mockTfList.length ? ui.mockTfList : TF;
       const saSource = ui.mockSaList && ui.mockSaList.length ? ui.mockSaList : SA;
 
-      html += `<h3 id="examPart2Anchor" class="full-exam-part-heading">PHẦN 2. Trắc nghiệm Đúng / Sai (${tfSource.length} câu — 4,0 điểm)</h3>`;
+      html += `<h3 id="examPart2Anchor" class="full-exam-part-heading">PHẦN 2. Trắc nghiệm Đúng / Sai (${tfSource.length} câu — ${tfSource.length.toFixed(1).replace('.', ',')} điểm)</h3>`;
       html += tfSource.map((q, idx) => {
         const ansObj = ui.mockTfAnswers[q.id] || {};
         let correctC = 0;
@@ -3709,12 +3808,12 @@
           .map((s) => {
             const val = ansObj[s.key];
             if (ui.mcqSubmitted && val === s.answer) correctC++;
-            const rowCls = ui.mcqSubmitted ? (val === s.answer ? 'res-correct' : 'res-wrong') : '';
+            const rowCls = ui.mcqSubmitted && revealAns ? (val === s.answer ? 'res-correct' : 'res-wrong') : '';
             return `
               <div class="tf-statement-row ${rowCls}">
                 <div>
                   <strong>${s.key})</strong> ${esc(s.text)}
-                  ${ui.mcqSubmitted ? `<div class="small muted" style="margin-top:4px;">→ ${esc(s.explain)}</div>` : ''}
+                  ${ui.mcqSubmitted && revealAns ? `<div class="small muted" style="margin-top:4px;">→ ${esc(s.explain)}</div>` : ''}
                 </div>
                 <div class="tf-toggle-group">
                   <button class="tf-toggle ${val === true ? 'active-true' : ''}" data-mock-tf="${esc(q.id)}" data-key="${s.key}" data-val="true" ${ui.mcqSubmitted ? 'disabled' : ''} type="button">Đúng</button>
@@ -3727,7 +3826,7 @@
           <div class="question-card ${gradeCardClass(q.grade)}">
             <div class="q-meta">
               <span class="pill-soft ${gradePillClass(q.grade)}">Câu 2.${idx + 1} · Địa ${esc(q.grade)}</span>
-              ${ui.mcqSubmitted ? `<span class="pill-soft pill-level-vd">Đạt ${tfScoreForCount(correctC).toFixed(2)}đ (${correctC}/4 ý)</span>` : ''}
+              ${ui.mcqSubmitted && revealAns ? `<span class="pill-soft pill-level-vd">Đạt ${tfScoreForCount(correctC).toFixed(2)}đ (${correctC}/4 ý)</span>` : ui.mcqSubmitted ? '<span class="pill-soft">🔒 Đang khóa đáp án</span>' : ''}
             </div>
             <p class="q-stem">${esc(q.title)}</p>
             ${q.context ? `<div class="tf-context">${esc(q.context)}</div>` : ''}
@@ -3735,7 +3834,7 @@
           </div>`;
       }).join('');
 
-      html += `<h3 id="examPart3Anchor" class="full-exam-part-heading">PHẦN 3. Trắc nghiệm trả lời ngắn (${saSource.length} câu — 1,5 điểm · Tối đa 4 kí tự)</h3>`;
+      html += `<h3 id="examPart3Anchor" class="full-exam-part-heading">PHẦN 3. Trắc nghiệm trả lời ngắn (${saSource.length} câu — ${(saSource.length * 0.25).toFixed(2).replace('.', ',')} điểm · Tối đa 4 kí tự)</h3>`;
       html += saSource.map((q, idx) => {
         const val = String(ui.mockSaAnswers[q.id] || '').slice(0, 4);
         const ok = ui.mcqSubmitted && checkShortAnswer(q, val);
@@ -3744,7 +3843,7 @@
           <div class="question-card ${gradeCardClass(q.grade)}">
             <div class="q-meta">
               <span class="pill-soft ${gradePillClass(q.grade)}">Câu 3.${idx + 1} · Địa ${esc(q.grade)}</span>
-              ${ui.mcqSubmitted ? `<span class="pill-soft ${ok ? 'pill-level-nb' : 'pill-danger'}">${ok ? '✅ +0,25đ' : '❌ 0đ'}</span>` : ''}
+              ${ui.mcqSubmitted && revealAns ? `<span class="pill-soft ${ok ? 'pill-level-nb' : 'pill-danger'}">${ok ? '✅ +0,25đ' : '❌ 0đ'}</span>` : ui.mcqSubmitted ? '<span class="pill-soft">🔒 Đang khóa đáp án</span>' : ''}
             </div>
             <p class="q-stem">${esc(q.stem)}</p>
             <div class="sa-char-wrap">
@@ -3752,9 +3851,11 @@
               <span class="sa-char-counter" data-mock-sa-cnt="${esc(q.id)}">${val.length}/4 kí tự</span>
             </div>
             ${
-              ui.mcqSubmitted
+              ui.mcqSubmitted && revealAns
                 ? `<div class="sa-steps-box"><strong>Đáp án chuẩn: ${esc(stdDisplay)}</strong><ol>${(q.steps || []).map((st) => `<li>${esc(st)}</li>`).join('')}</ol></div>`
-                : ''
+                : ui.mcqSubmitted && !revealAns
+                  ? '<div class="muted small" style="margin-top:8px;">🔒 Đáp số chuẩn đang tạm ẩn cho tới khi Giáo viên công bố đáp án.</div>'
+                  : ''
             }
           </div>`;
       }).join('');
@@ -3874,10 +3975,22 @@
     const retryBtn = $('#retryMcqBtn');
     if (retryBtn) {
       retryBtn.addEventListener('click', () => {
-        if (ui.activeCustomExam) startCustomWordExam(ui.activeCustomExam);
+        const activeAs = getActiveAssignmentObj();
+        if (activeAs) {
+          startAssignedMatrixExam(activeAs);
+        } else if (ui.activeCustomExam) startCustomWordExam(ui.activeCustomExam);
         else startMcqSession(ui.isFullMock);
       });
     }
+    $('#checkRevealAnswersBtn', ws)?.addEventListener('click', () => {
+      Store.reloadFromStorage();
+      if (shouldRevealExamAnswers()) {
+        toast('👁️ Cô Trâm đã mở đáp án! Đang hiển thị đáp án & lời giải chi tiết.', 'success');
+        renderMcqWorkspace(finalScore, elapsedSec);
+      } else {
+        toast('🔒 Giáo viên chưa bấm lệnh công bố đáp án cho cả lớp. Em vui lòng chờ thêm chút nhé!', 'info');
+      }
+    });
   }
 
   function renderMcqAnalytics() {
@@ -5372,30 +5485,59 @@
     renderStudentProgressAndHistory(cur, streak);
     renderThiDuaShowcase(cur);
 
+    const myAllAssigns = (st.assignments || []).filter((as) => Store.assignmentAppliesToStudent(as, cur));
     const pending = Store.getPendingAssignmentsFor(cur);
-    $('#pendingCountPill').textContent = `${pending.length} bài`;
+    $('#pendingCountPill').textContent = `${pending.length} bài chưa xong`;
     const uWrap = $('#studentUnfinishedList');
-    if (!pending.length) {
+    if (!myAllAssigns.length) {
       uWrap.innerHTML = '<p class="muted small">🎉 Em đã hoàn thành toàn bộ bài tập giáo viên giao!</p>';
     } else {
-      uWrap.innerHTML = pending
+      uWrap.innerHTML = myAllAssigns
         .map((as) => {
-          const overdue = as.deadline < today;
+          const win = getAssignmentWindowStatus(as);
+          const sub = as.submissionsByStudent && as.submissionsByStudent[cur.id];
+          const usedAtt = Number((as.attemptsByStudent && as.attemptsByStudent[cur.id]) || (sub ? 1 : 0));
+          const maxAtt = Number(as.maxAttempts || 0);
+          const outOfAttempts = maxAtt > 0 && usedAtt >= maxAtt;
           return `
-            <div class="pending-item ${overdue ? 'overdue' : ''}">
+            <div class="pending-item ${win.state === 'ended' && !sub ? 'overdue' : ''}">
               <div>
                 <strong>${esc(as.title)}</strong>
                 <div class="muted small">
-                  ${typeLabel(as.type)} · Hạn: <strong>${formatDateVN(as.deadline)} ${esc(as.deadlineTime || '')}</strong>
-                  ${Number(as.maxAttempts || 0) > 0 ? ` · Tối đa <strong>${as.maxAttempts} lần</strong>` : ''}
+                  ${as.useMatrix ? '📐 Đề theo Ma trận' : typeLabel(as.type)}
+                  · ⏱️ <strong>${Number(as.durationMinutes || 35)} phút</strong>
+                  · ${win.label}
+                  ${maxAtt > 0 ? ` · Đã làm <strong>${usedAtt}/${maxAtt} lần</strong>` : ''}
                   ${Number(as.passScore || 0) > 0 ? ` · Cần đạt <strong>≥ ${String(as.passScore).replace('.', ',')}đ</strong>` : ''}
-                  ${overdue ? ' · <span style="color:var(--danger);font-weight:700;">Quá hạn</span>' : ''}
+                  ${as.enableAntiCheat ? ' · 🛡️ Giám sát' : ''}
+                  ${sub ? (as.revealAnswers ? ' · <span style="color:#047857;font-weight:700;">👁️ Đã mở đáp án</span>' : ' · <span style="color:#b45309;font-weight:700;">🔒 Chờ cô mở đáp án</span>') : ''}
                 </div>
               </div>
-              <button class="btn btn-primary btn-sm" data-goto="${esc(as.type)}" type="button">Làm ngay</button>
+              <div class="btn-row">
+                ${sub ? `<button class="btn btn-outline btn-sm" data-review-assign="${esc(as.id)}" type="button">${as.revealAnswers ? '👁️ Xem đáp án' : '📄 Xem điểm (' + sub.score + 'đ)'}</button>` : ''}
+                ${
+                  !outOfAttempts && win.state === 'open'
+                    ? `<button class="btn btn-primary btn-sm" ${as.useMatrix || as.type === 'de-thi' ? `data-start-assign="${esc(as.id)}"` : `data-goto="${esc(as.type)}"`} type="button">${sub ? 'Làm lại' : 'Vào làm bài'}</button>`
+                    : !sub
+                      ? `<span class="pill-soft">${win.state === 'upcoming' ? '⏳ Chưa mở' : '⛔ Hết hạn'}</span>`
+                      : ''
+                }
+              </div>
             </div>`;
         })
         .join('');
+      $$('[data-start-assign]', uWrap).forEach((b) => {
+        b.addEventListener('click', () => {
+          const as = (Store.getState().assignments || []).find((x) => x.id === b.dataset.startAssign);
+          if (as) startAssignedMatrixExam(as);
+        });
+      });
+      $$('[data-review-assign]', uWrap).forEach((b) => {
+        b.addEventListener('click', () => {
+          const as = (Store.getState().assignments || []).find((x) => x.id === b.dataset.reviewAssign);
+          if (as) openAssignedExamReview(as);
+        });
+      });
     }
   }
 
@@ -7709,6 +7851,19 @@
       return as.className === 'Tất cả' || as.className === asFilterCls;
     });
 
+    // Nạp danh sách Ma trận vào Form Giao bài
+    const asMxSel = $('#asMatrixSelect');
+    if (asMxSel) {
+      const savedMx = st.customMatrices || [];
+      const curMx = bmState.activeMatrix || getDefaultPresetMatrix();
+      const prevVal = asMxSel.value;
+      asMxSel.innerHTML = [
+        `<option value="__current__">📐 ${esc(curMx.title)} (${calcMatrixTotals(curMx.rows).totalQ} câu)</option>`,
+        ...savedMx.map((m) => `<option value="${esc(m.id)}">💾 ${esc(m.title)} (${calcMatrixTotals(m.rows).totalQ} câu)</option>`)
+      ].join('');
+      if (prevVal && Array.from(asMxSel.options).some((o) => o.value === prevVal)) asMxSel.value = prevVal;
+    }
+
     const asListWrap = $('#teacherAssignmentsList');
     if (!filteredAssigns.length) {
       asListWrap.innerHTML = '<p class="muted small">Chưa có nhiệm vụ nào cho bộ lọc lớp này. Cô hãy tạo nhiệm vụ mới ở cột bên trái.</p>';
@@ -7718,9 +7873,10 @@
           const targets = st.students.filter((s) => Store.assignmentAppliesToStudent(as, s));
           const done = targets.filter((s) => (as.completedBy || []).includes(s.id)).length;
           const pct = targets.length ? Math.round((done / targets.length) * 100) : 0;
-          const overdue = as.deadline < today;
+          const win = getAssignmentWindowStatus(as);
           const maxAtt = Number(as.maxAttempts ?? 0);
           const passSc = Number(as.passScore ?? 5);
+          const durMin = Number(as.durationMinutes || 35);
           const attMap = as.attemptsByStudent || {};
           const scoreMap = as.scoresByStudent || {};
           const attemptedCnt = targets.filter((s) => Number(attMap[s.id] || 0) > 0 || (as.completedBy || []).includes(s.id)).length;
@@ -7736,13 +7892,20 @@
             <div class="assign-mgr-card">
               <div class="topic-stat-head" style="margin-bottom:6px;">
                 <strong>${esc(as.title)}</strong>
-                <span class="pill-soft ${overdue ? 'pill-danger' : 'grade-pill-10'}">${overdue ? 'Quá hạn' : 'Đang mở'} · ${formatDateVN(as.deadline)} ${esc(as.deadlineTime || '23:59')}</span>
+                <span class="pill-soft ${win.state === 'ended' ? 'pill-danger' : win.state === 'upcoming' ? 'pill-level-vd' : 'grade-pill-10'}">${win.state === 'ended' ? 'Đã đóng' : win.state === 'upcoming' ? 'Chưa mở' : 'Đang mở'} · ${formatDateVN(as.deadline)} ${esc(as.deadlineTime || '23:59')}</span>
               </div>
               <div class="assign-meta-chips">
                 <span class="pill-soft grade-pill-11">🏫 ${esc(clsLabel)}</span>
-                <span class="pill-soft">${esc(typeLabel(as.type))}</span>
+                ${as.useMatrix ? `<span class="pill-soft" style="background:#f5f3ff;color:#6d28d9;">📐 Theo Ma trận (${as.matrixSnapshot ? calcMatrixTotals(as.matrixSnapshot.rows).totalQ : 28} câu · 0 trùng)</span>` : `<span class="pill-soft">${esc(typeLabel(as.type))}</span>`}
+                <span class="pill-soft" style="background:#f0fdfa;color:#0f766e;">⏱️ ${durMin} phút</span>
                 <span class="pill-soft" style="background:#eff6ff;color:#1d4ed8;">🔁 ${maxAtt > 0 ? `Tối đa ${maxAtt} lần` : 'Không giới hạn lượt'}</span>
                 <span class="pill-soft" style="background:#fffbeb;color:#b45309;">🎯 Đạt ≥ ${String(passSc).replace('.', ',')}đ</span>
+                ${as.enableAntiCheat ? `<span class="pill-soft pill-danger">🛡️ Giám sát${Number(as.antiCheatMaxLock || 0) > 0 ? ` (khóa ${as.antiCheatMaxLock} lỗi)` : ''}</span>` : ''}
+                <span class="pill-soft" style="${as.revealAnswers ? 'background:#dcfce7;color:#15803d;' : 'background:#fef3c7;color:#92400e;'}">${as.revealAnswers ? '👁️ Đã công bố đáp án' : '🔒 Đang khóa đáp án'}</span>
+              </div>
+              <div class="muted small" style="margin:4px 0;">
+                🕐 Thời gian mở đề: <strong>${formatDateVN(as.startDate || as.createdAt)} ${esc(as.startTime || '07:00')}</strong> → Đóng đề: <strong>${formatDateVN(as.deadline)} ${esc(as.deadlineTime || '23:59')}</strong>
+                ${as.useMatrix ? ` · Nguồn: <strong>${as.questionSource === 'teacher_strict' ? 'Chỉ 100% bộ GV upload' : 'Ưu tiên bộ GV upload'}</strong>` : ''}
               </div>
               ${as.note ? `<div class="muted small" style="margin:5px 0;">📝 ${esc(as.note)}</div>` : ''}
               <div class="muted small" style="margin:6px 0;">
@@ -7750,6 +7913,11 @@
               </div>
               <div class="progress-track" style="margin-bottom:9px;"><div class="progress-fill ${pct >= 70 ? 'high' : pct >= 40 ? 'mid' : 'low'}" style="width:${pct}%"></div></div>
               <div class="assign-card-actions">
+                ${
+                  as.revealAnswers
+                    ? `<button type="button" class="btn btn-outline btn-sm" data-as-reveal="${esc(as.id)}" data-reveal-val="0">🔒 Ẩn lại đáp án</button>`
+                    : `<button type="button" class="btn btn-primary btn-sm" data-as-reveal="${esc(as.id)}" data-reveal-val="1">👁️ Hiện đáp án cho lớp</button>`
+                }
                 <button type="button" class="btn btn-outline btn-sm" data-as-excel="${esc(as.id)}">📥 Xuất Excel</button>
                 <button type="button" class="btn btn-orange btn-sm" data-as-pdf="${esc(as.id)}">📄 Xuất PDF</button>
                 <button type="button" class="btn btn-outline btn-sm" style="color:#dc2626;border-color:#fecaca;" data-as-del="${esc(as.id)}">🗑️ Xóa</button>
@@ -7757,6 +7925,24 @@
             </div>`;
         })
         .join('');
+
+      $$('[data-as-reveal]', asListWrap).forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const show = btn.dataset.revealVal === '1';
+          const updated = Store.toggleAssignmentRevealAnswers(btn.dataset.asReveal, show);
+          if (updated) {
+            toast(
+              show
+                ? `👁️ Đã CÔNG BỐ ĐÁP ÁN bài "${updated.title}" cho cả lớp! Học sinh có thể xem đáp án & lời giải ngay bây giờ.`
+                : `🔒 Đã tạm khóa lại đáp án bài "${updated.title}".`,
+              show ? 'success' : 'info'
+            );
+            renderHeader();
+            renderNotifications();
+            renderTeacher();
+          }
+        });
+      });
 
       $$('[data-as-excel]', asListWrap).forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -11638,6 +11824,283 @@
     });
   }
 
+  // ==================== ĐỘNG CƠ GIAO BÀI THEO MA TRẬN · 0 TRÙNG CÂU · GIỜ MỞ-ĐÓNG · KHÓA ĐÁP ÁN ====================
+  function parseLocalDateTimeMs(dateStr, timeStr) {
+    if (!dateStr) return 0;
+    const t = timeStr && /^\d{2}:\d{2}/.test(timeStr) ? timeStr.slice(0, 5) : '00:00';
+    const d = new Date(`${dateStr}T${t}:00`);
+    return Number.isNaN(d.getTime()) ? 0 : d.getTime();
+  }
+
+  function getAssignmentWindowStatus(as) {
+    if (!as) return { state: 'open', label: 'Đang mở' };
+    const now = Date.now();
+    const startMs = as.startDate ? parseLocalDateTimeMs(as.startDate, as.startTime || '00:00') : 0;
+    const endMs = as.deadline ? parseLocalDateTimeMs(as.deadline, as.deadlineTime || '23:59') + 59999 : 0;
+    if (startMs && now < startMs) {
+      return { state: 'upcoming', label: `Mở lúc ${formatDateVN(as.startDate)} ${as.startTime || '07:00'}` };
+    }
+    if (endMs && now > endMs) {
+      return { state: 'ended', label: `Đã đóng lúc ${formatDateVN(as.deadline)} ${as.deadlineTime || '23:59'}` };
+    }
+    return { state: 'open', label: `Đóng: ${formatDateVN(as.deadline)} ${as.deadlineTime || '23:59'}` };
+  }
+
+  function assembleStrictNoRepeatExamFromMatrix(matrix, opts = {}) {
+    const st = Store.getState();
+    const strictTeacherOnly = opts.questionSource === 'teacher_strict';
+    const preferTeacher = true;
+
+    const teacherMcq = [
+      ...(st.customMcqBank || []).map((q) => Object.assign({}, q, { source: 'teacher_bank' })),
+      ...(st.customExams || []).flatMap((ex) => (ex.part1 || []).map((q) => Object.assign({}, q, { source: 'teacher_bank' })))
+    ];
+    const teacherTf = [
+      ...(st.customTfBank || []).map((q) => Object.assign({}, q, { source: 'teacher_bank' })),
+      ...(st.customExams || []).flatMap((ex) => (ex.part2 || []).map((q) => Object.assign({}, q, { source: 'teacher_bank' })))
+    ];
+    const teacherSa = [
+      ...(st.customSaBank || []).map((q) => Object.assign({}, q, { source: 'teacher_bank' })),
+      ...(st.customExams || []).flatMap((ex) => (ex.part3 || []).map((q) => Object.assign({}, q, { source: 'teacher_bank' })))
+    ];
+
+    const poolMcq = strictTeacherOnly ? teacherMcq : getAllMcqQuestions();
+    const poolTf = strictTeacherOnly ? teacherTf : getAllTfQuestions();
+    const poolSa = strictTeacherOnly ? teacherSa : getAllSaQuestions();
+
+    // Chống trùng TUYỆT ĐỐI theo cả ID lẫn nội dung câu hỏi (stem/context) trong cùng 1 đề!
+    const usedIds = new Set();
+    const usedStems = new Set();
+    let shortages = 0;
+
+    const normStem = (q) => stripAccents(q.stem || q.context || q.title || '').replace(/\s+/g, ' ').slice(0, 140);
+
+    const pickUnique = (pool, count, topic, grade, level) => {
+      const out = [];
+      for (let i = 0; i < count; i++) {
+        const candidates = pool
+          .filter((q) => {
+            if (!q || usedIds.has(q.id)) return false;
+            const ns = normStem(q);
+            if (ns && usedStems.has(ns)) return false;
+            return true;
+          })
+          .map((q) => ({ q, s: scoreTopicMatch(q, topic, grade, level, preferTeacher) + Math.random() * 8 }))
+          .sort((a, b) => b.s - a.s);
+        const chosen = candidates[0] ? candidates[0].q : null;
+        if (!chosen) {
+          shortages++;
+          continue; // Tuyệt đối KHÔNG lấy lặp câu hỏi cũ!
+        }
+        usedIds.add(chosen.id);
+        const ns = normStem(chosen);
+        if (ns) usedStems.add(ns);
+        out.push(Object.assign({}, chosen, { matrixTopic: topic, matrixLevel: level }));
+      }
+      return out;
+    };
+
+    const part1 = [];
+    const part2 = [];
+    const part3 = [];
+
+    (matrix && matrix.rows ? matrix.rows : []).forEach((row) => {
+      const g = row.grade || matrix.grade || '12';
+      part1.push(...pickUnique(poolMcq, Number(row.mcq_nb) || 0, row.topic, g, 'Nhận biết'));
+      part1.push(...pickUnique(poolMcq, Number(row.mcq_th) || 0, row.topic, g, 'Thông hiểu'));
+      part1.push(...pickUnique(poolMcq, Number(row.mcq_vd) || 0, row.topic, g, 'Vận dụng'));
+
+      part2.push(...pickUnique(poolTf, Number(row.tf_nb) || 0, row.topic, g, 'Nhận biết'));
+      part2.push(...pickUnique(poolTf, Number(row.tf_th) || 0, row.topic, g, 'Thông hiểu'));
+      part2.push(...pickUnique(poolTf, Number(row.tf_vd) || 0, row.topic, g, 'Vận dụng'));
+
+      part3.push(...pickUnique(poolSa, Number(row.sa_nb) || 0, row.topic, g, 'Nhận biết'));
+      part3.push(...pickUnique(poolSa, Number(row.sa_th) || 0, row.topic, g, 'Thông hiểu'));
+      part3.push(...pickUnique(poolSa, Number(row.sa_vd) || 0, row.topic, g, 'Vận dụng'));
+    });
+
+    return {
+      id: `as-exam-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
+      title: opts.title || (matrix && matrix.title) || 'Đề kiểm tra theo Ma trận',
+      grade: (matrix && matrix.grade) || '12',
+      part1: xShuffle(part1).map((q) => shuffleMcqOptions(q)),
+      part2: xShuffle(part2),
+      part3: xShuffle(part3),
+      shortages
+    };
+  }
+
+  function startAssignedMatrixExam(as) {
+    if (!as) return;
+    Store.reloadFromStorage();
+    const freshAs = (Store.getState().assignments || []).find((a) => a.id === as.id) || as;
+    const curStu = Store.getCurrentStudent();
+    const isTeacher = Store.getState().role === 'teacher';
+
+    if (!isTeacher) {
+      const win = getAssignmentWindowStatus(freshAs);
+      if (win.state === 'upcoming') {
+        toast(`⏳ Chưa đến giờ mở đề! Bài "${freshAs.title}" sẽ mở lúc ${formatDateVN(freshAs.startDate)} ${freshAs.startTime || '07:00'}.`, 'warn');
+        return;
+      }
+      if (win.state === 'ended') {
+        toast(`⏰ Đã quá thời gian kết thúc nộp bài (${formatDateVN(freshAs.deadline)} ${freshAs.deadlineTime || '23:59'})!`, 'warn');
+        return;
+      }
+      const maxAtt = Number(freshAs.maxAttempts || 0);
+      const usedAtt = curStu ? Number((freshAs.attemptsByStudent && freshAs.attemptsByStudent[curStu.id]) || 0) : 0;
+      if (maxAtt > 0 && usedAtt >= maxAtt) {
+        toast(`🚫 Em đã dùng hết số lần làm bài (${usedAtt}/${maxAtt} lần)!`, 'warn');
+        return;
+      }
+    }
+
+    const mx = freshAs.matrixSnapshot || bmState.activeMatrix || getDefaultPresetMatrix();
+    const examObj = assembleStrictNoRepeatExamFromMatrix(mx, {
+      questionSource: freshAs.questionSource || 'teacher_priority',
+      title: freshAs.title
+    });
+    if (!examObj.part1.length && !examObj.part2.length && !examObj.part3.length) {
+      toast('⚠️ Bộ câu hỏi giáo viên hiện chưa có câu hỏi phù hợp với Ma trận này. Cô hãy upload thêm câu hỏi vào Ngân hàng!', 'warn');
+      return;
+    }
+
+    stopMcqTimer();
+    resetExamViolationState();
+    ui.activeAssignmentId = freshAs.id;
+    ui.isFullMock = true;
+    ui.activeCustomExam = examObj;
+    ui.mcqMode = 'exam';
+    updateMcqModeBtns();
+    ui.mcqList = examObj.part1 || [];
+    ui.mockTfList = examObj.part2 || [];
+    ui.mockSaList = examObj.part3 || [];
+    ui.mcqAnswers = {};
+    ui.mockTfAnswers = {};
+    ui.mockSaAnswers = {};
+    ui.mcqSubmitted = false;
+    ui.mcqStartTime = Date.now();
+    ui.mcqTimeLeft = Math.max(5, Number(freshAs.durationMinutes || 35)) * 60;
+    ui.activeAttemptId = 'att-' + Date.now();
+
+    if (freshAs.enableAntiCheat === false || isTeacher) {
+      ui.examLockEngaged = true;
+      ensureExamTimerStarted();
+    } else {
+      ui.examLockEngaged = false; // Bắt buộc đi qua Cổng khóa phòng thi Toàn màn hình 8 lớp!
+    }
+
+    navigate('de-thi');
+    if (examObj.shortages > 0) {
+      toast(`📐 Đã rút đề theo Ma trận (${examObj.part1.length} TN · ${examObj.part2.length} Đ/S · ${examObj.part3.length} TLN — 0 trùng câu). Lưu ý: kho GV còn thiếu ${examObj.shortages} câu.`, 'warn');
+    } else {
+      toast(`📐 Đã rút đề chuẩn theo Ma trận (${examObj.part1.length} TN · ${examObj.part2.length} Đ/S · ${examObj.part3.length} TLN · ${freshAs.durationMinutes || 35} phút · 0 trùng câu)!`, 'success');
+    }
+    $('#fullExamWorkspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function openAssignedExamReview(as) {
+    if (!as) return;
+    Store.reloadFromStorage();
+    const freshAs = (Store.getState().assignments || []).find((a) => a.id === as.id) || as;
+    const curStu = Store.getCurrentStudent();
+    const sub = curStu && freshAs.submissionsByStudent && freshAs.submissionsByStudent[curStu.id];
+    if (!sub || !sub.examSnapshot) {
+      toast('Chưa có bài nộp chi tiết để xem lại.', 'info');
+      return;
+    }
+    stopMcqTimer();
+    ui.activeAssignmentId = freshAs.id;
+    ui.isFullMock = true;
+    ui.activeCustomExam = { id: 'rev-' + freshAs.id, title: freshAs.title, grade: '12' };
+    ui.mcqMode = 'exam';
+    ui.mcqList = sub.examSnapshot.part1 || [];
+    ui.mockTfList = sub.examSnapshot.part2 || [];
+    ui.mockSaList = sub.examSnapshot.part3 || [];
+    ui.mcqAnswers = Object.assign({}, sub.mcqAnswers || {});
+    ui.mockTfAnswers = JSON.parse(JSON.stringify(sub.mockTfAnswers || {}));
+    ui.mockSaAnswers = Object.assign({}, sub.mockSaAnswers || {});
+    ui.mcqSubmitted = true;
+    ui.examViolationCount = Number(sub.violationCount || 0);
+    navigate('de-thi');
+    renderMcqWorkspace(sub.score, sub.elapsedSec || 0);
+    $('#fullExamWorkspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function renderStudentAssignedExamsStrip() {
+    const strip = $('#studentAssignedExamsStrip');
+    if (!strip) return;
+    Store.reloadFromStorage();
+    const st = Store.getState();
+    const cur = Store.getCurrentStudent();
+    if (!cur) {
+      strip.classList.add('hidden');
+      return;
+    }
+    const assigned = (st.assignments || []).filter((as) => Store.assignmentAppliesToStudent(as, cur));
+    if (!assigned.length) {
+      strip.classList.add('hidden');
+      return;
+    }
+    strip.classList.remove('hidden');
+    strip.innerHTML = `
+      <div class="card-head wrap-head" style="margin-bottom:10px;">
+        <div>
+          <span class="sa-flib-eyebrow">📌 BÀI KIỂM TRA &amp; ĐỀ THEO MA TRẬN CÔ TRÂM GIAO</span>
+          <h3 style="margin:3px 0 0;">Nhiệm vụ của Lớp ${esc(cur.className)} (${assigned.length} bài)</h3>
+        </div>
+        <span class="pill-soft grade-pill-10">Câu hỏi rút đúng Ma trận · 0 trùng lặp</span>
+      </div>
+      <div class="assigned-strip-list">
+        ${assigned
+          .map((as) => {
+            const win = getAssignmentWindowStatus(as);
+            const sub = as.submissionsByStudent && as.submissionsByStudent[cur.id];
+            const usedAtt = Number((as.attemptsByStudent && as.attemptsByStudent[cur.id]) || (sub ? 1 : 0));
+            const maxAtt = Number(as.maxAttempts || 0);
+            const outOfAtt = maxAtt > 0 && usedAtt >= maxAtt;
+            return `
+              <div class="assigned-strip-item ${ui.activeAssignmentId === as.id ? 'is-active' : ''}">
+                <div>
+                  <strong>${esc(as.title)}</strong>
+                  <div class="small muted">
+                    ${as.useMatrix ? '📐 Theo Ma trận' : typeLabel(as.type)}
+                    · ⏱️ <strong>${Number(as.durationMinutes || 35)} phút</strong>
+                    · Mở: <strong>${formatDateVN(as.startDate || as.createdAt)} ${esc(as.startTime || '07:00')}</strong> → Đóng: <strong>${formatDateVN(as.deadline)} ${esc(as.deadlineTime || '23:59')}</strong>
+                    ${maxAtt > 0 ? ` · Lượt: <strong>${usedAtt}/${maxAtt}</strong>` : ''}
+                    ${as.enableAntiCheat ? ' · 🛡️ Giám sát 8 lớp' : ''}
+                    ${sub ? (as.revealAnswers ? ' · <strong style="color:#047857;">👁️ Đã công bố đáp án</strong>' : ' · <strong style="color:#b45309;">🔒 Đang khóa đáp án</strong>') : ''}
+                  </div>
+                </div>
+                <div class="btn-row">
+                  ${sub ? `<button type="button" class="btn btn-outline btn-sm" data-strip-review="${esc(as.id)}">${as.revealAnswers ? '👁️ Xem đáp án & lời giải' : '📄 Xem điểm (' + sub.score + 'đ)'}</button>` : ''}
+                  ${
+                    !outOfAtt && win.state === 'open'
+                      ? `<button type="button" class="btn btn-primary btn-sm" data-strip-start="${esc(as.id)}">${sub ? '↺ Làm lại' : '🚀 Vào làm bài'}</button>`
+                      : !sub
+                        ? `<span class="pill-soft">${win.state === 'upcoming' ? '⏳ Chưa tới giờ mở' : '⛔ Đã hết hạn'}</span>`
+                        : ''
+                  }
+                </div>
+              </div>`;
+          })
+          .join('')}
+      </div>`;
+
+    $$('[data-strip-start]', strip).forEach((b) => {
+      b.addEventListener('click', () => {
+        const as = (Store.getState().assignments || []).find((x) => x.id === b.dataset.stripStart);
+        if (as) startAssignedMatrixExam(as);
+      });
+    });
+    $$('[data-strip-review]', strip).forEach((b) => {
+      b.addEventListener('click', () => {
+        const as = (Store.getState().assignments || []).find((x) => x.id === b.dataset.stripReview);
+        if (as) openAssignedExamReview(as);
+      });
+    });
+  }
+
   // ==================== GLOBAL EVENTS ====================
   function bindGlobalEvents() {
     window.__GEO_NAV_ACTION_READY = true;
@@ -12481,7 +12944,15 @@
       renderTeacher();
     });
 
+    if ($('#asStartDate')) $('#asStartDate').value = Store.getToday();
     $('#asDeadline').value = Store.isoDateOffset(2);
+    $('#asUseMatrix')?.addEventListener('change', (e) => {
+      $('#asMatrixFieldsWrap')?.classList.toggle('hidden', !e.target.checked);
+    });
+    $('#asEnableAntiCheat')?.addEventListener('change', (e) => {
+      if ($('#asAntiCheatMaxLock')) $('#asAntiCheatMaxLock').disabled = !e.target.checked;
+    });
+
     $('#createAssignmentForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const channels = [];
@@ -12492,15 +12963,47 @@
       const selectedClasses = Array.isArray(ui.asSelectedClasses) && ui.asSelectedClasses.length
         ? [...ui.asSelectedClasses]
         : ['Tất cả'];
+
+      const startDate = $('#asStartDate')?.value || Store.getToday();
+      const startTime = $('#asStartTime')?.value || '07:00';
+      const deadline = $('#asDeadline').value;
+      const deadlineTime = $('#asDeadlineTime')?.value || '23:59';
+      if (parseLocalDateTimeMs(deadline, deadlineTime) < parseLocalDateTimeMs(startDate, startTime)) {
+        toast('⚠️ Thời gian kết thúc phải sau thời gian bắt đầu mở đề!', 'warn');
+        return;
+      }
+
+      const useMatrix = Boolean($('#asUseMatrix')?.checked);
+      const mxId = $('#asMatrixSelect')?.value || '__current__';
+      const st = Store.getState();
+      const chosenMatrix = useMatrix
+        ? (mxId !== '__current__'
+            ? (st.customMatrices || []).find((m) => m.id === mxId) || bmState.activeMatrix || getDefaultPresetMatrix()
+            : bmState.activeMatrix || getDefaultPresetMatrix())
+        : null;
+      const enableAntiCheat = Boolean($('#asEnableAntiCheat')?.checked);
+      const antiCheatMaxLock = enableAntiCheat ? Number($('#asAntiCheatMaxLock')?.value ?? 3) : 0;
+      const hideAnswers = Boolean($('#asHideAnswersUntilReveal')?.checked);
+
       Store.createAssignment({
         title: $('#asTitle').value,
         targetClasses: selectedClasses,
         className: selectedClasses.includes('Tất cả') ? 'Tất cả' : selectedClasses.join(', '),
-        type: $('#asType').value,
-        deadline: $('#asDeadline').value,
-        deadlineTime: $('#asDeadlineTime')?.value || '23:59',
-        maxAttempts: Number($('#asMaxAttempts')?.value ?? 2),
+        type: useMatrix ? 'de-thi' : $('#asType').value,
+        startDate,
+        startTime,
+        deadline,
+        deadlineTime,
+        durationMinutes: Number($('#asDurationMinutes')?.value || 35),
+        maxAttempts: Number($('#asMaxAttempts')?.value ?? 1),
         passScore: Number($('#asPassScore')?.value ?? 6.5),
+        useMatrix,
+        matrixId: chosenMatrix ? chosenMatrix.id : '',
+        matrixSnapshot: chosenMatrix,
+        questionSource: $('#asQuestionSource')?.value || 'teacher_priority',
+        enableAntiCheat,
+        antiCheatMaxLock,
+        revealAnswers: !hideAnswers,
         note: $('#asNote')?.value || '',
         channels: channels.length ? channels : ['Web']
       });
@@ -12508,7 +13011,10 @@
       if ($('#asNote')) $('#asNote').value = '';
       renderHeader();
       renderTeacher();
-      toast(`🚀 Đã giao nhiệm vụ cho ${selectedClasses.includes('Tất cả') ? 'tất cả các lớp' : selectedClasses.join(', ')}!`, 'success');
+      toast(
+        `🚀 Đã giao nhiệm vụ ${useMatrix ? 'theo Ma trận (0 trùng câu)' : ''} cho ${selectedClasses.includes('Tất cả') ? 'tất cả các lớp' : selectedClasses.join(', ')}${hideAnswers ? ' · Đáp án đang khóa chờ lệnh Cô!' : ''}`,
+        'success'
+      );
     });
 
     $$('#asPassScorePresets [data-pass-preset]').forEach((btn) => {
