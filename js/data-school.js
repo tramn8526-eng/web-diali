@@ -1056,9 +1056,20 @@ window.SchoolStore = (function () {
     save();
   }
 
-  function recordExamViolation({ sessionId, examTitle, reason }) {
+  function broadcastMonitorUpdate(type = 'live_update', examKey = '') {
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const ch = new BroadcastChannel('diali_live_monitor');
+        ch.postMessage({ type, examKey, ts: Date.now() });
+        ch.close();
+      }
+    } catch (e) {}
+  }
+
+  function recordExamViolation({ sessionId, examTitle, reason, deviceInfo = '', category = 'tab_switch', autoLocked = false }) {
     if (!Array.isArray(state.examViolations)) state.examViolations = [];
     const st = getCurrentStudent();
+    if (!st) return null;
     const now = new Date();
     const timeStr = [now.getHours(), now.getMinutes(), now.getSeconds()]
       .map((n) => String(n).padStart(2, '0'))
@@ -1075,6 +1086,7 @@ window.SchoolStore = (function () {
         accountId: st.accountId,
         className: st.className,
         examTitle: examTitle || 'Đề thi thử Địa lí (35 phút)',
+        deviceInfo: deviceInfo || '',
         date: today,
         lastTime: timeStr,
         count: 0,
@@ -1082,6 +1094,7 @@ window.SchoolStore = (function () {
         examScore: null,
         deductedPoints: 0,
         finalScore: null,
+        autoLocked: false,
         status: 'pending' // 'pending' | 'penalized' | 'dismissed'
       };
       state.examViolations.unshift(rec);
@@ -1089,7 +1102,14 @@ window.SchoolStore = (function () {
 
     rec.count += 1;
     rec.lastTime = timeStr;
-    rec.events.push({ time: timeStr, reason: reason || 'Mở tab khác / Rời màn hình làm bài' });
+    if (deviceInfo) rec.deviceInfo = deviceInfo;
+    if (autoLocked) rec.autoLocked = true;
+    rec.events.push({
+      time: timeStr,
+      reason: reason || 'Mở tab khác / Rời màn hình làm bài',
+      category: category || 'tab_switch',
+      deviceInfo: deviceInfo || rec.deviceInfo || ''
+    });
 
     // Đẩy thông báo đỏ khẩn cấp về bảng thông báo của Giáo viên
     state.notificationsRead = false;
@@ -1100,23 +1120,26 @@ window.SchoolStore = (function () {
       id: 'n-vio-' + Date.now(),
       violationId: rec.id,
       title: `🚨 PHẠM QUY THI (${rec.count} lần): ${st.name} (${st.className})`,
-      meta: `${rec.examTitle} · Lúc ${timeStr} · Lý do: ${reason || 'Chuyển tab / tra cứu ngoài'}`,
+      meta: `${rec.examTitle} · Lúc ${timeStr} · ${reason || 'Chuyển tab / tra cứu ngoài'}${rec.deviceInfo ? ' · ' + rec.deviceInfo : ''}`,
       level: 'overdue',
       actionRoute: 'giao-vien'
     });
     save();
+    broadcastMonitorUpdate('violation_update', rec.id);
     return rec;
   }
 
-  function attachScoreToViolation(violationId, rawScore) {
+  function attachScoreToViolation(violationId, rawScore, autoLocked = false) {
     if (!violationId || !Array.isArray(state.examViolations)) return null;
     const rec = state.examViolations.find((v) => v.id === violationId);
     if (!rec) return null;
     rec.examScore = Number(rawScore);
+    if (autoLocked) rec.autoLocked = true;
     if (rec.status === 'penalized') {
       rec.finalScore = Math.max(0, Number((rec.examScore - rec.deductedPoints).toFixed(2)));
     }
     save();
+    broadcastMonitorUpdate('violation_update', rec.id);
     return rec;
   }
 
@@ -1134,6 +1157,9 @@ window.SchoolStore = (function () {
       rec.finalScore = Math.max(0, Number((rec.examScore - deduct).toFixed(2)));
     }
 
+    // Gỡ thông báo đỏ chưa xử lí của bản ghi này
+    state.customNotifications = (state.customNotifications || []).filter((n) => n.violationId !== violationId);
+
     // Trừ điểm trực tiếp vào hồ sơ học sinh (Điểm tuần, Điểm tháng & Điểm TB)
     const student = state.students.find((s) => s.id === rec.studentId);
     if (student && diff !== 0) {
@@ -1143,6 +1169,7 @@ window.SchoolStore = (function () {
       student.avgScore = Math.max(0, Number((student.avgScore - diff * 0.25).toFixed(1)));
     }
     save();
+    broadcastMonitorUpdate('violation_update', violationId);
     return rec;
   }
 
@@ -1151,13 +1178,33 @@ window.SchoolStore = (function () {
     const rec = state.examViolations.find((v) => v.id === violationId);
     if (rec) {
       rec.status = 'dismissed';
+      state.customNotifications = (state.customNotifications || []).filter((n) => n.violationId !== violationId);
       save();
+      broadcastMonitorUpdate('violation_update', violationId);
     }
   }
 
   function deleteViolation(violationId) {
     state.examViolations = (state.examViolations || []).filter((v) => v.id !== violationId);
+    state.customNotifications = (state.customNotifications || []).filter((n) => n.violationId !== violationId);
     save();
+    broadcastMonitorUpdate('violation_update', violationId);
+  }
+
+  function clearResolvedViolations() {
+    const before = (state.examViolations || []).length;
+    const keepIds = new Set();
+    state.examViolations = (state.examViolations || []).filter((v) => {
+      const keep = v.status === 'pending';
+      if (keep) keepIds.add(v.id);
+      return keep;
+    });
+    state.customNotifications = (state.customNotifications || []).filter(
+      (n) => !n.violationId || keepIds.has(n.violationId)
+    );
+    save();
+    broadcastMonitorUpdate('violation_update', '');
+    return before - state.examViolations.length;
   }
 
   function createAssignment({ title, className, targetClasses, type, deadline, deadlineTime = '23:59', maxAttempts = 1, passScore = 5, note = '', channels }) {
@@ -1510,6 +1557,9 @@ window.SchoolStore = (function () {
       liveScore: Number(Number(payload.liveScore || 0).toFixed(2)),
       violationCount: Math.max(0, Number(payload.violationCount) || 0),
       leftTabSince: payload.leftTabSince !== undefined ? payload.leftTabSince : (existing ? existing.leftTabSince : null),
+      deviceInfo: payload.deviceInfo || (existing ? existing.deviceInfo : ''),
+      fullscreenActive: payload.fullscreenActive !== undefined ? Boolean(payload.fullscreenActive) : (existing ? Boolean(existing.fullscreenActive) : false),
+      lastViolationReason: payload.lastViolationReason !== undefined ? payload.lastViolationReason : (existing ? existing.lastViolationReason : ''),
       status: payload.status || 'in_progress'
     };
     if (idx >= 0) state.liveSessions[idx] = rec;
@@ -1553,6 +1603,10 @@ window.SchoolStore = (function () {
         if (Array.isArray(parsed.liveSessions)) state.liveSessions = parsed.liveSessions;
         if (Array.isArray(parsed.examLogs)) state.examLogs = parsed.examLogs;
         if (Array.isArray(parsed.examViolations)) state.examViolations = parsed.examViolations;
+        if (Array.isArray(parsed.customNotifications)) state.customNotifications = parsed.customNotifications;
+        if (parsed.v2Settings && typeof parsed.v2Settings === 'object') {
+          state.v2Settings = Object.assign({}, state.v2Settings || {}, parsed.v2Settings);
+        }
         return true;
       }
     } catch (e) {}
@@ -1850,6 +1904,7 @@ window.SchoolStore = (function () {
     applyViolationPenalty,
     dismissViolation,
     deleteViolation,
+    clearResolvedViolations,
     createAssignment,
     deleteAssignment,
     resetDemo,

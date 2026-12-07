@@ -12917,3 +12917,211 @@ body {
     min-height: 250px;
   }
 }
+
+/* ==================== ANTI-CHEAT LOCKDOWN GATE, SHIELD & VIOLATIONS UPGRADE ==================== */
+body.exam-lockdown-active .q-stem,
+body.exam-lockdown-active .option-btn,
+body.exam-lockdown-active .tf-statement-row {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.exam-lock-gate-card {
+  border: 2px solid #fca5a5;
+  background: linear-gradient(180deg, #fff5f5 0%, #ffffff 48%);
+  padding: 22px 24px;
+}
+
+.elg-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.elg-shield-ico {
+  width: 54px;
+  height: 54px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #dc2626, #991b1b);
+  color: #ffffff;
+  font-size: 1.7rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 8px 20px rgba(220, 38, 38, 0.25);
+}
+
+.elg-rules-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.elg-rule {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.elg-rule.is-danger {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.elg-rule strong {
+  font-size: 0.88rem;
+  color: #0f172a;
+}
+
+.elg-rule span {
+  font-size: 0.81rem;
+  color: #475569;
+  line-height: 1.48;
+}
+
+.elg-foot {
+  display: flex;
+  justify-content: center;
+}
+
+.elg-foot .btn {
+  padding: 12px 24px;
+  font-size: 0.95rem;
+}
+
+/* Fullscreen Shield Overlay */
+.exam-shield-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(15, 23, 42, 0.95);
+  backdrop-filter: blur(12px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.exam-shield-overlay.hidden {
+  display: none !important;
+}
+
+.exam-shield-card {
+  max-width: 540px;
+  width: 100%;
+  background: #ffffff;
+  border: 2.5px solid #ef4444;
+  border-radius: 20px;
+  padding: 26px 24px;
+  text-align: center;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+
+.exam-shield-ico {
+  font-size: 2.6rem;
+  margin-bottom: 8px;
+}
+
+.exam-shield-card h3 {
+  margin: 0 0 10px;
+  color: #b91c1c;
+  font-size: 1.15rem;
+}
+
+.exam-shield-card p {
+  margin: 0 0 18px;
+  font-size: 0.9rem;
+  color: #334155;
+  line-height: 1.55;
+}
+
+/* Violations Toolbar & OS Guard Strip */
+.vio-toolbar-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.6fr;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.vio-os-guard-strip {
+  background: linear-gradient(135deg, #fef2f2 0%, #fff7ed 100%);
+  border: 1px solid #fecaca;
+  border-radius: 12px;
+  padding: 11px 14px;
+  margin-bottom: 14px;
+  font-size: 0.81rem;
+  color: #7f1d1d;
+  line-height: 1.55;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.vio-os-note {
+  background: rgba(255, 255, 255, 0.78);
+  border-radius: 8px;
+  padding: 7px 10px;
+  color: #475569;
+  font-size: 0.78rem;
+}
+
+.vio-os-tag {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  color: #334155;
+  font-size: 0.71rem;
+  font-weight: 700;
+}
+
+.vio-log-scroll {
+  max-height: 118px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.lm-os-mini {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #475569;
+  background: #f1f5f9;
+  padding: 1px 6px;
+  border-radius: 6px;
+}
+
+.lm-stu-last-vio {
+  margin: 6px 0 4px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: 0.73rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.lm-pill-btn.is-vio-jump {
+  background: #fee2e2;
+  border-color: #fca5a5;
+  color: #b91c1c;
+  font-weight: 800;
+}
+
+@media (max-width: 760px) {
+  .elg-rules-grid,
+  .vio-toolbar-grid {
+    grid-template-columns: 1fr;
+  }
+}
