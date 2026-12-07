@@ -13532,3 +13532,44 @@ body.exam-lockdown-active .tf-statement-row {
   border-color: #0d9488;
   background: #f0fdfa;
 }
+
+/* Live Monitor 1-Row Sleek Header & Responsive Polish */
+.lm-header {
+  padding: 12px 18px;
+  gap: 10px;
+}
+
+.lm-inline-select {
+  max-width: 190px;
+}
+
+.lm-head-right {
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.lm-pill-btn {
+  padding: 7px 11px;
+  white-space: nowrap;
+}
+
+.lm-kpi-box {
+  min-width: 72px;
+  padding: 5px 11px;
+}
+
+.lm-sub-empty {
+  white-space: normal;
+  word-break: break-word;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+@media (min-width: 1120px) {
+  .lm-header {
+    flex-wrap: nowrap;
+  }
+  .lm-head-right {
+    flex-wrap: nowrap;
+  }
+}

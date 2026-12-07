@@ -10670,14 +10670,24 @@
     return num.toFixed(2);
   }
 
-  function buildSimulatedMonitorData(examTitle, totalQuestions) {
+  function buildSimulatedMonitorData(examTitle, totalQuestions, classFilter = 'all') {
     const st = Store.getState();
     const allStudents = (st.students || []).filter((s) => s && s.name);
-    const pool = [
-      ...allStudents.filter((s) => s.className === '12A17'),
-      ...allStudents.filter((s) => s.className === '12A15'),
-      ...allStudents.filter((s) => s.className !== '12A17' && s.className !== '12A15')
-    ];
+    let pool = [];
+    if (classFilter && classFilter !== 'all') {
+      pool = allStudents.filter((s) => s.className === classFilter);
+    } else {
+      // Trộn xen kẽ đều học sinh thật từ tất cả các lớp (12A15, 12A17, 12A19, 12A20, 12D3)
+      const classes = Store.getUniqueClasses();
+      const buckets = classes.map((c) => allStudents.filter((s) => s.className === c));
+      const maxLen = Math.max(0, ...buckets.map((b) => b.length));
+      for (let i = 0; i < maxLen; i++) {
+        buckets.forEach((b) => {
+          if (b[i]) pool.push(b[i]);
+        });
+      }
+    }
+    if (!pool.length) pool = allStudents;
     if (!lmState.simAnchorTs) lmState.simAnchorTs = Date.now();
     const elapsedDelta = Math.floor((Date.now() - lmState.simAnchorTs) / 1000);
     const totalQ = Math.max(10, Number(totalQuestions) || 28);
@@ -10686,43 +10696,50 @@
       { ansRatio: 1.0, score: 7.5, baseSec: 642, vio: 0, awaySec: 0, os: '💻 Windows · Chrome', fs: true },
       { ansRatio: 1.0, score: 7.1, baseSec: 1252, vio: 0, awaySec: 0, os: '📱 iOS · Safari', fs: false },
       { ansRatio: 0.86, score: 7.0, baseSec: 938, vio: 0, awaySec: 0, os: '📱 Android · Chrome', fs: true },
-      { ansRatio: 1.0, score: 6.5, baseSec: 1109, vio: 1, awaySec: 145, os: '📱 Android · Chrome', fs: false, lastVio: 'Chuyển sang Zalo / ứng dụng nền' },
+      { ansRatio: 1.0, score: 6.5, baseSec: 1109, vio: 0, awaySec: 145, os: '📱 Android · Chrome', fs: false },
       { ansRatio: 1.0, score: 6.35, baseSec: 1446, vio: 0, awaySec: 0, os: '💻 macOS · Safari', fs: true },
       { ansRatio: 0.91, score: 6.25, baseSec: 764, vio: 0, awaySec: 0, os: '💻 Windows · Edge', fs: true },
       { ansRatio: 0.73, score: 6.0, baseSec: 1082, vio: 0, awaySec: 0, os: '📱 iOS · Safari', fs: false },
       { ansRatio: 0.95, score: 5.85, baseSec: 880, vio: 0, awaySec: 0, os: '📱 Android · Chrome', fs: true },
-      { ansRatio: 0.91, score: 5.75, baseSec: 1178, vio: 2, awaySec: 0, os: '💻 Windows · Chrome', fs: false, lastVio: 'Thoát chế độ Toàn màn hình' },
+      { ansRatio: 0.91, score: 5.75, baseSec: 1178, vio: 1, awaySec: 0, os: '💻 Windows · Chrome', fs: false, lastVio: 'Thoát chế độ Toàn màn hình' },
       { ansRatio: 0.95, score: 5.1, baseSec: 1320, vio: 0, awaySec: 0, os: '💻 Windows · Chrome', fs: true },
       { ansRatio: 0.73, score: 4.6, baseSec: 1496, vio: 0, awaySec: 0, os: '📱 iOS · Safari', fs: false },
-      { ansRatio: 0.82, score: 4.6, baseSec: 940, vio: 1, awaySec: 0, os: '📱 Android · Chrome', fs: false, lastVio: 'Chia đôi màn hình / Cửa sổ nổi' }
+      { ansRatio: 0.82, score: 4.6, baseSec: 940, vio: 1, awaySec: 0, os: '📱 Android · Chrome', fs: false, lastVio: 'Chia đôi màn hình / Cửa sổ nổi' },
+      { ansRatio: 0.89, score: 8.25, baseSec: 1020, vio: 0, awaySec: 0, os: '💻 Windows · Chrome', fs: true },
+      { ansRatio: 0.96, score: 7.75, baseSec: 1185, vio: 0, awaySec: 0, os: '💻 macOS · Chrome', fs: true },
+      { ansRatio: 0.68, score: 5.5, baseSec: 830, vio: 0, awaySec: 0, os: '📱 Android · Chrome', fs: true },
+      { ansRatio: 0.79, score: 6.75, baseSec: 910, vio: 0, awaySec: 0, os: '📱 iOS · Safari', fs: false }
     ];
 
     const submittedBlueprints = [
-      { score: 8.75, sec: 595, vio: 0 },
+      { score: 6.5, sec: 595, vio: 0 },
       { score: 7.25, sec: 984, vio: 0 },
       { score: 4.25, sec: 966, vio: 1 },
-      { score: 6.5, sec: 975, vio: 0 },
+      { score: 6.25, sec: 975, vio: 0 },
       { score: 6.1, sec: 543, vio: 0 },
       { score: 6.85, sec: 620, vio: 0 },
       { score: 7.25, sec: 1272, vio: 0 },
       { score: 9.25, sec: 785, vio: 0 },
-      { score: 4.5, sec: 1120, vio: 0 },
-      { score: 8.0, sec: 840, vio: 0 }
+      { score: 8.75, sec: 1120, vio: 0 },
+      { score: 8.0, sec: 840, vio: 0 },
+      { score: 7.5, sec: 730, vio: 0 },
+      { score: 5.75, sec: 1015, vio: 0 }
     ];
 
+    const fallbackCls = classFilter && classFilter !== 'all' ? classFilter : '12A15';
     const working = workingBlueprints.map((bp, i) => {
       const stu = pool[i % Math.max(1, pool.length)] || {
         id: 'sim-w-' + i,
-        accountId: '271217' + String(i + 1).padStart(2, '0'),
+        accountId: '271215' + String(i + 1).padStart(2, '0'),
         name: 'Học sinh ' + (i + 1),
-        className: '12A17'
+        className: fallbackCls
       };
       const ans = Math.min(totalQ, Math.max(1, Math.round(totalQ * bp.ansRatio)));
       return {
         studentId: stu.id,
         accountId: stu.accountId,
         studentName: stu.name,
-        className: stu.className || '12A17',
+        className: stu.className || fallbackCls,
         examTitle,
         elapsedSec: bp.baseSec + elapsedDelta,
         answeredCount: ans,
@@ -10740,15 +10757,15 @@
     const submitted = submittedBlueprints.map((bp, i) => {
       const stu = pool[(workingBlueprints.length + i) % Math.max(1, pool.length)] || {
         id: 'sim-s-' + i,
-        accountId: '271217' + String(i + 20).padStart(2, '0'),
+        accountId: '271215' + String(i + 20).padStart(2, '0'),
         name: 'Học sinh nộp ' + (i + 1),
-        className: '12A17'
+        className: fallbackCls
       };
       return {
         studentId: stu.id,
         accountId: stu.accountId,
         studentName: stu.name,
-        className: stu.className || '12A17',
+        className: stu.className || fallbackCls,
         examTitle,
         elapsedSec: bp.sec,
         score: bp.score,
@@ -10876,7 +10893,7 @@
     const simBtn = $('#lmSimToggleBtn');
     if (simBtn) {
       simBtn.classList.toggle('is-active', lmState.simMode);
-      simBtn.textContent = lmState.simMode ? '📡 Về dữ liệu thực' : '👁️ Xem thử lớp thi';
+      simBtn.textContent = lmState.simMode ? '📡 Dữ liệu thực' : '👁️ Xem thử';
     }
     const modeHint = $('#lmModeHint');
     if (modeHint) {
@@ -10896,7 +10913,7 @@
     let submittedRows = [];
 
     if (lmState.simMode) {
-      const sim = buildSimulatedMonitorData(activeTitle, activeTotalQ);
+      const sim = buildSimulatedMonitorData(activeTitle, activeTotalQ, lmState.classFilter);
       workingRows = sim.working;
       submittedRows = sim.submitted;
     } else {
@@ -10981,7 +10998,7 @@
             <div class="lm-empty-ico">📡</div>
             <h4>Chưa có học sinh nào đang làm bài trực tiếp</h4>
             <p>Khi học sinh vào <strong>Luyện tập → Thi thử</strong> và bấm <strong>🔒 Bật Toàn màn hình &amp; Bắt đầu thi</strong>, thẻ tiến độ <strong>LIVE</strong>, thiết bị/HĐH và cảnh báo <strong>RỜI TRANG / LỖI</strong> sẽ hiển thị ngay lập tức tại đây.</p>
-            <button class="btn btn-primary btn-sm" id="lmEmptySimBtn" type="button">👁️ Xem thử phòng thi đang có 22 học sinh</button>
+            <button class="btn btn-primary btn-sm" id="lmEmptySimBtn" type="button">👁️ Xem thử phòng thi đang có 28 học sinh</button>
           </div>`;
         $('#lmEmptySimBtn', gridEl)?.addEventListener('click', () => {
           lmState.simMode = true;
