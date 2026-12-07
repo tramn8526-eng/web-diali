@@ -10652,3 +10652,264 @@ body {
     width: 100%;
   }
 }
+
+/* ==================== ĐIỂM DANH THỰC CHẤT, BẢNG CƠ CHẾ XP & KIỂM TRA NHANH LÝ THUYẾT ==================== */
+.att-status-done {
+  background: #ecfdf5;
+  border: 1.5px solid #6ee7b7;
+  color: #065f46;
+  padding: 10px 16px;
+  border-radius: 12px;
+  font-weight: 800;
+  font-size: 0.92rem;
+  text-align: center;
+}
+
+.att-status-done small {
+  display: block;
+  font-weight: 600;
+  font-size: 0.78rem;
+  color: #047857;
+  margin-top: 2px;
+}
+
+.att-status-pending {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.att-xp-cap-bar {
+  margin: 12px 0;
+  padding: 10px 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+}
+
+.xp-amount-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-weight: 800;
+  font-size: 0.82rem;
+  background: #ecfdf5;
+  color: #047868;
+  border: 1px solid #a7f3d0;
+  white-space: nowrap;
+}
+
+.xp-amount-badge.is-milestone {
+  background: #fffbeb;
+  color: #b45309;
+  border-color: #fde68a;
+}
+
+.xp-policy-banner {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #eff6ff;
+  border: 1.5px solid #bfdbfe;
+  color: #1e3a8a;
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.theory-quickcheck-card {
+  margin-top: 16px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: #f4fbf9;
+  border: 1.5px solid #a7f3d0;
+}
+
+.tqc-done {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  color: #065f46;
+}
+
+.tqc-head h4 {
+  margin: 6px 0 8px;
+  font-size: 0.98rem;
+  color: #0f172a;
+}
+
+.tqc-stem {
+  margin: 0 0 10px;
+  font-weight: 700;
+  color: #1e293b;
+  line-height: 1.45;
+}
+
+.tqc-opts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.tqc-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1.5px solid #dbe7e3;
+  cursor: pointer;
+  font-size: 0.88rem;
+}
+
+.tqc-opt:hover {
+  border-color: #047868;
+}
+
+.tqc-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 720px) {
+  .tqc-opts {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ==================== HỆ THỐNG CẤP BẬC (6 HẠNG XP) & HUY HIỆU ĐẶC BIỆT ==================== */
+.rank-progress-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: #f8fafc;
+  border: 1.5px solid #e2e8f0;
+  margin-bottom: 16px;
+}
+
+.rpb-shield {
+  width: 44px;
+  height: 48px;
+  flex-shrink: 0;
+}
+
+.rpb-shield svg {
+  width: 100%;
+  height: 100%;
+}
+
+.rpb-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.rank-tiers-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.rank-tier-card {
+  position: relative;
+  background: #ffffff;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 20px 14px 18px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.rank-tier-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--rt-border, #cbd5e1);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.06);
+}
+
+.rank-tier-card.is-current {
+  border-color: var(--rt-color, #047868);
+  background: linear-gradient(180deg, var(--rt-bg, #f8fafc) 0%, #ffffff 55%);
+  box-shadow: 0 0 0 3px rgba(15, 23, 42, 0.05), 0 8px 22px rgba(15, 23, 42, 0.08);
+}
+
+.rt-now-badge,
+.rt-done-badge {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.rt-now-badge {
+  background: var(--rt-color, #047868);
+  color: #ffffff;
+}
+
+.rt-done-badge {
+  background: #ecfdf5;
+  color: #047868;
+  border: 1px solid #a7f3d0;
+}
+
+.rt-shield {
+  width: 52px;
+  height: 58px;
+  margin-bottom: 4px;
+}
+
+.rt-shield svg {
+  width: 100%;
+  height: 100%;
+}
+
+.rank-tier-card h4 {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.rt-range {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #64748b;
+}
+
+#studentBadgesCard .badges-medal-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  gap: 10px;
+}
+
+@media (max-width: 1020px) {
+  #studentBadgesCard .badges-medal-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 720px) {
+  .rank-tiers-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  #studentBadgesCard .badges-medal-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}

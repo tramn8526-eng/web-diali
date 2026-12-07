@@ -160,12 +160,16 @@ window.SchoolStore = (function () {
   }
 
   const BADGE_CATALOG = [
-    { id: 'atlat', name: 'Chiến binh Atlat', icon: '🗺️', style: '', desc: 'Hoàn thành câu hỏi đọc Atlat Hotspot' },
-    { id: 'chart', name: 'Vua biểu đồ', icon: '📊', style: 'gold', desc: 'Khám phá & phân tích đủ các dạng biểu đồ' },
-    { id: 'streak30', name: 'Streak 30 ngày', icon: '🔥', style: 'gold', desc: 'Duy trì đăng nhập giữ chuỗi 30 ngày liên tiếp' },
-    { id: 'streak7', name: 'Giữ chuỗi 7 ngày', icon: '⚡', style: '', desc: 'Đăng nhập giữ chuỗi 7 ngày liên tiếp (+5đ thưởng)' },
-    { id: 'speed', name: 'Thần tốc TN THPT', icon: '🚀', style: 'violet', desc: 'Đạt ≥8.0 điểm bài luyện Trắc nghiệm / Thi thử' },
-    { id: 'tfmaster', name: 'Bậc thầy Đúng/Sai', icon: '⚖️', style: '', desc: 'Đạt điểm tối đa câu hỏi Đúng/Sai 4 ý' }
+    { id: 'speed', name: 'Vua tốc độ', icon: '⚡', style: 'violet', special: true, desc: 'Hoàn thành bài luyện tập / thi thử đạt ≥ 8,0 điểm với tốc độ xử lý nhanh ấn tượng' },
+    { id: 'tfmaster', name: 'Bậc thầy đúng – sai', icon: '⚖️', style: '', special: true, desc: 'Chinh phục ≥ 9,0 điểm (hoặc điểm tối đa) câu hỏi Đúng – Sai 4 nhận định a, b, c, d' },
+    { id: 'calc_master', name: 'Thánh tính toán', icon: '🧮', style: 'gold', special: true, desc: 'Đạt ≥ 8,5 điểm phần Bài tập Trả lời ngắn tính toán số liệu chuẩn 4 ô' },
+    { id: 'diligent', name: 'Chiến binh chuyên cần', icon: '🔥', style: 'gold', special: true, desc: 'Duy trì chuỗi điểm danh học tập thực chất ≥ 7 ngày liên tiếp hoặc ≥ 15 ngày học' },
+    { id: 'breakthrough', name: 'Bứt phá ngoạn mục', icon: '🚀', style: 'violet', special: true, desc: 'Ghi nhận điểm bài kiểm tra tăng vượt bậc ≥ +2,0 điểm so với điểm TB trước đó' },
+    { id: 'never_give_up', name: 'Không bỏ cuộc', icon: '💪', style: '', special: true, desc: 'Kiên trì sửa lại câu trả lời sai đến khi nắm vững trong Sổ tay lỗi sai hoặc bứt khỏi điểm dưới 5' },
+    { id: 'atlat', name: 'Chiến binh Atlat', icon: '🗺️', style: '', special: false, desc: 'Hoàn thành câu hỏi đọc Atlat Hotspot chuẩn 2025' },
+    { id: 'chart', name: 'Vua biểu đồ', icon: '📊', style: 'gold', special: false, desc: 'Khám phá & phân tích đủ các dạng biểu đồ tương tác' },
+    { id: 'streak7', name: 'Giữ chuỗi 7 ngày', icon: '✨', style: '', special: false, desc: 'Hoàn thành học tập thực chất 7 ngày liên tiếp (+50 XP ngoài trần)' },
+    { id: 'streak30', name: 'Streak 30 ngày', icon: '🏆', style: 'gold', special: false, desc: 'Duy trì chuỗi học tập thực chất 30 ngày liên tiếp (+200 XP ngoài trần)' }
   ];
 
   function makeSeedStudent(id, stt, name, className, extra) {
@@ -482,6 +486,9 @@ window.SchoolStore = (function () {
 
     const streak = calcStreak(st.attendanceDates);
     let bonus7 = false;
+    if ((streak >= 7 || st.attendanceDates.length >= 15) && !st.badges.includes('diligent')) {
+      st.badges.push('diligent');
+    }
     if (streak >= 7 && !st.badges.includes('streak7')) {
       st.badges.push('streak7');
       bonus7 = true;
@@ -489,7 +496,7 @@ window.SchoolStore = (function () {
         const b7 = window.GeoV2Core.grantXpEvent(state, {
           studentId: st.id,
           eventKey: `streak7:${st.id}:2026-2027`,
-          sourceType: 'streak_milestone',
+          sourceType: 'streak_7',
           amount: 50,
           bypassCap: true,
           dateOverride: today
@@ -503,7 +510,7 @@ window.SchoolStore = (function () {
         const b30 = window.GeoV2Core.grantXpEvent(state, {
           studentId: st.id,
           eventKey: `streak30:${st.id}:2026-2027`,
-          sourceType: 'streak_milestone',
+          sourceType: 'streak_30',
           amount: 200,
           bypassCap: true,
           dateOverride: today
@@ -536,6 +543,7 @@ window.SchoolStore = (function () {
 
     // Chuẩn V2.0 (Mục 07 · T09/T10): Điểm danh hợp lệ khi hoàn thành nhiệm vụ + Sổ giao dịch XP chống cộng trùng (trần 100 XP/ngày)
     let earned = 0;
+    let taskXp = 0;
     if (window.GeoV2Core) {
       const attRes = checkInToday(`task:${examKey}`);
       earned += attRes.earned || 0;
@@ -548,38 +556,42 @@ window.SchoolStore = (function () {
         dateOverride: today,
         meta: { examKey, scoreOn10 }
       });
-      earned += baseRes.granted;
+      taskXp += baseRes.granted;
 
       if (scoreOn10 >= 10) {
         const hs = window.GeoV2Core.grantXpEvent(state, {
           studentId: st.id,
-          eventKey: `score:${st.id}:${examKey}`,
-          sourceType: 'high_score',
+          eventKey: `score10:${st.id}:${examKey}`,
+          sourceType: 'score_10',
           amount: 20,
           bypassCap: false,
           dateOverride: today
         });
-        earned += hs.granted;
+        taskXp += hs.granted;
       } else if (scoreOn10 >= 8) {
         const hs = window.GeoV2Core.grantXpEvent(state, {
           studentId: st.id,
-          eventKey: `score:${st.id}:${examKey}`,
-          sourceType: 'high_score',
+          eventKey: `score8:${st.id}:${examKey}`,
+          sourceType: 'score_8_plus',
           amount: 10,
           bypassCap: false,
           dateOverride: today
         });
-        earned += hs.granted;
+        taskXp += hs.granted;
       }
+      earned += taskXp;
       if (Array.isArray(meta.wrongItems) && meta.wrongItems.length) {
         window.GeoV2Core.recordMistakes(state, st.id, meta.wrongItems, today);
       }
     } else {
-      earned = Math.max(2, Math.round(scoreOn10));
+      taskXp = Math.max(2, Math.round(scoreOn10));
+      earned = taskXp;
     }
 
-    st.weeklyPoints += earned;
-    st.monthlyPoints += earned;
+    const prevAvg = Number(st.avgScore || 0);
+    const hadLowScoreBefore = (state.examLogs || []).some((lg) => lg.studentId === st.id && Number(lg.score) < 5);
+    st.weeklyPoints += taskXp;
+    st.monthlyPoints += taskXp;
     st.completedCount += 1;
     st.avgScore = Number(((st.avgScore * 3 + scoreOn10) / 4).toFixed(1));
     if (scoreOn10 > st.bestLessonScore || (scoreOn10 === st.bestLessonScore && elapsedSec < st.bestLessonTimeSec)) {
@@ -612,8 +624,21 @@ window.SchoolStore = (function () {
         }
       }
     });
+    // Tự động mở khóa 6 Huy hiệu Đặc biệt theo thành tích thực tế
     if (scoreOn10 >= 8 && !st.badges.includes('speed')) {
       st.badges.push('speed');
+    }
+    if (assignmentType === 'dung-sai' && scoreOn10 >= 9 && !st.badges.includes('tfmaster')) {
+      st.badges.push('tfmaster');
+    }
+    if (assignmentType === 'tra-loi-ngan' && scoreOn10 >= 8.5 && !st.badges.includes('calc_master')) {
+      st.badges.push('calc_master');
+    }
+    if (prevAvg > 0 && scoreOn10 - prevAvg >= 2.0 && !st.badges.includes('breakthrough')) {
+      st.badges.push('breakthrough');
+    }
+    if (hadLowScoreBefore && scoreOn10 >= 6.5 && !st.badges.includes('never_give_up')) {
+      st.badges.push('never_give_up');
     }
     if (!Array.isArray(state.examLogs)) state.examLogs = [];
     const now = new Date();
@@ -677,6 +702,46 @@ window.SchoolStore = (function () {
     markDailyActivity('practicedQuiz');
     save();
     return { earned, completedOnTime };
+  }
+
+  function recordTheoryCompletionWithCheck(lessonId, lessonTitle) {
+    const st = getCurrentStudent();
+    if (!st || !lessonId) return { ok: false, xpGranted: 0, attendanceXp: 0, duplicate: false };
+    const today = (window.GeoV2Core && window.GeoV2Core.getVietnamDate()) || getToday();
+    const attRes = checkInToday(`theory:${lessonId}`);
+    let theoryXp = 0;
+    let duplicate = false;
+    let capped = false;
+    if (window.GeoV2Core) {
+      const res = window.GeoV2Core.grantXpEvent(state, {
+        studentId: st.id,
+        eventKey: `theory_check:${st.id}:${lessonId}`,
+        sourceType: 'theory_check',
+        amount: 10,
+        bypassCap: false,
+        dateOverride: today,
+        meta: { lessonId, lessonTitle: lessonTitle || '' }
+      });
+      theoryXp = res.granted;
+      duplicate = res.duplicate;
+      capped = Boolean(res.capped);
+    } else {
+      theoryXp = 10;
+    }
+    if (theoryXp > 0) {
+      st.weeklyPoints += theoryXp;
+      st.monthlyPoints += theoryXp;
+    }
+    markDailyActivity('studiedTheory');
+    save();
+    return {
+      ok: true,
+      xpGranted: theoryXp,
+      attendanceXp: attRes.earned || 0,
+      duplicate,
+      capped,
+      totalEarned: theoryXp + (attRes.earned || 0)
+    };
   }
 
   function recordTheoryVisit(lesson) {
@@ -1672,6 +1737,7 @@ window.SchoolStore = (function () {
     checkInToday,
     awardBadge,
     recordPracticeResult,
+    recordTheoryCompletionWithCheck,
     recordTheoryVisit,
     updateTheoryEngagement,
     getLessonReportRows,

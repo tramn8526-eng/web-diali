@@ -287,6 +287,58 @@ window.GeoV2Core = (function () {
   }
 
   // ==================== 4. STRICT ATTENDANCE & XP LEDGER (T09 & T10) ====================
+  const XP_REWARD_TABLE = [
+    { key: 'attendance', label: 'Hoàn thành điểm danh học tập', xp: 5, limit: '1 lần / ngày (khi hoàn thành ≥ 1 nhiệm vụ)', bypassCap: false },
+    { key: 'theory_check', label: 'Hoàn thành một bài lý thuyết kèm kiểm tra', xp: 10, limit: '1 lần / bài học', bypassCap: false },
+    { key: 'practice', label: 'Hoàn thành bài luyện tập', xp: 20, limit: '1 lần / bài luyện', bypassCap: false },
+    { key: 'score_8_plus', label: 'Đạt từ 8 điểm trở lên', xp: 10, limit: '1 lần / mã đề hoặc bài', bypassCap: false },
+    { key: 'score_10', label: 'Đạt 10 điểm', xp: 20, limit: '1 lần / mã đề hoặc bài', bypassCap: false },
+    { key: 'on_time', label: 'Hoàn thành bài tập đúng hạn', xp: 10, limit: '1 lần / bài giáo viên giao', bypassCap: false },
+    { key: 'mock_exam', label: 'Hoàn thành một đề thi thử', xp: 30, limit: '1 lần / đề thi thử', bypassCap: false },
+    { key: 'mistake_fix', label: 'Sửa lại toàn bộ câu trả lời sai', xp: 15, limit: '1 lần / câu nắm vững (2 lần đúng)', bypassCap: false },
+    { key: 'streak_7', label: 'Duy trì chuỗi học 7 ngày', xp: 50, limit: 'Ngoài trần XP ngày · 1 lần / mốc', bypassCap: true },
+    { key: 'streak_30', label: 'Duy trì chuỗi học 30 ngày', xp: 200, limit: 'Ngoài trần XP ngày · 1 lần / mốc', bypassCap: true }
+  ];
+
+  const XP_SOURCE_LABELS = {
+    attendance: 'Hoàn thành điểm danh học tập',
+    theory_check: 'Hoàn thành bài lý thuyết kèm kiểm tra',
+    practice: 'Hoàn thành bài luyện tập',
+    score_8_plus: 'Đạt từ 8 điểm trở lên',
+    score_10: 'Đạt 10 điểm',
+    high_score: 'Đạt điểm cao (≥ 8 điểm)',
+    on_time: 'Hoàn thành bài tập đúng hạn',
+    mock_exam: 'Hoàn thành một đề thi thử',
+    mistake_fix: 'Sửa lại câu trả lời sai',
+    streak_7: 'Duy trì chuỗi học 7 ngày',
+    streak_30: 'Duy trì chuỗi học 30 ngày',
+    streak_milestone: 'Thưởng mốc chuỗi học'
+  };
+
+  const XP_RANK_TIERS = [
+    { id: 'tan_binh', name: 'Tân binh Địa lí', rangeLabel: '0–199 XP', minXp: 0, maxXp: 199, tone: 'slate', color: '#64748b', bg: '#e2e8f0', border: '#cbd5e1' },
+    { id: 'nha_tham_hiem', name: 'Nhà thám hiểm', rangeLabel: '200–499 XP', minXp: 200, maxXp: 499, tone: 'green', color: '#16a34a', bg: '#dcfce7', border: '#86efac' },
+    { id: 'chuyen_gia_ban_do', name: 'Chuyên gia bản đồ', rangeLabel: '500–999 XP', minXp: 500, maxXp: 999, tone: 'blue', color: '#2563eb', bg: '#dbeafe', border: '#93c5fd' },
+    { id: 'bac_thay_so_lieu', name: 'Bậc thầy số liệu', rangeLabel: '1.000–1.999 XP', minXp: 1000, maxXp: 1999, tone: 'purple', color: '#7c3aed', bg: '#ede9fe', border: '#c4b5fd' },
+    { id: 'chien_binh_dia_li', name: 'Chiến binh Địa lí', rangeLabel: '2.000–3.999 XP', minXp: 2000, maxXp: 3999, tone: 'orange', color: '#ea580c', bg: '#ffedd5', border: '#fdba74' },
+    { id: 'geo_master', name: 'GEO MASTER', rangeLabel: 'Từ 4.000 XP', minXp: 4000, maxXp: Infinity, tone: 'gold', color: '#b45309', bg: '#fef3c7', border: '#fcd34d' }
+  ];
+
+  function getStudentRank(totalXp) {
+    const xp = Math.max(0, Math.round(Number(totalXp) || 0));
+    let idx = 0;
+    for (let i = 0; i < XP_RANK_TIERS.length; i++) {
+      if (xp >= XP_RANK_TIERS[i].minXp) idx = i;
+    }
+    const current = XP_RANK_TIERS[idx];
+    const next = XP_RANK_TIERS[idx + 1] || null;
+    const xpToNext = next ? Math.max(0, next.minXp - xp) : 0;
+    const progressPct = next
+      ? Math.min(100, Math.max(0, Math.round(((xp - current.minXp) / Math.max(1, next.minXp - current.minXp)) * 100)))
+      : 100;
+    return { xp, current, next, xpToNext, progressPct, index: idx };
+  }
+
   function ensureV2State(state) {
     if (!Array.isArray(state.xpLedger)) state.xpLedger = [];
     if (!Array.isArray(state.validAttendance)) state.validAttendance = []; // [{ studentId, date, source }]
@@ -477,6 +529,7 @@ window.GeoV2Core = (function () {
     if (!item) return { mastered: false, xpGranted: 0 };
 
     if (isCorrect) {
+      const att = recordQualifyingAttendance(state, studentId, 'mistake_review', today);
       item.consecutiveCorrect = (item.consecutiveCorrect || 0) + 1;
       if (item.consecutiveCorrect >= 2) {
         item.status = 'mastered';
@@ -489,10 +542,10 @@ window.GeoV2Core = (function () {
           bypassCap: false,
           dateOverride: today
         });
-        return { mastered: true, xpGranted: xp.granted };
+        return { mastered: true, xpGranted: xp.granted, attendanceXp: att.xpGranted || 0 };
       } else {
         item.nextReviewDate = addDaysIso(today, 3);
-        return { mastered: false, xpGranted: 0 };
+        return { mastered: false, xpGranted: 0, attendanceXp: att.xpGranted || 0 };
       }
     } else {
       item.consecutiveCorrect = 0;
@@ -728,6 +781,10 @@ window.GeoV2Core = (function () {
     finalizeDraftIdempotent,
     clearDraft,
     ensureV2State,
+    XP_REWARD_TABLE,
+    XP_SOURCE_LABELS,
+    XP_RANK_TIERS,
+    getStudentRank,
     recordQualifyingAttendance,
     grantXpEvent,
     getStudentXpSummary,

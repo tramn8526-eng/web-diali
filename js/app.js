@@ -608,29 +608,30 @@
         id: 'm-day-checkin',
         icon: MISSION_SVG.streak,
         tone: 'm-coral',
-        title: 'Đăng nhập giữ chuỗi hôm nay',
+        title: 'Điểm danh học tập thực chất hôm nay',
         desc: checkedToday
-          ? `Tuyệt vời! Em đã giữ vững chuỗi ${streak} ngày đăng nhập liên tiếp.`
-          : 'Tự động giữ chuỗi khi đăng nhập mỗi ngày hoặc chạm nút bên dưới (+1đ).',
+          ? `Tuyệt vời! Em đã hoàn thành nhiệm vụ học và giữ chuỗi ${streak} ngày liên tiếp (+5 XP).`
+          : 'Không tính đăng nhập suông — Hoàn thành ≥ 1 bài Lý thuyết kèm kiểm tra, Luyện tập hoặc Thi thử để tự động điểm danh (+5 XP).',
         curVal: checkedToday ? 1 : 0,
         targetVal: 1,
-        progressLabel: checkedToday ? '1/1 xong' : '0/1 chưa giữ',
+        progressLabel: checkedToday ? '1/1 đã điểm danh' : '0/1 cần làm bài',
         done: checkedToday,
-        reward: '+1đ giữ chuỗi',
-        actionLabel: '🔥 Giữ chuỗi ngay',
-        actionType: 'checkin'
+        reward: '+5 XP điểm danh',
+        actionLabel: 'Làm nhiệm vụ →',
+        actionType: 'goto',
+        route: 'trac-nghiem'
       },
       {
         id: 'm-day-theory',
         icon: MISSION_SVG.theory,
         tone: 'm-sky',
-        title: `Ôn 1 chuyên đề Lý thuyết Khối ${cur.grade}`,
-        desc: 'Đọc khung phân cấp ý chính – ý phụ & xem Sơ đồ tư duy (Mindmap).',
+        title: `Hoàn thành 1 bài Lý thuyết kèm kiểm tra (Khối ${cur.grade})`,
+        desc: 'Đọc trọng tâm, xem Sơ đồ tư duy và trả lời đúng câu kiểm tra nhanh cuối bài.',
         curVal: act.studiedTheory ? 1 : 0,
         targetVal: 1,
         progressLabel: act.studiedTheory ? '1/1 bài' : '0/1 bài',
         done: !!act.studiedTheory,
-        reward: 'Ghi nhớ trọng tâm',
+        reward: '+10 XP',
         actionLabel: 'Học Lý thuyết →',
         actionType: 'goto-grade-theory',
         grade: cur.grade
@@ -639,15 +640,15 @@
         id: 'm-day-quiz',
         icon: MISSION_SVG.quiz,
         tone: 'm-amber',
-        title: nextPendingAs ? `Làm bài: ${nextPendingAs.title}` : 'Luyện 1 lượt Trắc nghiệm Địa lí',
+        title: nextPendingAs ? `Làm bài: ${nextPendingAs.title}` : 'Hoàn thành 1 bài Luyện tập Địa lí',
         desc: nextPendingAs
-          ? `Bài cô giao (${typeLabel(nextPendingAs.type)}) · Hạn ${formatDateVN(nextPendingAs.deadline)}`
-          : 'Rèn tốc độ chọn đáp án chuẩn ma trận TN THPT.',
+          ? `Bài cô giao (${typeLabel(nextPendingAs.type)}) · Đúng hạn nhận thêm +10 XP (Hạn ${formatDateVN(nextPendingAs.deadline)})`
+          : 'Hoàn thành luyện tập nhận +20 XP (đạt ≥ 8đ cộng thêm +10 XP, đạt 10đ cộng +20 XP).',
         curVal: act.practicedQuiz ? 1 : 0,
         targetVal: 1,
         progressLabel: act.practicedQuiz ? '1/1 lượt' : '0/1 lượt',
         done: !!act.practicedQuiz,
-        reward: '+10đ luyện tập',
+        reward: '+20 XP luyện tập',
         actionLabel: 'Làm ngay →',
         actionType: 'goto',
         route: nextPendingAs ? nextPendingAs.type : 'trac-nghiem'
@@ -1038,36 +1039,37 @@
       </button>
     `;
 
+    const xpSummary = window.GeoV2Core ? window.GeoV2Core.getStudentXpSummary(st, cur.id) : { todayNormal: 0, cap: 100, totalXp: cur.weeklyPoints || 0 };
     $('#homeQuickStatus').innerHTML = `
       <div class="status-tile">
         <div style="display:flex;align-items:center;gap:10px;">
           <span class="status-icon-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2c.5 4-2.5 6-2.5 9.5a4.5 4.5 0 0 0 9 0c0-2.5-1.5-4.5-2.5-6-1 2-2.5 2-2.5 0 0-1.5-.5-2.5-1.5-3.5Z"/><path d="M8.5 14.5A3.5 3.5 0 0 0 12 18"/></svg></span>
           <div>
-            <small>Đăng nhập giữ chuỗi</small>
-            <strong>${checkedToday ? 'Đã giữ chuỗi 🔥' : 'Chưa giữ hôm nay'}</strong>
+            <small>Điểm danh học tập thực chất</small>
+            <strong>${checkedToday ? 'Đã đạt hôm nay (+5 XP)' : 'Cần xong ≥ 1 nhiệm vụ'}</strong>
           </div>
         </div>
-        ${checkedToday ? `<span class="pill-soft">+${cur.attendancePoints}đ</span>` : `<button class="btn btn-primary btn-sm" id="homeCheckinBtn" type="button">🔥 Giữ chuỗi</button>`}
+        ${checkedToday ? `<span class="pill-soft grade-pill-10">✓ Đã điểm danh</span>` : `<button class="btn btn-primary btn-sm" data-nav-action="td-attendance" type="button">Xem quy tắc</button>`}
       </div>
       <div class="status-tile">
         <div style="display:flex;align-items:center;gap:10px;">
           <span class="status-icon-pill" style="background:#fdf3e1;color:#b97a2e;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2c.5 4-2.5 6-2.5 9.5a4.5 4.5 0 0 0 9 0c0-2.5-1.5-4.5-2.5-6-1 2-2.5 2-2.5 0 0-1.5-.5-2.5-1.5-3.5Z"/><path d="M8.5 14.5A3.5 3.5 0 0 0 12 18"/></svg></span>
           <div>
-            <small>Chuỗi đăng nhập</small>
+            <small>Chuỗi học thực chất</small>
             <strong>${streak} ngày</strong>
           </div>
         </div>
-        <span class="pill-soft">Mốc 7 ngày +5đ</span>
+        <span class="pill-soft">7 ngày +50 XP</span>
       </div>
       <div class="status-tile">
         <div style="display:flex;align-items:center;gap:10px;">
           <span class="status-icon-pill" style="background:#eef4fa;color:#255b8a;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.1 8.3 22 9.3 17 14.1 18.2 21 12 17.7 5.8 21 7 14.1 2 9.3 8.9 8.3 12 2"/></svg></span>
           <div>
-            <small>Điểm tích lũy tuần</small>
-            <strong>${cur.weeklyPoints} điểm</strong>
+            <small>Điểm XP thi đua (tách điểm thi)</small>
+            <strong>${xpSummary.totalXp} XP</strong>
           </div>
         </div>
-        <span class="pill-soft">${cur.completedCount} bài</span>
+        <span class="pill-soft">${xpSummary.todayNormal}/${xpSummary.cap} XP/ngày</span>
       </div>
       <div class="status-tile">
         <div style="display:flex;align-items:center;gap:10px;">
@@ -1077,7 +1079,7 @@
             <strong style="color:${pending.length ? 'var(--danger)' : 'var(--success)'};">${pending.length} bài</strong>
           </div>
         </div>
-        <button class="btn btn-outline btn-sm" data-goto="hoc-sinh" type="button">Xem</button>
+        <button class="btn btn-outline btn-sm" data-nav-action="hs-progress" type="button">Xem</button>
       </div>
     `;
 
@@ -2047,6 +2049,8 @@
               </div>`
             : ''
         }
+
+        <div class="theory-quickcheck-card" id="theoryQuickCheckBox"></div>
       </div>
 
       ${prevNextHtml}
@@ -2059,6 +2063,72 @@
         <button class="btn btn-orange" id="theoryReportResultBtn" type="button">📊 Báo kết quả</button>
       </div>
     `;
+
+    // Kiểm tra nhanh cuối bài Lý thuyết -> +10 XP & Tự động điểm danh thực chất (+5 XP)
+    const qcBox = $('#theoryQuickCheckBox');
+    if (qcBox) {
+      const curStu = Store.getCurrentStudent();
+      const alreadyDone =
+        curStu &&
+        Array.isArray(st.xpLedger) &&
+        st.xpLedger.some((x) => x.eventKey === `theory_check:${curStu.id}:${lesson.id}`);
+      const allMcq = getAllMcqQuestions();
+      const matchedQ =
+        allMcq.find((q) => String(q.grade) === String(lesson.grade) && stripAccents(q.topic || '').includes(stripAccents(lesson.topic || '').slice(0, 12))) ||
+        allMcq.find((q) => String(q.grade) === String(lesson.grade)) ||
+        allMcq[0];
+
+      if (alreadyDone) {
+        qcBox.innerHTML = `
+          <div class="tqc-done">
+            <strong>✅ Em đã hoàn thành bài Lý thuyết kèm kiểm tra nhanh!</strong>
+            <span class="pill-soft grade-pill-10">Đã nhận +10 XP (chống nhận trùng)</span>
+          </div>`;
+      } else if (matchedQ) {
+        qcBox.innerHTML = `
+          <div class="tqc-head">
+            <div>
+              <span class="pill-soft grade-pill-10">✅ KIỂM TRA NHANH HOÀN THÀNH BÀI</span>
+              <h4>Trả lời đúng 1 câu chốt bài để nhận <strong>+10 XP</strong> &amp; tự động điểm danh học tập (+5 XP)</h4>
+            </div>
+          </div>
+          <p class="tqc-stem">${esc(matchedQ.stem)}</p>
+          <div class="tqc-opts" id="tqcOptsWrap">
+            ${(matchedQ.options || [])
+              .map(
+                (opt, i) => `
+                <label class="tqc-opt">
+                  <input type="radio" name="tqcChoice" value="${i}" />
+                  <span><strong>${['A', 'B', 'C', 'D'][i]}.</strong> ${esc(opt)}</span>
+                </label>`
+              )
+              .join('')}
+          </div>
+          <div class="tqc-foot">
+            <button type="button" class="btn btn-primary btn-sm" id="tqcSubmitBtn">✔ Xác nhận hoàn thành bài (+10 XP)</button>
+            <span class="small muted" id="tqcFeedback">Điểm XP chỉ dùng thi đua · Tối đa 1 lần / bài học</span>
+          </div>`;
+
+        $('#tqcSubmitBtn', qcBox)?.addEventListener('click', () => {
+          const picked = $('input[name="tqcChoice"]:checked', qcBox);
+          const fb = $('#tqcFeedback', qcBox);
+          if (!picked) {
+            if (fb) fb.innerHTML = '<span style="color:#dc2626;font-weight:700;">⚠️ Em hãy chọn 1 đáp án trước khi xác nhận.</span>';
+            return;
+          }
+          const idx = Number(picked.value);
+          if (idx !== matchedQ.answer) {
+            if (fb) fb.innerHTML = '<span style="color:#dc2626;font-weight:700;">❌ Chưa chính xác — Em đọc lại ý trọng tâm ở trên rồi thử lại nhé!</span>';
+            return;
+          }
+          const res = Store.recordTheoryCompletionWithCheck(lesson.id, lesson.title);
+          const attMsg = res.attendanceXp > 0 ? ` + ${res.attendanceXp} XP điểm danh học tập hôm nay` : '';
+          toast(`🎉 Hoàn thành bài Lý thuyết kèm kiểm tra! +${res.xpGranted} XP${attMsg}`, 'success');
+          renderHeader();
+          renderTheory();
+        });
+      }
+    }
 
     $$('[data-lesson]', listEl).forEach((btn) =>
       btn.addEventListener('click', () => {
@@ -4851,47 +4921,119 @@
       <div class="small muted" style="margin-top:4px;">Làm tròn 1 chữ số thập phân (phiếu thi 4 kí tự): <code>${String(r1).replace('.', ',')}</code> · Làm tròn hàng đơn vị: <code>${r0}</code></div>`;
   }
 
-  // ==================== 7. HỆ THỐNG HỌC SINH ====================
+  // ==================== 7. HỆ THỐNG ĐIỂM DANH THỰC CHẤT, XP & HỌC SINH ====================
   function handleCheckIn() {
     const res = Store.checkInToday();
     if (res.already) {
-      toast('🔥 Hôm nay em đã đăng nhập giữ chuỗi rồi!', 'warn');
+      toast('✅ Hôm nay em đã hoàn thành điểm danh học tập thực chất (+5 XP) rồi!', 'success');
       return;
     }
-    let msg = `🔥 Giữ chuỗi thành công! +1 điểm giữ chuỗi (Chuỗi ${res.streak} ngày liên tiếp)`;
-    if (res.bonus7) msg = `🎉 CHÚC MỪNG CHUỖI ${res.streak} NGÀY LIÊN TIẾP! Nhận +1đ giữ chuỗi + 5đ thưởng!`;
-    toast(msg, 'success');
+    if (res.requiresTask) {
+      toast('📌 Hệ thống áp dụng điểm danh thực chất: Em hãy hoàn thành ≥ 1 bài Lý thuyết kèm kiểm tra, bài Luyện tập hoặc Đề thi thử hôm nay để tự động điểm danh (+5 XP)!', 'warn');
+      return;
+    }
+    toast(`✅ Đã ghi nhận điểm danh học tập thực chất (+${res.earned} XP · Chuỗi ${res.streak} ngày)!`, 'success');
     renderHeader();
     renderCurrentView();
   }
 
   function renderStudentHub() {
+    const st = Store.getState();
     const cur = Store.getCurrentStudent();
-    const today = Store.getToday();
+    const today = (window.GeoV2Core && window.GeoV2Core.getVietnamDate()) || Store.getToday();
     const checkedToday = cur.attendanceDates.includes(today);
     const streak = Store.calcStreak(cur.attendanceDates);
+    const xpInfo = window.GeoV2Core
+      ? window.GeoV2Core.getStudentXpSummary(st, cur.id)
+      : { todayNormal: 0, cap: 100, totalXp: cur.weeklyPoints || 0, entries: [] };
+    const xpPct = Math.min(100, Math.round((xpInfo.todayNormal / Math.max(1, xpInfo.cap)) * 100));
 
     $('#attendanceCard').innerHTML = `
       <div class="attendance-hero">
         <div>
-          <span class="eyebrow">3.1 · ĐĂNG NHẬP GIỮ CHUỖI (STREAK)</span>
+          <span class="eyebrow">ĐIỂM DANH HỌC TẬP THỰC CHẤT (KHÔNG TÍNH ĐĂNG NHẬP SUÔNG)</span>
           <h2 style="margin:4px 0 6px;">${esc(cur.name)} <span class="pill-soft ${gradePillClass(cur.className)}">${esc(cur.className)}</span></h2>
-          <div class="small muted" style="margin-bottom:8px;">ID đăng nhập: <code>${esc(cur.accountId)}</code> · Tự động cộng chuỗi khi em đăng nhập mỗi ngày</div>
-          <span class="streak-badge">🔥 Chuỗi ${streak} ngày liên tiếp · ${cur.attendancePoints} điểm giữ chuỗi</span>
+          <div class="small muted" style="margin-bottom:8px;">
+            ID: <code>${esc(cur.accountId)}</code> · Chỉ ghi nhận chuyên cần khi hoàn thành <strong>≥ 1 nhiệm vụ học tập tối thiểu trong ngày</strong> (Lý thuyết kèm kiểm tra / Luyện tập / Thi thử / Sửa câu sai).
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <span class="streak-badge">🔥 Chuỗi ${streak} ngày thực chất</span>
+            <span class="pill-soft grade-pill-10">Tổng sổ XP thi đua: ${xpInfo.totalXp} XP</span>
+          </div>
         </div>
-        <button class="btn ${checkedToday ? 'btn-outline' : 'btn-primary'} btn-lg" id="studentCheckinBtn" ${checkedToday ? 'disabled' : ''} type="button">
-          ${checkedToday ? '🔥 Đã giữ chuỗi hôm nay' : '🔥 Giữ chuỗi hôm nay (+1đ)'}
-        </button>
+        ${
+          checkedToday
+            ? `<div class="att-status-done">✅ Đã điểm danh hôm nay<small>+5 XP chuyên cần đã ghi nhận</small></div>`
+            : `<div class="att-status-pending">
+                 <button class="btn btn-primary btn-sm" data-route="ly-thuyet" type="button">📘 Học Lý thuyết + Kiểm tra (+10 XP)</button>
+                 <button class="btn btn-orange btn-sm" data-route="de-thi" type="button">📝 Làm Luyện tập / Thi thử</button>
+               </div>`
+        }
+      </div>
+      <div class="att-xp-cap-bar">
+        <div style="display:flex;justify-content:space-between;font-size:0.82rem;font-weight:700;margin-bottom:5px;">
+          <span>Giới hạn chống cày điểm ảo hôm nay (nhiệm vụ thường)</span>
+          <span style="color:#047868;">${xpInfo.todayNormal} / ${xpInfo.cap} XP</span>
+        </div>
+        <div class="progress-track"><div class="progress-fill high" style="width:${xpPct}%"></div></div>
       </div>
       <div class="point-rules">
-        <div class="rule-box"><strong>+1 điểm</strong>Đăng nhập giữ chuỗi mỗi ngày</div>
-        <div class="rule-box"><strong>+5 điểm thưởng</strong>Giữ chuỗi 7 ngày liên tiếp</div>
-        <div class="rule-box"><strong>+2 điểm</strong>Hoàn thành bài đúng hạn</div>
+        <div class="rule-box"><strong>+5 XP</strong>Điểm danh học tập (≥ 1 nhiệm vụ/ngày)</div>
+        <div class="rule-box"><strong>+50 XP</strong>Thưởng chuỗi học 7 ngày (ngoài trần)</div>
+        <div class="rule-box"><strong>+200 XP</strong>Thưởng chuỗi học 30 ngày (ngoài trần)</div>
       </div>
     `;
-    const cBtn = $('#studentCheckinBtn');
-    if (cBtn && !checkedToday) cBtn.addEventListener('click', handleCheckIn);
 
+    // Render Bảng cơ chế cộng điểm XP đầy đủ (10 hoạt động)
+    const xpMechWrap = $('#xpMechanismCard');
+    if (xpMechWrap && window.GeoV2Core && window.GeoV2Core.XP_REWARD_TABLE) {
+      const todayRows = (st.xpLedger || []).filter((x) => x.studentId === cur.id && x.studyDate === today);
+      const allRows = (st.xpLedger || []).filter((x) => x.studentId === cur.id);
+      xpMechWrap.innerHTML = `
+        <div class="card-head wrap-head">
+          <div>
+            <h3>💎 Cơ chế cộng điểm XP &amp; Chống cày điểm ảo</h3>
+            <p class="muted small">Điểm XP dùng để thi đua và xếp hạng — <strong>không đồng nhất với điểm kiểm tra chính thức</strong> trong Sổ điểm của giáo viên.</p>
+          </div>
+          <span class="pill-soft grade-pill-11">10 hoạt động tính thưởng</span>
+        </div>
+        <div class="table-responsive">
+          <table class="data-table xp-rules-table">
+            <thead>
+              <tr>
+                <th>Hoạt động</th>
+                <th>Điểm thưởng XP</th>
+                <th>Giới hạn nhận thưởng (chống cày điểm)</th>
+                <th>Trạng thái của em</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${window.GeoV2Core.XP_REWARD_TABLE.map((row) => {
+                const earnedToday = todayRows.filter((x) => x.sourceType === row.key).reduce((a, b) => a + b.xpAmount, 0);
+                const earnedTotal = allRows.filter((x) => x.sourceType === row.key).reduce((a, b) => a + b.xpAmount, 0);
+                const badge = earnedToday > 0
+                  ? `<span class="pill-soft grade-pill-10">✓ Hôm nay +${earnedToday} XP</span>`
+                  : earnedTotal > 0
+                  ? `<span class="pill-soft grade-pill-11">Đã nhận tổng ${earnedTotal} XP</span>`
+                  : '<span class="muted small">Chưa nhận</span>';
+                return `
+                  <tr>
+                    <td><strong>${esc(row.label)}</strong></td>
+                    <td><span class="xp-amount-badge ${row.bypassCap ? 'is-milestone' : ''}">+${row.xp} XP</span></td>
+                    <td class="muted small">${esc(row.limit)}</td>
+                    <td>${badge}</td>
+                  </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+        <div class="xp-policy-banner">
+          <strong>⚖️ Nguyên tắc công bằng:</strong> Điểm XP chỉ dùng cho bảng thi đua, xếp hạng và huy hiệu, <strong>tách biệt hoàn toàn với điểm số kiểm tra chính thức</strong>. Hệ thống khóa mã sự kiện duy nhất cho từng bài (làm đi làm lại 1 bài không được cộng trùng XP) và giới hạn tối đa <strong>${xpInfo.cap} XP thường/ngày</strong> (riêng thưởng chuỗi 7 ngày <strong>+50 XP</strong> và 30 ngày <strong>+200 XP</strong> cộng ngoài trần).
+        </div>
+      `;
+    }
+
+    renderStudentRankSystem(cur, xpInfo);
     renderStudentBadgesShowcase(cur, streak);
 
     const dateSet = new Set(cur.attendanceDates);
@@ -4900,15 +5042,15 @@
       const iso = Store.isoDateOffset(-i);
       const checked = dateSet.has(iso);
       cells.push(`
-        <div class="cal-day ${checked ? 'checked' : ''} ${i === 0 ? 'today' : ''}" title="${formatDateVN(iso)} — ${checked ? 'Đã đăng nhập giữ chuỗi' : 'Chưa đăng nhập'}">
+        <div class="cal-day ${checked ? 'checked' : ''} ${i === 0 ? 'today' : ''}" title="${formatDateVN(iso)} — ${checked ? 'Đã hoàn thành nhiệm vụ & điểm danh thực chất' : 'Chưa có nhiệm vụ hợp lệ'}">
           <span>${iso.slice(8)}/${iso.slice(5, 7)}</span>
           <span>${checked ? '🔥' : '·'}</span>
         </div>`);
     }
     $('#attendanceCalendarCard').innerHTML = `
       <div class="card-head">
-        <h3>🔥 Lịch sử đăng nhập giữ chuỗi 28 ngày gần nhất</h3>
-        <span class="muted small">${cur.attendanceDates.length} ngày đã giữ chuỗi</span>
+        <h3>📅 Lịch sử chuyên cần thực chất 28 ngày gần nhất</h3>
+        <span class="muted small">${cur.attendanceDates.length} ngày đạt chuyên cần</span>
       </div>
       <div class="calendar-grid">${cells.join('')}</div>
     `;
@@ -4988,8 +5130,10 @@
                 ? xpInfo.entries
                     .slice(0, 4)
                     .map(
-                      (e) =>
-                        `<div class="v2-xp-row"><span>${esc(e.sourceType)} · ${formatDateVN(e.studyDate)} ${esc(e.time || '')}</span><strong style="color:#15803d;">+${e.xpAmount} XP</strong></div>`
+                      (e) => {
+                        const lbl = (window.GeoV2Core && window.GeoV2Core.XP_SOURCE_LABELS && window.GeoV2Core.XP_SOURCE_LABELS[e.sourceType]) || e.sourceType;
+                        return `<div class="v2-xp-row"><span>${esc(lbl)} · ${formatDateVN(e.studyDate)} ${esc(e.time || '')}</span><strong style="color:#15803d;">+${e.xpAmount} XP</strong></div>`;
+                      }
                     )
                     .join('')
                 : '<p class="muted small" style="margin:8px 0 0;">Hoàn thành 1 bài luyện hoặc Đề thi để ghi nhận giao dịch XP minh bạch đầu tiên.</p>'
@@ -5094,10 +5238,11 @@
     $$('[data-m-pass]', wrap).forEach((btn) => {
       btn.addEventListener('click', () => {
         const res = window.GeoV2Core.reviewMistakeResult(st, cur.id, btn.dataset.mPass, true);
+        if (res.mastered) Store.awardBadge('never_give_up');
         Store.save();
         toast(
           res.mastered
-            ? `✅ Tuyệt vời! Em đã nắm vững câu này (+${res.xpGranted} XP)!`
+            ? `✅ Tuyệt vời! Em đã nắm vững câu này (+${res.xpGranted} XP) & mở huy hiệu 💪 Không bỏ cuộc!`
             : '👍 Ghi nhận lần đúng 1/2 — Hệ thống hẹn ôn lại sau 3 ngày!',
           'success'
         );
@@ -5116,11 +5261,13 @@
     const mistakesCnt = ((st.mistakeBook && st.mistakeBook[cur.id]) || []).filter((m) => m.status !== 'mastered').length;
 
     if (kpiWrap) {
+      const xpSum = window.GeoV2Core ? window.GeoV2Core.getStudentXpSummary(st, cur.id) : { totalXp: 0 };
+      const rankInfo = window.GeoV2Core && window.GeoV2Core.getStudentRank ? window.GeoV2Core.getStudentRank(xpSum.totalXp) : null;
       kpiWrap.innerHTML = `
         <div class="pkpi-card">
-          <small>Học sinh · Lớp</small>
+          <small>Học sinh · Cấp bậc XP</small>
           <strong style="font-size:1.12rem;color:#047868;">${esc(cur.name)}</strong>
-          <span>ID: <code>${esc(cur.accountId)}</code> · Lớp ${esc(cur.className)}</span>
+          <span>${esc(cur.className)} · <strong style="color:${rankInfo ? rankInfo.current.color : '#047868'};">${rankInfo ? esc(rankInfo.current.name) : 'Tân binh Địa lí'}</strong> (${xpSum.totalXp} XP)</span>
         </div>
         <div class="pkpi-card">
           <small>Điểm trung bình</small>
@@ -5308,8 +5455,95 @@
         <circle cx="18" cy="18" r="5" fill="#22C55E" stroke="#FFFFFF" stroke-width="1.8"/>
         <path d="M15.8 18l1.6 1.6 3-3.2" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>`
+    },
+    calc_master: {
+      cta: 'Luyện Trả lời ngắn →',
+      route: 'tra-loi-ngan',
+      svg: `<svg viewBox="0 0 36 36" fill="none">
+        <rect x="7" y="4" width="22" height="28" rx="4" fill="#FFFBEB" stroke="#B45309" stroke-width="2"/>
+        <rect x="11" y="8" width="14" height="5" rx="1.5" fill="#FDE68A" stroke="#D97706" stroke-width="1.4"/>
+        <circle cx="12.5" cy="18" r="1.7" fill="#B45309"/><circle cx="18" cy="18" r="1.7" fill="#B45309"/><circle cx="23.5" cy="18" r="1.7" fill="#EA580C"/>
+        <circle cx="12.5" cy="23.5" r="1.7" fill="#B45309"/><circle cx="18" cy="23.5" r="1.7" fill="#B45309"/><rect x="21.5" y="21.5" width="4" height="6.5" rx="1.2" fill="#047868"/>
+      </svg>`
+    },
+    diligent: {
+      cta: 'Xem Điểm danh thực chất →',
+      route: 'thi-dua',
+      svg: `<svg viewBox="0 0 36 36" fill="none">
+        <path d="M18 4.5l10.5 4.2v8.2c0 6.2-4.4 10.8-10.5 13.1-6.1-2.3-10.5-6.9-10.5-13.1V8.7L18 4.5Z" fill="#FFF7ED" stroke="#EA580C" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M18 10c1.2 4-3.5 6.3-3.5 9.8a4.6 4.6 0 0 0 9.2 0c0-2.5-1.4-4.6-2.6-6-0.9 1.9-2.3 1.9-2.3 0 0-1.3-.4-2.6-.8-3.8Z" fill="#F97316" stroke="#C2410C" stroke-width="1.5" stroke-linejoin="round"/>
+      </svg>`
+    },
+    breakthrough: {
+      cta: 'Chinh phục Đề thi →',
+      route: 'de-thi',
+      svg: `<svg viewBox="0 0 36 36" fill="none">
+        <circle cx="18" cy="18" r="13.5" fill="#EFF6FF" stroke="#2563EB" stroke-width="2"/>
+        <polyline points="9,23 15,17 19,20 27,11" fill="none" stroke="#16A34A" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <polyline points="21,11 27,11 27,17" fill="none" stroke="#16A34A" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`
+    },
+    never_give_up: {
+      cta: 'Mở Sổ tay lỗi sai →',
+      route: 'hoc-sinh',
+      svg: `<svg viewBox="0 0 36 36" fill="none">
+        <path d="M18 5l3.6 7.4 8.1 1.2-5.9 5.7 1.4 8.1L18 23.6l-7.2 3.8 1.4-8.1-5.9-5.7 8.1-1.2L18 5Z" fill="#ECFDF5" stroke="#047868" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M14.2 18.2l2.6 2.6 5.2-5.6" stroke="#047868" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`
     }
   };
+
+  function buildRankShieldSvg(tier) {
+    return `<svg viewBox="0 0 56 62" fill="none" aria-hidden="true">
+      <path d="M28 4L50 13.5V30.5C50 43.8 40.7 53.9 28 58C15.3 53.9 6 43.8 6 30.5V13.5L28 4Z" fill="${tier.bg}" stroke="${tier.color}" stroke-width="3.2" stroke-linejoin="round"/>
+      <circle cx="28" cy="30" r="13.5" fill="${tier.color}" fill-opacity="0.16"/>
+      <path d="M28 17.5L31.4 24.4L39 25.5L33.5 30.9L34.8 38.5L28 34.9L21.2 38.5L22.5 30.9L17 25.5L24.6 24.4L28 17.5Z" fill="${tier.color}"/>
+    </svg>`;
+  }
+
+  function renderStudentRankSystem(cur, xpInfo) {
+    const wrap = $('#studentRankSystemCard');
+    if (!wrap || !window.GeoV2Core || !window.GeoV2Core.XP_RANK_TIERS) return;
+    const totalXp = Number((xpInfo && xpInfo.totalXp) || 0);
+    const rank = window.GeoV2Core.getStudentRank(totalXp);
+
+    wrap.innerHTML = `
+      <div class="card-head wrap-head" style="margin-bottom:14px;">
+        <div>
+          <h3>🛡️ Hệ thống cấp bậc theo XP</h3>
+          <p class="muted small">Tích lũy điểm XP qua học tập thực chất để thăng hạng từ <strong>Tân binh Địa lí</strong> đến <strong>GEO MASTER</strong>.</p>
+        </div>
+        <span class="pill-soft" style="background:${rank.current.bg};color:${rank.current.color};border:1px solid ${rank.current.border};font-weight:800;">
+          Hạng hiện tại: ${esc(rank.current.name)} (${totalXp} XP)
+        </span>
+      </div>
+
+      <div class="rank-progress-banner">
+        <div class="rpb-shield">${buildRankShieldSvg(rank.current)}</div>
+        <div class="rpb-info">
+          <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+            <strong>${esc(cur.name)} · <span style="color:${rank.current.color};">${esc(rank.current.name)}</span></strong>
+            <span class="small muted">${rank.next ? `Còn <strong>${rank.xpToNext.toLocaleString('vi-VN')} XP</strong> để đạt <strong>${esc(rank.next.name)}</strong>` : '👑 Đã đạt cấp bậc cao nhất GEO MASTER!'}</span>
+          </div>
+          <div class="progress-track"><div class="progress-fill high" style="width:${Math.max(4, rank.progressPct)}%;background:${rank.current.color};"></div></div>
+        </div>
+      </div>
+
+      <div class="rank-tiers-grid">
+        ${window.GeoV2Core.XP_RANK_TIERS.map((tier, idx) => {
+          const isCurrent = tier.id === rank.current.id;
+          const isReached = idx <= rank.index;
+          return `
+            <div class="rank-tier-card ${isCurrent ? 'is-current' : ''} ${isReached ? 'is-reached' : ''}" style="--rt-color:${tier.color};--rt-bg:${tier.bg};--rt-border:${tier.border};">
+              ${isCurrent ? '<span class="rt-now-badge">Đang đạt</span>' : isReached ? '<span class="rt-done-badge">✓ Đã qua</span>' : ''}
+              <div class="rt-shield">${buildRankShieldSvg(tier)}</div>
+              <h4>${esc(tier.name)}</h4>
+              <span class="rt-range">${esc(tier.rangeLabel)}</span>
+            </div>`;
+        }).join('')}
+      </div>
+    `;
+  }
 
   function renderStudentBadgesShowcase(cur, streak) {
     const card = $('#studentBadgesCard');
@@ -5317,15 +5551,19 @@
     const ownedCount = (cur.badges || []).length;
     const totalCount = Store.BADGE_CATALOG.length;
     const pct = Math.round((ownedCount / Math.max(1, totalCount)) * 100);
-    if (!ui.selectedBadgeId) {
+    if (!ui.selectedBadgeId || !Store.BADGE_CATALOG.some((x) => x.id === ui.selectedBadgeId)) {
       ui.selectedBadgeId = (cur.badges && cur.badges[0]) || Store.BADGE_CATALOG[0].id;
     }
 
     const getHint = (b, owned) => {
       if (owned) return '★ Đã sở hữu';
-      if (b.id === 'streak7') return `Chuỗi ${Math.min(streak, 7)}/7 ngày`;
+      if (b.id === 'diligent' || b.id === 'streak7') return `Chuỗi ${Math.min(streak, 7)}/7 ngày`;
       if (b.id === 'streak30') return `Chuỗi ${Math.min(streak, 30)}/30 ngày`;
       if (b.id === 'speed') return `Cao nhất ${cur.bestLessonScore || 0}/8.0đ`;
+      if (b.id === 'tfmaster') return 'Đạt ≥ 9,0đ Đúng – Sai';
+      if (b.id === 'calc_master') return 'Đạt ≥ 8,5đ Trả lời ngắn';
+      if (b.id === 'breakthrough') return 'Tăng ≥ +2,0đ so với ĐTB';
+      if (b.id === 'never_give_up') return 'Sửa câu sai trong Sổ tay';
       return 'Chạm xem cách mở';
     };
 
@@ -5344,8 +5582,8 @@
             </svg>
           </span>
           <div>
-            <h3>Bộ sưu tập Huy hiệu động</h3>
-            <span class="small muted">Săn đủ 6 huy hiệu danh giá Địa lí THPT</span>
+            <h3>🏅 Bộ sưu tập Huy hiệu Đặc biệt &amp; Thành tích</h3>
+            <span class="small muted">Gồm 6 Huy hiệu Đặc biệt (Vua tốc độ, Bậc thầy đúng – sai, Thánh tính toán, Chiến binh chuyên cần, Bứt phá ngoạn mục, Không bỏ cuộc) &amp; 4 huy hiệu kỹ năng</span>
           </div>
         </div>
         <span class="badges-count-pill">${ownedCount}/${totalCount}</span>
