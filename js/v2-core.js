@@ -492,6 +492,188 @@ window.GeoV2Core = (function () {
       .sort((a, b) => b.totalIndex - a.totalIndex);
   }
 
+  // ==================== 4B. 6 HẠNG MỤC VINH DANH ĐA CHIỀU (TUẦN / THÁNG) ====================
+  function computeHonorAwards(state, opts = {}) {
+    ensureV2State(state);
+    const period = opts.period === 'month' ? 'month' : 'week';
+    const classFilter = opts.classFilter && opts.classFilter !== 'ALL' ? opts.classFilter : 'ALL';
+    const allStudents = (state.students || []).filter((s) => classFilter === 'ALL' || s.className === classFilter);
+    const examLogs = state.examLogs || [];
+    const mistakeBook = state.mistakeBook || {};
+    const theoryLogs = state.theoryLogs || [];
+
+    const calcSimpleStreak = (dates) => {
+      if (!Array.isArray(dates) || !dates.length) return 0;
+      const set = new Set(dates);
+      let s = 0;
+      const base = getVietnamDate();
+      for (let i = 0; i < 60; i++) {
+        const d = addDaysIso(base, -i);
+        if (set.has(d)) s++;
+        else if (i > 0) break;
+      }
+      return s;
+    };
+
+    const enriched = allStudents.map((s) => {
+      const xpSum = getStudentXpSummary(state, s.id);
+      const periodPts = period === 'month' ? Number(s.monthlyPoints || 0) : Number(s.weeklyPoints || 0);
+      const scoreXp = Math.max(periodPts, xpSum.totalXp);
+      const attCount = (s.attendanceDates || []).length;
+      const streak = calcSimpleStreak(s.attendanceDates || []);
+      const myLogs = examLogs.filter((lg) => lg.studentId === s.id);
+      const myMistakes = mistakeBook[s.id] || [];
+      const fixedMistakes = myMistakes.filter((m) => m.status === 'mastered').length;
+      const myTheory = theoryLogs.filter((lg) => lg.studentId === s.id).length;
+
+      let progressDelta = 0;
+      if (myLogs.length >= 2) {
+        const latest = Number(myLogs[0].score || 0);
+        const oldest = Number(myLogs[myLogs.length - 1].score || 0);
+        progressDelta = Math.max(0, Number((latest - oldest).toFixed(2)));
+      } else {
+        const best = Number(s.bestLessonScore || 0);
+        const avg = Number(s.avgScore || 0);
+        progressDelta = best > avg ? Number((best - avg).toFixed(2)) : 0;
+      }
+
+      const effortScore = Number(s.completedCount || 0) * 3 + fixedMistakes * 5 + myTheory * 2 + myLogs.length * 2;
+      const bestScore = Number(s.bestLessonScore || s.avgScore || 0);
+      const bestSec = Number(s.bestLessonTimeSec || 9999);
+
+      return {
+        student: s,
+        scoreXp,
+        periodPts,
+        avgScore: Number(s.avgScore || 0),
+        attCount,
+        streak,
+        progressDelta,
+        effortScore,
+        fixedMistakes,
+        completedCount: Number(s.completedCount || 0),
+        bestScore,
+        bestSec
+      };
+    });
+
+    const pickTop = (sorter, preferDistinctFrom = new Set()) => {
+      if (!enriched.length) return null;
+      const sorted = [...enriched].sort(sorter);
+      const distinct = sorted.find((x) => !preferDistinctFrom.has(x.student.id));
+      return distinct || sorted[0];
+    };
+
+    const usedIds = new Set();
+
+    // 1. TOP MASTER — Kết quả học tập xuất sắc
+    const master = pickTop((a, b) => b.scoreXp - a.scoreXp || b.avgScore - a.avgScore);
+    if (master) usedIds.add(master.student.id);
+
+    // 2. TOP CHUYÊN CẦN — Duy trì học tập đều đặn
+    const diligent = pickTop((a, b) => b.streak - a.streak || b.attCount - a.attCount || b.scoreXp - a.scoreXp, usedIds);
+    if (diligent) usedIds.add(diligent.student.id);
+
+    // 3. TOP BỨT PHÁ — Có mức tiến bộ nổi bật
+    const breakthrough = pickTop(
+      (a, b) => b.progressDelta - a.progressDelta || b.bestScore - a.bestScore || b.effortScore - a.effortScore,
+      usedIds
+    );
+    if (breakthrough) usedIds.add(breakthrough.student.id);
+
+    // 4. TOP NỖ LỰC — Tích cực luyện tập và sửa lỗi
+    const effort = pickTop(
+      (a, b) => b.effortScore - a.effortScore || b.fixedMistakes - a.fixedMistakes || b.completedCount - a.completedCount,
+      usedIds
+    );
+    if (effort) usedIds.add(effort.student.id);
+
+    // 5. TOP TỐC ĐỘ — Hoàn thành nhanh với độ chính xác cao
+    const speedPool = enriched.filter((x) => x.bestScore >= 6.5 && x.bestSec < 9000);
+    const speedSorted = (speedPool.length ? speedPool : enriched).sort(
+      (a, b) => a.bestSec - b.bestSec || b.bestScore - a.bestScore
+    );
+    const speed = speedSorted.find((x) => !usedIds.has(x.student.id)) || speedSorted[0] || null;
+
+    // 6. LỚP HỌC XUẤT SẮC — Tỉ lệ hoàn thành nhiệm vụ cao
+    const classList = calcClassCompetition(state);
+    const bestClass =
+      classFilter !== 'ALL'
+        ? classList.find((c) => c.className === classFilter) || classList[0]
+        : classList[0] || null;
+
+    return [
+      {
+        id: 'top_master',
+        title: 'TOP MASTER',
+        criteria: 'Kết quả học tập xuất sắc',
+        tone: 'gold',
+        winnerName: master ? master.student.name : 'Chưa có dữ liệu',
+        winnerSub: master ? `Lớp ${master.student.className}` : '—',
+        metricText: master ? `${master.scoreXp.toLocaleString('vi-VN')} XP · ĐTB ${master.avgScore}đ` : 'Đang cập nhật'
+      },
+      {
+        id: 'top_diligent',
+        title: 'TOP CHUYÊN CẦN',
+        criteria: 'Duy trì học tập đều đặn',
+        tone: 'orange',
+        winnerName: diligent ? diligent.student.name : 'Chưa có dữ liệu',
+        winnerSub: diligent ? `Lớp ${diligent.student.className}` : '—',
+        metricText: diligent ? `Chuỗi ${diligent.streak} ngày · ${diligent.attCount} ngày học` : 'Đang cập nhật'
+      },
+      {
+        id: 'top_breakthrough',
+        title: 'TOP BỨT PHÁ',
+        criteria: 'Có mức tiến bộ nổi bật',
+        tone: 'blue',
+        winnerName: breakthrough ? breakthrough.student.name : 'Chưa có dữ liệu',
+        winnerSub: breakthrough ? `Lớp ${breakthrough.student.className}` : '—',
+        metricText: breakthrough
+          ? breakthrough.progressDelta > 0
+            ? `Tiến bộ +${breakthrough.progressDelta.toFixed(1).replace('.', ',')}đ · Cao nhất ${breakthrough.bestScore}đ`
+            : `Đạt ${breakthrough.bestScore}đ · Bứt phá tích cực`
+          : 'Đang cập nhật'
+      },
+      {
+        id: 'top_effort',
+        title: 'TOP NỖ LỰC',
+        criteria: 'Tích cực luyện tập và sửa lỗi',
+        tone: 'teal',
+        winnerName: effort ? effort.student.name : 'Chưa có dữ liệu',
+        winnerSub: effort ? `Lớp ${effort.student.className}` : '—',
+        metricText: effort
+          ? `${effort.completedCount} bài luyện${effort.fixedMistakes ? ` · Sửa ${effort.fixedMistakes} lỗi` : ' · Rèn luyện bền bỉ'}`
+          : 'Đang cập nhật'
+      },
+      {
+        id: 'top_speed',
+        title: 'TOP TỐC ĐỘ',
+        criteria: 'Hoàn thành nhanh với độ chính xác cao',
+        tone: 'purple',
+        winnerName: speed ? speed.student.name : 'Chưa có dữ liệu',
+        winnerSub: speed ? `Lớp ${speed.student.className}` : '—',
+        metricText: speed
+          ? speed.bestSec < 9000
+            ? `${Math.floor(speed.bestSec / 60)}p ${speed.bestSec % 60}s · ${speed.bestScore}đ`
+            : `Đạt ${speed.bestScore}đ · Xử lí nhanh`
+          : 'Đang cập nhật'
+      },
+      {
+        id: 'top_class',
+        title: 'LỚP HỌC XUẤT SẮC',
+        criteria: 'Tỉ lệ hoàn thành nhiệm vụ cao',
+        tone: 'emerald',
+        winnerName: bestClass ? `Tập thể lớp ${bestClass.className}` : 'Chưa có lớp',
+        winnerSub: bestClass ? `Sĩ số ${bestClass.memberCount} học sinh` : '—',
+        metricText: bestClass
+          ? bestClass.insufficientData
+            ? `Sẵn sàng thi đua (${bestClass.memberCount} HS)`
+            : `Hoàn thành ${bestClass.onTimeRate}% · Chỉ số ${bestClass.totalIndex}/100`
+          : 'Đang cập nhật'
+      }
+    ];
+  }
+
   // ==================== 5. MISTAKE BOOK (SPACED REPETITION 1 -> 3 -> 7 DAYS) ====================
   function recordMistakes(state, studentId, wrongItems, dateOverride = null) {
     ensureV2State(state);
@@ -789,6 +971,7 @@ window.GeoV2Core = (function () {
     grantXpEvent,
     getStudentXpSummary,
     calcClassCompetition,
+    computeHonorAwards,
     recordMistakes,
     reviewMistakeResult,
     validateExcelImportRows,

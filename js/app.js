@@ -5343,6 +5343,54 @@
     }
   }
 
+  const HONOR_CATEGORY_ICONS = {
+    top_master: `<svg viewBox="0 0 44 44" fill="none">
+      <circle cx="22" cy="22" r="20" fill="#FEF3C7"/>
+      <path d="M9 28L12 14L18.5 20.5L22 11L25.5 20.5L32 14L35 28H9Z" fill="#F59E0B" stroke="#92400E" stroke-width="2" stroke-linejoin="round"/>
+      <rect x="9" y="28" width="26" height="4.5" rx="2" fill="#D97706" stroke="#92400E" stroke-width="1.8"/>
+      <circle cx="22" cy="11" r="2.2" fill="#FDE047" stroke="#92400E" stroke-width="1.4"/>
+      <circle cx="12" cy="14" r="1.9" fill="#34D399" stroke="#065F46" stroke-width="1.3"/>
+      <circle cx="32" cy="14" r="1.9" fill="#38BDF8" stroke="#075985" stroke-width="1.3"/>
+      <circle cx="22" cy="23.5" r="2" fill="#FFFBEB"/>
+    </svg>`,
+    top_diligent: `<svg viewBox="0 0 44 44" fill="none">
+      <circle cx="22" cy="22" r="20" fill="#FFEDD5"/>
+      <path d="M22.5 8C24.5 14.5 16.5 18 16.5 25C16.5 29.7 20 33.5 24.5 33.5C29 33.5 32.5 29.7 32.5 25C32.5 20.4 29.7 16.5 27.5 13.8C26 17.3 23.3 17.3 23.3 13.5C23.3 11.4 23 9.7 22.5 8Z" fill="#F97316" stroke="#9A3412" stroke-width="2" stroke-linejoin="round"/>
+      <path d="M24.2 21.5C23 24 21.2 25.5 21.2 28C21.2 29.8 22.6 31.2 24.4 31.2C26.2 31.2 27.6 29.8 27.6 28C27.6 25.7 26.2 23.8 24.2 21.5Z" fill="#FDE047"/>
+      <circle cx="13.5" cy="14.5" r="4" fill="#FFFFFF" stroke="#EA580C" stroke-width="1.8"/>
+      <path d="M12 14.5L13.1 15.6L15.3 13.3" stroke="#16A34A" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`,
+    top_breakthrough: `<svg viewBox="0 0 44 44" fill="none">
+      <circle cx="22" cy="22" r="20" fill="#DBEAFE"/>
+      <path d="M28.5 9.5C32.5 9.5 34.5 11.5 34.5 15.5C31.5 21 26.5 26 20.5 29L15 23.5C18 17.5 23 12.5 28.5 9.5Z" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="2" stroke-linejoin="round"/>
+      <circle cx="26.5" cy="17.5" r="3" fill="#38BDF8" stroke="#1D4ED8" stroke-width="1.7"/>
+      <path d="M15 23.5L10.5 24.8L13.8 18.8M20.5 29L19.2 33.5L25.2 30.2" fill="#F59E0B" stroke="#B45309" stroke-width="1.6" stroke-linejoin="round"/>
+      <path d="M10.5 33.5L15.5 28.5" stroke="#EF4444" stroke-width="2.6" stroke-linecap="round"/>
+      <path d="M10 15L13 12L15 14L19 10" stroke="#16A34A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`,
+    top_effort: `<svg viewBox="0 0 44 44" fill="none">
+      <circle cx="22" cy="22" r="20" fill="#CCFBF1"/>
+      <path d="M22 8L34 13V22.5C34 29.8 28.8 35.2 22 37.5C15.2 35.2 10 29.8 10 22.5V13L22 8Z" fill="#FFFFFF" stroke="#0F766E" stroke-width="2.1" stroke-linejoin="round"/>
+      <path d="M22 12L30 15.3V22.2C30 27.5 26.5 31.6 22 33.4C17.5 31.6 14 27.5 14 22.2V15.3L22 12Z" fill="#14B8A6" fill-opacity="0.22"/>
+      <path d="M17.2 22.4L20.5 25.8L27.5 18.6" stroke="#047857" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M35 10L36 12L38 13L36 14L35 16L34 14L32 13L34 12L35 10Z" fill="#F59E0B"/>
+    </svg>`,
+    top_speed: `<svg viewBox="0 0 44 44" fill="none">
+      <circle cx="22" cy="22" r="20" fill="#EDE9FE"/>
+      <circle cx="22" cy="24" r="11.5" fill="#FFFFFF" stroke="#6D28D9" stroke-width="2.2"/>
+      <path d="M18.5 9.5H25.5M22 9.5V12.5" stroke="#6D28D9" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M23.8 16.8L18.5 24.5H22.5L20.7 31.2L26.2 23.2H22.2L23.8 16.8Z" fill="#FACC15" stroke="#B45309" stroke-width="1.5" stroke-linejoin="round"/>
+      <path d="M9.5 18H13M8 22.5H11.5" stroke="#7C3AED" stroke-width="2" stroke-linecap="round"/>
+    </svg>`,
+    top_class: `<svg viewBox="0 0 44 44" fill="none">
+      <circle cx="22" cy="22" r="20" fill="#DCFCE7"/>
+      <path d="M14 11H30V19C30 23.4 26.4 27 22 27C17.6 27 14 23.4 14 19V11Z" fill="#FBBF24" stroke="#92400E" stroke-width="2" stroke-linejoin="round"/>
+      <path d="M14 14H10.5C10.5 17.5 12 19.5 14 19.5M30 14H33.5C33.5 17.5 32 19.5 30 19.5" stroke="#B45309" stroke-width="2" stroke-linecap="round"/>
+      <path d="M22 27V32M16 33.5H28" stroke="#047857" stroke-width="2.4" stroke-linecap="round"/>
+      <path d="M22 14.2L23.3 16.9L26.2 17.3L24.1 19.3L24.6 22.2L22 20.8L19.4 22.2L19.9 19.3L17.8 17.3L20.7 16.9L22 14.2Z" fill="#FFFFFF"/>
+    </svg>`
+  };
+
   function renderThiDuaShowcase(cur) {
     const st = Store.getState();
     // 1. Thử thách học tập trong trang Thi đua (render trực tiếp kèm đầy đủ sự kiện nút bấm)
@@ -5351,39 +5399,305 @@
       renderHomeMissionBoard(tdBoard);
     }
 
-    // 2. Bục Vinh danh Top 3 Học sinh xuất sắc tuần
+    // 2. 6 Hạng mục Vinh danh Đa chiều + Nút tự tạo ảnh Vinh danh chia sẻ nhóm lớp
     const honorStage = $('#thiDuaHonorStage');
-    if (honorStage) {
-      const top3 = [...st.students]
-        .sort((a, b) => b.weeklyPoints - a.weeklyPoints)
-        .slice(0, 3);
-      const medals = ['🥇 Hạng Nhất Tuần', '🥈 Hạng Nhì Tuần', '🥉 Hạng Ba Tuần'];
+    if (honorStage && window.GeoV2Core && window.GeoV2Core.computeHonorAwards) {
+      const period = ui.honorPeriod || 'week';
+      const clsFilter = ui.honorClass || 'ALL';
+      const classes = Store.getUniqueClasses();
+      const awards = window.GeoV2Core.computeHonorAwards(st, { period, classFilter: clsFilter });
+
       honorStage.innerHTML = `
-        <div class="card-head wrap-head">
+        <div class="honor6-header">
           <div>
-            <h3>🌟 Bảng Vinh danh Học sinh xuất sắc tuần này</h3>
-            <p class="muted small">Ghi nhận các gương mặt dẫn đầu về điểm tích lũy và chuỗi chuyên cần.</p>
+            <span class="sa-flib-eyebrow">🌟 VINH DANH ĐA CHIỀU · TẠO ĐỘNG LỰC CHO MỌI HỌC SINH</span>
+            <h3>6 Hạng mục Vinh danh ${period === 'month' ? 'Cuối Tháng' : 'Cuối Tuần'}</h3>
+            <p class="muted small">Không chỉ vinh danh điểm cao nhất — ghi nhận cả sự <strong>chuyên cần</strong>, <strong>bứt phá</strong>, <strong>nỗ lực sửa lỗi</strong>, <strong>tốc độ</strong> và <strong>tập thể lớp</strong>.</p>
           </div>
-          <span class="pill-soft grade-pill-10">Tuần hiện tại</span>
+          <div class="honor6-controls">
+            <div class="mode-switch" id="honorPeriodTabs">
+              <button type="button" class="mode-btn ${period === 'week' ? 'active' : ''}" data-hperiod="week">Tuần này</button>
+              <button type="button" class="mode-btn ${period === 'month' ? 'active' : ''}" data-hperiod="month">Tháng này</button>
+            </div>
+            <select id="honorClassSelect" class="select-input" style="width:auto;min-width:196px;height:38px;white-space:nowrap;" aria-label="Lọc lớp vinh danh">
+              <option value="ALL" ${clsFilter === 'ALL' ? 'selected' : ''}>Toàn trường (${classes.length} lớp)</option>
+              ${classes.map((c) => `<option value="${esc(c)}" ${clsFilter === c ? 'selected' : ''}>Lớp ${esc(c)}</option>`).join('')}
+            </select>
+            <button type="button" class="btn btn-orange btn-sm" id="openHonorPosterBtn">🖼️ Tạo ảnh Vinh danh</button>
+          </div>
         </div>
-        <div class="td-honor-podium">
-          ${top3
+
+        <div class="honor6-grid">
+          ${awards
             .map(
-              (s, idx) => `
-              <div class="td-podium-card ${idx === 0 ? 'rank-1' : ''}">
-                <div class="td-podium-rank">${medals[idx]}</div>
-                <h4>${esc(s.name)}</h4>
-                <div class="muted small" style="margin-bottom:8px;">Lớp <strong>${esc(s.className)}</strong></div>
-                <div style="display:flex;justify-content:center;gap:12px;font-size:0.84rem;">
-                  <span><strong>${s.weeklyPoints}</strong> điểm tuần</span>
-                  <span>🔥 <strong>${Store.calcStreak(s.attendanceDates)}</strong> ngày</span>
-                  <span>ĐTB <strong>${s.avgScore}</strong></span>
+              (a) => `
+              <article class="honor6-card htone-${esc(a.tone)}">
+                <div class="honor6-top">
+                  <span class="honor6-ico" aria-hidden="true">${HONOR_CATEGORY_ICONS[a.id] || ''}</span>
+                  <div>
+                    <h4>${esc(a.title)}</h4>
+                    <span class="honor6-crit">${esc(a.criteria)}</span>
+                  </div>
                 </div>
-              </div>`
+                <div class="honor6-winner">
+                  <strong>${esc(a.winnerName)}</strong>
+                  <span class="honor6-sub">${esc(a.winnerSub)}</span>
+                </div>
+                <div class="honor6-metric">${esc(a.metricText)}</div>
+              </article>`
             )
             .join('')}
         </div>`;
+
+      $$('[data-hperiod]', honorStage).forEach((btn) => {
+        btn.addEventListener('click', () => {
+          ui.honorPeriod = btn.dataset.hperiod;
+          renderThiDuaShowcase(cur);
+        });
+      });
+      $('#honorClassSelect', honorStage)?.addEventListener('change', (e) => {
+        ui.honorClass = e.target.value;
+        renderThiDuaShowcase(cur);
+      });
+      $('#openHonorPosterBtn', honorStage)?.addEventListener('click', () => {
+        openHonorPosterModal(ui.honorPeriod || 'week', ui.honorClass || 'ALL');
+      });
     }
+  }
+
+  // ==================== TỰ ĐỘNG TẠO ẢNH VINH DANH PNG (1200x1500) GỬI NHÓM LỚP ====================
+  function drawRoundedRect(ctx, x, y, w, h, r) {
+    const rad = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rad);
+    ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.arcTo(x, y + h, x, y, rad);
+    ctx.arcTo(x, y, x + w, y, rad);
+    ctx.closePath();
+  }
+
+  function drawStar(ctx, cx, cy, spikes, outerR, innerR, fill) {
+    let rot = (Math.PI / 2) * 3;
+    const step = Math.PI / spikes;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - outerR);
+    for (let i = 0; i < spikes; i++) {
+      ctx.lineTo(cx + Math.cos(rot) * outerR, cy + Math.sin(rot) * outerR);
+      rot += step;
+      ctx.lineTo(cx + Math.cos(rot) * innerR, cy + Math.sin(rot) * innerR);
+      rot += step;
+    }
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+  }
+
+  function renderHonorPosterCanvas(period = 'week', classFilter = 'ALL') {
+    const canvas = $('#honorPosterCanvas');
+    if (!canvas || !window.GeoV2Core) return;
+    const ctx = canvas.getContext('2d');
+    const st = Store.getState();
+    const W = 1200;
+    const H = 1500;
+    canvas.width = W;
+    canvas.height = H;
+
+    // 1. Soft light background
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+    bgGrad.addColorStop(0, '#f0fdf9');
+    bgGrad.addColorStop(1, '#f8fafc');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    // 2. Festive Emerald-Teal Top Banner
+    const headGrad = ctx.createLinearGradient(0, 0, W, 250);
+    headGrad.addColorStop(0, '#065f46');
+    headGrad.addColorStop(0.55, '#047868');
+    headGrad.addColorStop(1, '#0f766e');
+    drawRoundedRect(ctx, 36, 32, W - 72, 210, 28);
+    ctx.fillStyle = headGrad;
+    ctx.fill();
+
+    // Decorative subtle gold stars
+    drawStar(ctx, 110, 95, 5, 16, 7, 'rgba(253, 224, 71, 0.35)');
+    drawStar(ctx, 1090, 95, 5, 18, 8, 'rgba(253, 224, 71, 0.35)');
+    drawStar(ctx, 165, 195, 5, 10, 4, 'rgba(255, 255, 255, 0.25)');
+    drawStar(ctx, 1035, 195, 5, 10, 4, 'rgba(255, 255, 255, 0.25)');
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#fde68a';
+    ctx.font = '800 22px "Be Vietnam Pro", Arial, sans-serif';
+    ctx.fillText('GEO MASTER 2027 · HỆ THỐNG ÔN THI TỐT NGHIỆP THPT MÔN ĐỊA LÍ', W / 2, 86);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 48px "Be Vietnam Pro", Arial, sans-serif';
+    ctx.fillText(period === 'month' ? 'BẢNG VÀNG VINH DANH CUỐI THÁNG' : 'BẢNG VÀNG VINH DANH CUỐI TUẦN', W / 2, 150);
+
+    const scopeLabel = classFilter && classFilter !== 'ALL' ? `Lớp ${classFilter}` : `Toàn trường (${Store.getUniqueClasses().length} lớp)`;
+    const todayVN = formatDateVN(window.GeoV2Core.getVietnamDate());
+    ctx.fillStyle = '#d1fae5';
+    ctx.font = '600 24px "Be Vietnam Pro", Arial, sans-serif';
+    ctx.fillText(`${scopeLabel}  •  Cập nhật ngày ${todayVN}`, W / 2, 202);
+
+    // 3. Top 3 Podium (2 - 1 - 3)
+    const pool = (st.students || []).filter((s) => classFilter === 'ALL' || s.className === classFilter);
+    const sorted = [...pool].sort((a, b) => {
+      const va = period === 'month' ? (a.monthlyPoints || 0) : (a.weeklyPoints || 0);
+      const vb = period === 'month' ? (b.monthlyPoints || 0) : (b.weeklyPoints || 0);
+      return vb - va || (b.avgScore || 0) - (a.avgScore || 0);
+    });
+    const top3 = [sorted[1] || sorted[0], sorted[0], sorted[2] || sorted[0]];
+
+    drawRoundedRect(ctx, 36, 268, W - 72, 390, 24);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.strokeStyle = '#d1fae5';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '800 26px "Be Vietnam Pro", Arial, sans-serif';
+    ctx.fillText('BỤC VINH DANH TOP 3 BẢNG VÀNG', W / 2, 314);
+
+    const slots = [
+      { rank: 2, x: 105, w: 295, blockY: 510, blockH: 120, color: '#94a3b8', avBg: '#e2e8f0', avTxt: '#334155', item: top3[0] },
+      { rank: 1, x: 430, w: 340, blockY: 462, blockH: 168, color: '#eab308', avBg: '#fef3c7', avTxt: '#b45309', item: top3[1] },
+      { rank: 3, x: 800, w: 295, blockY: 530, blockH: 100, color: '#c28550', avBg: '#ffedd5', avTxt: '#9a3412', item: top3[2] }
+    ];
+
+    slots.forEach((sl) => {
+      const cx = sl.x + sl.w / 2;
+      // Podium block
+      drawRoundedRect(ctx, sl.x, sl.blockY, sl.w, sl.blockH, 16);
+      ctx.fillStyle = sl.color;
+      ctx.fill();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 44px "Be Vietnam Pro", Arial, sans-serif';
+      ctx.fillText(String(sl.rank), cx, sl.blockY + sl.blockH / 2 + 16);
+
+      // Avatar circle
+      const avY = sl.blockY - 94;
+      ctx.beginPath();
+      ctx.arc(cx, avY, 34, 0, Math.PI * 2);
+      ctx.fillStyle = sl.avBg;
+      ctx.fill();
+      ctx.strokeStyle = sl.color;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      if (sl.rank === 1) {
+        drawStar(ctx, cx, avY - 48, 5, 14, 6, '#eab308');
+      }
+
+      ctx.fillStyle = sl.avTxt;
+      ctx.font = '800 22px "Be Vietnam Pro", Arial, sans-serif';
+      ctx.fillText(sl.item ? initials(sl.item.name) : '--', cx, avY + 8);
+
+      // Name & score
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '800 22px "Be Vietnam Pro", Arial, sans-serif';
+      const nm = sl.item ? sl.item.name : 'Đang cập nhật';
+      ctx.fillText(nm.length > 22 ? nm.slice(0, 21) + '…' : nm, cx, sl.blockY - 34);
+
+      const pts = sl.item ? (period === 'month' ? sl.item.monthlyPoints : sl.item.weeklyPoints) : 0;
+      ctx.fillStyle = '#64748b';
+      ctx.font = '700 18px "Be Vietnam Pro", Arial, sans-serif';
+      ctx.fillText(sl.item ? `${sl.item.className} · ${pts} XP` : '', cx, sl.blockY - 10);
+    });
+
+    // 4. 6 Multi-dimensional Honor Awards (2 columns x 3 rows)
+    ctx.fillStyle = '#047868';
+    ctx.font = '800 28px "Be Vietnam Pro", Arial, sans-serif';
+    ctx.fillText('6 HẠNG MỤC VINH DANH ĐA CHIỀU', W / 2, 712);
+
+    const awards = window.GeoV2Core.computeHonorAwards(st, { period, classFilter });
+    const toneColors = {
+      gold: { accent: '#d97706', bg: '#fffbeb', border: '#fcd34d' },
+      orange: { accent: '#ea580c', bg: '#fff7ed', border: '#fdba74' },
+      blue: { accent: '#2563eb', bg: '#eff6ff', border: '#93c5fd' },
+      teal: { accent: '#0f766e', bg: '#f0fdfa', border: '#5eead4' },
+      purple: { accent: '#7c3aed', bg: '#f5f3ff', border: '#c4b5fd' },
+      emerald: { accent: '#15803d', bg: '#f0fdf4', border: '#86efac' }
+    };
+
+    const cardW = 550;
+    const cardH = 195;
+    const gapX = 28;
+    const gapY = 22;
+    const startX = 36;
+    const startY = 740;
+
+    awards.forEach((a, i) => {
+      const col = i % 2;
+      const row = Math.floor(i / 2);
+      const x = startX + col * (cardW + gapX);
+      const y = startY + row * (cardH + gapY);
+      const pal = toneColors[a.tone] || toneColors.teal;
+
+      drawRoundedRect(ctx, x, y, cardW, cardH, 20);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.strokeStyle = pal.border;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      // Left color stripe pill
+      drawRoundedRect(ctx, x + 18, y + 18, 12, cardH - 36, 6);
+      ctx.fillStyle = pal.accent;
+      ctx.fill();
+
+      ctx.textAlign = 'left';
+      // Category pill
+      ctx.fillStyle = pal.accent;
+      ctx.font = '800 21px "Be Vietnam Pro", Arial, sans-serif';
+      ctx.fillText(a.title, x + 46, y + 48);
+
+      ctx.fillStyle = '#64748b';
+      ctx.font = '600 17px "Be Vietnam Pro", Arial, sans-serif';
+      ctx.fillText(a.criteria, x + 46, y + 76);
+
+      // Winner name
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '800 28px "Be Vietnam Pro", Arial, sans-serif';
+      const wName = a.winnerName.length > 26 ? a.winnerName.slice(0, 25) + '…' : a.winnerName;
+      ctx.fillText(wName, x + 46, y + 124);
+
+      // Sub + Metric
+      ctx.fillStyle = '#047868';
+      ctx.font = '700 19px "Be Vietnam Pro", Arial, sans-serif';
+      ctx.fillText(`${a.winnerSub}  ·  ${a.metricText}`, x + 46, y + 162);
+
+      // Decorative badge star on top right
+      drawStar(ctx, x + cardW - 40, y + 42, 5, 16, 7, pal.accent);
+    });
+
+    // 5. Footer signature
+    drawRoundedRect(ctx, 36, 1396, W - 72, 72, 16);
+    ctx.fillStyle = '#0f172a';
+    ctx.fill();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '700 21px "Be Vietnam Pro", Arial, sans-serif';
+    ctx.fillText('© Nguyễn Thị Ngọc Trâm – GV Địa lí TT GDNN GDTX Trung Mỹ Tây  •  GEO MASTER 2027', W / 2, 1440);
+  }
+
+  function openHonorPosterModal(period = 'week', classFilter = 'ALL') {
+    const modal = $('#honorPosterModal');
+    if (!modal) return;
+    ui.hpPeriod = period === 'month' ? 'month' : 'week';
+    ui.hpClass = classFilter || 'ALL';
+
+    const sel = $('#hpClassFilter');
+    if (sel) {
+      const classes = Store.getUniqueClasses();
+      sel.innerHTML = `<option value="ALL">Toàn trường (${classes.length} lớp)</option>` + classes.map((c) => `<option value="${esc(c)}">Lớp ${esc(c)}</option>`).join('');
+      sel.value = ui.hpClass;
+    }
+    $$('#hpPeriodSwitch .mode-btn').forEach((b) => b.classList.toggle('active', b.dataset.hpPeriod === ui.hpPeriod));
+    modal.classList.remove('hidden');
+    renderHonorPosterCanvas(ui.hpPeriod, ui.hpClass);
   }
 
   const BADGE_VISUALS = {
@@ -5645,10 +5959,10 @@
       desc = 'Tiêu chí: Điểm cao nhất + thời gian nhanh nhất sau mỗi bài luyện.';
       sorted.sort((a, b) => b.bestLessonScore - a.bestLessonScore || a.bestLessonTimeSec - b.bestLessonTimeSec);
     } else if (ui.lbTab === 'week') {
-      desc = 'Tiêu chí: Tổng điểm tích lũy từ Thứ 2 → Chủ nhật.';
-      sorted.sort((a, b) => b.weeklyPoints - a.weeklyPoints);
+      desc = 'Tiêu chí: Tổng điểm XP thi đua tích lũy từ Thứ 2 → Chủ nhật.';
+      sorted.sort((a, b) => b.weeklyPoints - a.weeklyPoints || b.avgScore - a.avgScore);
     } else {
-      desc = 'Tiêu chí: Tổng điểm tháng + số bài hoàn thành + chuỗi chuyên cần.';
+      desc = 'Tiêu chí: Tổng điểm XP tháng + số bài hoàn thành + chuỗi chuyên cần.';
       sorted.sort(
         (a, b) =>
           b.monthlyPoints + b.completedCount * 5 + Store.calcStreak(b.attendanceDates) * 2 -
@@ -5656,10 +5970,83 @@
       );
     }
 
+    const formatMetric = (s) => {
+      if (ui.lbTab === 'lesson') {
+        return `${s.bestLessonScore}đ · ${Math.floor((s.bestLessonTimeSec || 0) / 60)}p${(s.bestLessonTimeSec || 0) % 60}s`;
+      }
+      if (ui.lbTab === 'week') return `${(s.weeklyPoints || 0).toLocaleString('vi-VN')} XP`;
+      const mTotal = (s.monthlyPoints || 0) + (s.completedCount || 0) * 5 + Store.calcStreak(s.attendanceDates) * 2;
+      return `${mTotal.toLocaleString('vi-VN')} XP`;
+    };
+
     $('#leaderboardDesc').textContent = desc;
-    $('#leaderboardTableWrap').innerHTML = buildRichLeaderboardHtml(sorted.slice(0, 10), cur, {
-      mode: ui.lbTab,
-      showAccountId: true
+    const top10 = sorted.slice(0, 10);
+    const p1 = top10[0];
+    const p2 = top10[1];
+    const p3 = top10[2];
+    const expanded = Boolean(ui.lbExpanded);
+    const rest = expanded ? top10.slice(3, 10) : top10.slice(3, 5);
+
+    const crownSvg = `<svg viewBox="0 0 32 24" width="28" height="22" fill="none"><path d="M3 19L6 6L12.5 12L16 3L19.5 12L26 6L29 19H3Z" fill="#F59E0B" stroke="#B45309" stroke-width="2" stroke-linejoin="round"/><rect x="4" y="19" width="24" height="3" rx="1.5" fill="#D97706"/></svg>`;
+    const silverMedalSvg = `<svg viewBox="0 0 26 26" width="24" height="24" fill="none"><path d="M8 2L11 10H15L18 2" stroke="#64748B" stroke-width="1.8" stroke-linejoin="round"/><circle cx="13" cy="17" r="7" fill="#E2E8F0" stroke="#64748B" stroke-width="1.8"/><text x="13" y="20" text-anchor="middle" font-size="9" font-weight="800" fill="#475569">2</text></svg>`;
+    const bronzeMedalSvg = `<svg viewBox="0 0 26 26" width="24" height="24" fill="none"><path d="M8 2L11 10H15L18 2" stroke="#B45309" stroke-width="1.8" stroke-linejoin="round"/><circle cx="13" cy="17" r="7" fill="#FFEDD5" stroke="#B45309" stroke-width="1.8"/><text x="13" y="20" text-anchor="middle" font-size="9" font-weight="800" fill="#9A3412">3</text></svg>`;
+    const userAvatarSvg = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.5" r="3.5"/><path d="M5.5 19.5a6.5 6.5 0 0 1 13 0"/></svg>`;
+
+    const podiumCol = (stu, rank, badgeSvg, toneCls) => {
+      if (!stu) return '';
+      const isMe = cur && stu.id === cur.id;
+      return `
+        <div class="gm-podium-col is-${toneCls} ${isMe ? 'is-me' : ''}">
+          <div class="gm-podium-crest" aria-hidden="true">${badgeSvg}</div>
+          <div class="gm-podium-avatar">${esc(initials(stu.name))}</div>
+          <div class="gm-podium-name">${esc(stu.name)}</div>
+          <div class="gm-podium-class">${esc(stu.className)}</div>
+          <div class="gm-podium-xp">${esc(formatMetric(stu))}</div>
+          <div class="gm-podium-block"><span>${rank}</span></div>
+        </div>`;
+    };
+
+    const wrap = $('#leaderboardTableWrap');
+    wrap.innerHTML = `
+      <div class="gm-podium-stage">
+        ${podiumCol(p2, 2, silverMedalSvg, 'silver')}
+        ${podiumCol(p1, 1, crownSvg, 'gold')}
+        ${podiumCol(p3, 3, bronzeMedalSvg, 'bronze')}
+      </div>
+      <div class="gm-rank-list">
+        ${rest
+          .map((s, i) => {
+            const rank = i + 4;
+            const isMe = cur && s.id === cur.id;
+            return `
+              <div class="gm-rank-row ${isMe ? 'is-me' : ''}">
+                <div class="gm-rr-left">
+                  <span class="gm-rr-num">${rank}</span>
+                  <span class="gm-rr-av" aria-hidden="true">${userAvatarSvg}</span>
+                  <div>
+                    <strong>${esc(s.name)}</strong>
+                    <span class="muted small"> · ${esc(s.className)}</span>
+                  </div>
+                </div>
+                <strong class="gm-rr-val">${esc(formatMetric(s))}</strong>
+              </div>`;
+          })
+          .join('')}
+      </div>
+      ${
+        top10.length > 5
+          ? `<div class="gm-rank-more-wrap">
+               <button type="button" class="gm-rank-more-btn" id="gmLbToggleMoreBtn" title="${expanded ? 'Thu gọn Top 5' : 'Xem đủ Top 10'}">
+                 ${expanded ? '↑ Thu gọn Top 5' : '↓ Xem thêm hạng 6–10'}
+               </button>
+             </div>`
+          : ''
+      }
+    `;
+
+    $('#gmLbToggleMoreBtn', wrap)?.addEventListener('click', () => {
+      ui.lbExpanded = !ui.lbExpanded;
+      renderLeaderboard();
     });
   }
 
@@ -7882,12 +8269,58 @@
       });
     });
 
-    // Leaderboard
+    // Leaderboard & Honor Poster Modal
     $$('#leaderboardTabs .mode-btn').forEach((b) => {
       b.addEventListener('click', () => {
         ui.lbTab = b.dataset.lb;
         renderLeaderboard();
       });
+    });
+
+    $('#openHonorPosterFromLbBtn')?.addEventListener('click', () => {
+      openHonorPosterModal(ui.lbTab === 'month' ? 'month' : 'week', ui.honorClass || 'ALL');
+    });
+    $('#closeHonorPosterModal')?.addEventListener('click', () => $('#honorPosterModal')?.classList.add('hidden'));
+    $('#honorPosterModal')?.addEventListener('click', (e) => {
+      if (e.target.id === 'honorPosterModal') $('#honorPosterModal').classList.add('hidden');
+    });
+    $$('#hpPeriodSwitch .mode-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        ui.hpPeriod = b.dataset.hpPeriod;
+        $$('#hpPeriodSwitch .mode-btn').forEach((x) => x.classList.toggle('active', x.dataset.hpPeriod === ui.hpPeriod));
+        renderHonorPosterCanvas(ui.hpPeriod, ui.hpClass || 'ALL');
+      });
+    });
+    $('#hpClassFilter')?.addEventListener('change', (e) => {
+      ui.hpClass = e.target.value;
+      renderHonorPosterCanvas(ui.hpPeriod || 'week', ui.hpClass);
+    });
+    $('#hpDownloadBtn')?.addEventListener('click', () => {
+      const canvas = $('#honorPosterCanvas');
+      if (!canvas) return;
+      const pTag = ui.hpPeriod === 'month' ? 'Thang' : 'Tuan';
+      const cTag = ui.hpClass && ui.hpClass !== 'ALL' ? ui.hpClass : 'ToanTruong';
+      const link = document.createElement('a');
+      link.download = `Bang_Vang_GEO_MASTER_${pTag}_${cTag}.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+      toast('🎉 Đã tải ảnh Vinh danh PNG sắc nét — Cô gửi thẳng vào nhóm lớp Zalo nhé!', 'success');
+    });
+    $('#hpCopyBtn')?.addEventListener('click', () => {
+      const canvas = $('#honorPosterCanvas');
+      if (!canvas) return;
+      if (navigator.clipboard && window.ClipboardItem) {
+        canvas.toBlob(async (blob) => {
+          try {
+            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+            toast('📋 Đã sao chép ảnh Vinh danh! Cô nhấn Ctrl+V dán thẳng vào nhóm lớp Zalo.', 'success');
+          } catch (err) {
+            toast('💡 Trình duyệt chặn chép ảnh trực tiếp — Cô bấm nút "Tải ảnh PNG" bên cạnh nhé!', 'warn');
+          }
+        }, 'image/png');
+      } else {
+        toast('💡 Cô bấm nút "Tải ảnh PNG" bên cạnh để lưu và gửi vào nhóm lớp nhé!', 'warn');
+      }
     });
 
     // V2.0: Lọc khối 10/11/12 & Thư viện công thức Địa lí cho Trả lời ngắn
