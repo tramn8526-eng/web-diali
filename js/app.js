@@ -2347,10 +2347,27 @@
     return { count: matched.length, bestScore: Number(bestScore.toFixed(2)) };
   }
 
+  function handleDeleteUploadedExam(examId, examTitle = '') {
+    if (!examId) return;
+    Store.deleteCustomExam(examId);
+    if (ui.activeCustomExam && ui.activeCustomExam.id === examId) {
+      ui.activeCustomExam = null;
+      ui.mcqList = [];
+      ui.mockTfList = [];
+      ui.mockSaList = [];
+    }
+    toast(`🗑️ Đã xóa đề "${examTitle || 'đã chọn'}"! Cô có thể upload lại đề mới ngay.`, 'warn');
+    renderTeacherExamsBanner();
+    renderFullExamSelector();
+    if (ui.route === 'giao-vien') renderTeacher();
+    else if (ui.route === 'de-thi') renderFullExamPage();
+  }
+
   function renderTeacherExamsBanner() {
     const wrap = $('#teacherExamsBannerWrap');
     if (!wrap) return;
     const st = Store.getState();
+    const isTeacher = st.role === 'teacher';
     const exams = st.customExams || [];
     if (!exams.length) {
       wrap.innerHTML = '';
@@ -2375,10 +2392,13 @@
                 ? `<span class="exam-chip-badge is-done">✓ Đã làm · ${doneInfo.bestScore}đ</span>`
                 : `<span class="exam-chip-badge is-todo">Chưa làm</span>`;
               return `
-              <button class="btn btn-sm exam-chip-btn ${isDone ? 'exam-chip-done' : 'exam-chip-todo'}" data-start-custom-exam="${esc(ex.id)}" type="button">
-                <span>${isDone ? '✅' : '📝'} ${esc(ex.title)} (Địa ${esc(ex.grade)} · ${ex.part1.length}-${ex.part2.length}-${ex.part3.length})</span>
-                ${statusTag}
-              </button>`;
+              <span class="exam-chip-group">
+                <button class="btn btn-sm exam-chip-btn ${isDone ? 'exam-chip-done' : 'exam-chip-todo'}" data-start-custom-exam="${esc(ex.id)}" type="button">
+                  <span>${isDone ? '✅' : '📝'} ${esc(ex.title)} (Địa ${esc(ex.grade)} · ${ex.part1.length}-${ex.part2.length}-${ex.part3.length})</span>
+                  ${statusTag}
+                </button>
+                ${isTeacher ? `<button type="button" class="exam-chip-del-btn" data-banner-del-exam="${esc(ex.id)}" data-banner-del-title="${esc(ex.title)}" title="Xóa đề này để tải lại đề khác">🗑️</button>` : ''}
+              </span>`;
             })
             .join('')}
         </div>
@@ -2389,12 +2409,19 @@
         if (ex) startCustomWordExam(ex, true);
       });
     });
+    $$('[data-banner-del-exam]', wrap).forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handleDeleteUploadedExam(btn.dataset.bannerDelExam, btn.dataset.bannerDelTitle);
+      });
+    });
   }
 
   function renderFullExamSelector() {
     const wrap = $('#fullExamSelectorWrap');
     if (!wrap) return;
     const st = Store.getState();
+    const isTeacher = st.role === 'teacher';
     const exams = st.customExams || [];
     const activeId = ui.activeCustomExam ? ui.activeCustomExam.id : ui.isFullMock ? '__builtin_mock__' : '';
 
@@ -2406,6 +2433,7 @@
         <div class="teacher-exams-head">
           <strong>📚 Danh sách Đề thi trọn bộ 3 phần (${exams.length ? exams.length + ' đề giáo viên đăng' : 'Đề thi thử chuẩn 18–4–6'}):</strong>
           <div class="exam-status-legend">
+            ${isTeacher ? '<button type="button" class="btn btn-outline btn-sm" id="fullExamGotoUploadBtn">⬆️ Upload đề Word mới</button>' : ''}
             <span class="exam-legend-pill is-todo">● Chưa làm</span>
             <span class="exam-legend-pill is-done">✓ Đã làm</span>
           </div>
@@ -2420,10 +2448,13 @@
                 ? `<span class="exam-chip-badge is-done">✓ Đã làm · ${doneInfo.bestScore}đ</span>`
                 : `<span class="exam-chip-badge is-todo">Chưa làm</span>`;
               return `
-              <button class="btn btn-sm exam-chip-btn ${isDone ? 'exam-chip-done' : 'exam-chip-todo'} ${isActive ? 'is-selected-exam' : ''}" data-pick-full-exam="${esc(ex.id)}" type="button">
-                <span>${isDone ? '✅' : '📝'} ${esc(ex.title)} (Địa ${esc(ex.grade)} · ${ex.part1.length}-${ex.part2.length}-${ex.part3.length})</span>
-                ${statusTag}
-              </button>`;
+              <span class="exam-chip-group">
+                <button class="btn btn-sm exam-chip-btn ${isDone ? 'exam-chip-done' : 'exam-chip-todo'} ${isActive ? 'is-selected-exam' : ''}" data-pick-full-exam="${esc(ex.id)}" type="button">
+                  <span>${isDone ? '✅' : '📝'} ${esc(ex.title)} (Địa ${esc(ex.grade)} · ${ex.part1.length}-${ex.part2.length}-${ex.part3.length})</span>
+                  ${statusTag}
+                </button>
+                ${isTeacher ? `<button type="button" class="exam-chip-del-btn" data-full-del-exam="${esc(ex.id)}" data-full-del-title="${esc(ex.title)}" title="Xóa đề này để upload lại đề khác">🗑️ Xóa</button>` : ''}
+              </span>`;
             })
             .join('')}
           ${
@@ -2437,6 +2468,10 @@
         </div>
       </div>`;
 
+    $('#fullExamGotoUploadBtn', wrap)?.addEventListener('click', () => {
+      ui.teacherSub = 'upload-exam';
+      navigate('giao-vien');
+    });
     $$('[data-pick-full-exam]', wrap).forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = btn.dataset.pickFullExam;
@@ -2447,6 +2482,12 @@
           if (ex) startCustomWordExam(ex, true);
         }
         renderFullExamSelector();
+      });
+    });
+    $$('[data-full-del-exam]', wrap).forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handleDeleteUploadedExam(btn.dataset.fullDelExam, btn.dataset.fullDelTitle);
       });
     });
   }
@@ -7743,8 +7784,9 @@
                   <div class="muted small">P1: ${ex.part1.length} TN · P2: ${ex.part2.length} Đ/S · P3: ${ex.part3.length} TLN (4 kí tự)</div>
                 </div>
                 <div class="btn-row">
-                  <button class="btn btn-orange btn-sm" data-run-custom-exam="${esc(ex.id)}" type="button">▶ Thi thử ngay</button>
-                  <button class="btn btn-danger-outline btn-sm" data-del-custom-exam="${esc(ex.id)}" type="button">Xóa</button>
+                  <button class="btn btn-orange btn-sm" data-run-custom-exam="${esc(ex.id)}" type="button">▶ Thi thử</button>
+                  <button class="btn btn-outline btn-sm" data-replace-custom-exam="${esc(ex.id)}" type="button" title="Xóa đề này và chọn file Word đề mới thay thế">🔄 Tải lại đề mới</button>
+                  <button class="btn btn-danger-solid btn-sm" data-del-custom-exam="${esc(ex.id)}" data-del-custom-title="${esc(ex.title)}" type="button">🗑️ Xóa đề</button>
                 </div>
               </div>`
             )
@@ -7762,11 +7804,23 @@
           }
         });
       });
+      $$('[data-replace-custom-exam]', upExWrap).forEach((b) => {
+        b.addEventListener('click', () => {
+          const ex = (Store.getState().customExams || []).find((x) => x.id === b.dataset.replaceCustomExam);
+          if (!ex) return;
+          if ($('#upExamTitle')) $('#upExamTitle').value = ex.title || '';
+          if ($('#upExamGrade') && ex.grade) $('#upExamGrade').value = String(ex.grade);
+          handleDeleteUploadedExam(ex.id, ex.title);
+          const inp = $('#upExamDocxInput');
+          if (inp) {
+            inp.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            inp.focus();
+          }
+        });
+      });
       $$('[data-del-custom-exam]', upExWrap).forEach((b) => {
         b.addEventListener('click', () => {
-          Store.deleteCustomExam(b.dataset.delCustomExam);
-          toast('Đã xóa đề thi.');
-          renderTeacher();
+          handleDeleteUploadedExam(b.dataset.delCustomExam, b.dataset.delCustomTitle || '');
         });
       });
     }
@@ -8897,15 +8951,31 @@
                     <span class="pill-soft grade-pill-12" style="font-size:0.7rem;padding:1px 7px;">${esc(it.kind)}</span>
                     <strong style="margin-left:6px;font-size:0.84rem;">${esc(it.title)}</strong>
                   </div>
-                  <select class="select-input v2-status-sel" data-approve-key="${esc(it.key)}" data-approve-title="${esc(it.title)}" style="width:136px;height:32px;font-size:0.78rem;">
-                    <option value="draft" ${curStatus === 'draft' ? 'selected' : ''}>Nháp</option>
-                    <option value="pending_review" ${curStatus === 'pending_review' ? 'selected' : ''}>Chờ duyệt</option>
-                    <option value="published" ${curStatus === 'published' ? 'selected' : ''}>✅ Xuất bản</option>
-                    <option value="archived" ${curStatus === 'archived' ? 'selected' : ''}>Lưu trữ</option>
-                  </select>
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <select class="select-input v2-status-sel" data-approve-key="${esc(it.key)}" data-approve-title="${esc(it.title)}" style="width:130px;height:32px;font-size:0.78rem;">
+                      <option value="draft" ${curStatus === 'draft' ? 'selected' : ''}>Nháp</option>
+                      <option value="pending_review" ${curStatus === 'pending_review' ? 'selected' : ''}>Chờ duyệt</option>
+                      <option value="published" ${curStatus === 'published' ? 'selected' : ''}>✅ Xuất bản</option>
+                      <option value="archived" ${curStatus === 'archived' ? 'selected' : ''}>Lưu trữ</option>
+                    </select>
+                    <button type="button" class="btn btn-danger-outline btn-sm" data-v2-del-item="${esc(it.key)}" data-v2-del-title="${esc(it.title)}" title="Xóa học liệu / đề thi này">🗑️</button>
+                  </div>
                 </div>`;
             })
             .join('')}</div>`;
+      $$('[data-v2-del-item]', appWrap).forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const key = btn.dataset.v2DelItem || '';
+          const title = btn.dataset.v2DelTitle || '';
+          if (key.startsWith('exam:')) {
+            handleDeleteUploadedExam(key.slice(5), title);
+          } else if (key.startsWith('lesson:')) {
+            Store.deleteCustomLesson(key.slice(7));
+            toast(`🗑️ Đã xóa bài Lý thuyết "${title}".`, 'warn');
+            renderTeacher();
+          }
+        });
+      });
       $$('[data-approve-key]', appWrap).forEach((sel) => {
         sel.addEventListener('change', () => {
           st.contentApprovals[sel.dataset.approveKey] = sel.value;

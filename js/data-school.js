@@ -329,6 +329,8 @@ window.SchoolStore = (function () {
       assignments,
       customLessons: [],
       customExams: [],
+      deletedLessonIds: [],
+      deletedExamIds: [],
       customMcqBank: [],
       customTfBank: [],
       customSaBank: [],
@@ -1038,25 +1040,40 @@ window.SchoolStore = (function () {
 
   function addCustomLesson(lessonObj) {
     if (!Array.isArray(state.customLessons)) state.customLessons = [];
+    if (Array.isArray(state.deletedLessonIds)) {
+      state.deletedLessonIds = state.deletedLessonIds.filter((x) => x !== lessonObj.id);
+    }
     state.customLessons.unshift(lessonObj);
     save();
     return lessonObj;
   }
 
   function deleteCustomLesson(id) {
+    if (!Array.isArray(state.deletedLessonIds)) state.deletedLessonIds = [];
+    if (id && !state.deletedLessonIds.includes(id)) state.deletedLessonIds.push(id);
     state.customLessons = (state.customLessons || []).filter((l) => l.id !== id);
     save();
   }
 
   function addCustomExam(examObj) {
     if (!Array.isArray(state.customExams)) state.customExams = [];
+    if (Array.isArray(state.deletedExamIds)) {
+      state.deletedExamIds = state.deletedExamIds.filter((x) => x !== examObj.id);
+    }
     state.customExams.unshift(examObj);
     save();
     return examObj;
   }
 
   function deleteCustomExam(id) {
+    if (!Array.isArray(state.deletedExamIds)) state.deletedExamIds = [];
+    if (id && !state.deletedExamIds.includes(id)) state.deletedExamIds.push(id);
+    const removed = (state.customExams || []).find((e) => e.id === id);
     state.customExams = (state.customExams || []).filter((e) => e.id !== id);
+    if (state.contentApprovals && id) delete state.contentApprovals['exam:' + id];
+    if (window.GeoV2Core && window.GeoV2Core.appendAuditLog && removed) {
+      window.GeoV2Core.appendAuditLog(state, 'Giáo viên', 'DELETE_EXAM', `Xóa đề thi "${removed.title}"`);
+    }
     save();
   }
 
@@ -1584,17 +1601,23 @@ window.SchoolStore = (function () {
         }
       }
 
-      // 3. Gộp Bài Lý thuyết Word đã tải lên (tránh trùng theo id)
+      // 3. Gộp Bài Lý thuyết Word đã tải lên (bỏ qua bài GV đã chủ động xóa)
       if (hasLessons) {
-        const localMap = new Map((state.customLessons || []).map((l) => [l.id, l]));
-        pub.customLessons.forEach((l) => localMap.set(l.id, l));
+        const delL = new Set(state.deletedLessonIds || []);
+        const localMap = new Map((state.customLessons || []).filter((l) => !delL.has(l.id)).map((l) => [l.id, l]));
+        pub.customLessons.forEach((l) => {
+          if (l && !delL.has(l.id)) localMap.set(l.id, l);
+        });
         state.customLessons = Array.from(localMap.values());
       }
 
-      // 4. Gộp Đề thi Word 18-4-6 & Ngân hàng câu hỏi / Ma trận đã tải lên
+      // 4. Gộp Đề thi Word 18-4-6 & Ngân hàng câu hỏi / Ma trận đã tải lên (bỏ qua đề GV đã chủ động xóa)
       if (hasExams) {
-        const localEx = new Map((state.customExams || []).map((e) => [e.id, e]));
-        pub.customExams.forEach((e) => localEx.set(e.id, e));
+        const delE = new Set(state.deletedExamIds || []);
+        const localEx = new Map((state.customExams || []).filter((e) => !delE.has(e.id)).map((e) => [e.id, e]));
+        pub.customExams.forEach((e) => {
+          if (e && !delE.has(e.id)) localEx.set(e.id, e);
+        });
         state.customExams = Array.from(localEx.values());
       }
       ['customMcqBank', 'customTfBank', 'customSaBank', 'customMatrices'].forEach((k) => {

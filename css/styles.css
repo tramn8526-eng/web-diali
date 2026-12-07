@@ -13573,3 +13573,29 @@ body.exam-lockdown-active .tf-statement-row {
     flex-wrap: nowrap;
   }
 }
+
+.exam-chip-group {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.exam-chip-del-btn {
+  border: 1.5px solid #fca5a5;
+  background: #fef2f2;
+  color: #dc2626;
+  border-radius: 10px;
+  padding: 0 10px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+
+.exam-chip-del-btn:hover {
+  background: #dc2626;
+  border-color: #b91c1c;
+  color: #ffffff;
+}
