@@ -146,6 +146,7 @@ window.GeoV2Core = (function () {
         wrongItems.push({
           id: q.id,
           qType: 'true_false',
+          type: 'dung-sai',
           grade: q.grade || '12',
           topic: q.topic || 'Đúng / Sai',
           stem: q.title || q.stem || 'Câu hỏi Đúng / Sai',
@@ -167,9 +168,12 @@ window.GeoV2Core = (function () {
         wrongItems.push({
           id: q.id,
           qType: 'short_answer',
+          type: 'tra-loi-ngan',
           grade: q.grade || '12',
           topic: q.topic || q.category || 'Trả lời ngắn',
           stem: q.stem,
+          numericAnswer: q.numericAnswer ?? null,
+          studentAnswer: val || '',
           displayAnswer: q.displayAnswer || (q.numericAnswer !== null ? String(q.numericAnswer).replace('.', ',') : ''),
           explanation: (q.steps || []).join(' → ')
         });
@@ -674,7 +678,91 @@ window.GeoV2Core = (function () {
     ];
   }
 
-  // ==================== 5. MISTAKE BOOK (SPACED REPETITION 1 -> 3 -> 7 DAYS) ====================
+  // ==================== 5. SMART MISTAKE BOOK (7 CAUSES + SPACED REPETITION 1 -> 3 -> 7 DAYS) ====================
+  const MISTAKE_CAUSES = [
+    {
+      label: 'Chưa thuộc kiến thức',
+      tone: 'rose',
+      tip: 'Ôn lại ý trọng tâm & Sơ đồ tư duy bài học tương ứng trong Kho kiến thức.'
+    },
+    {
+      label: 'Nhầm lẫn khái niệm',
+      tone: 'purple',
+      tip: 'Ghi chú đối chiếu 2 khái niệm gần nghĩa (VD: cơ cấu vs tốc độ tăng trưởng, nội lực vs ngoại lực).'
+    },
+    {
+      label: 'Đọc sai đề',
+      tone: 'amber',
+      tip: 'Gạch chân từ khóa bẫy ("không đúng", "ngoại trừ", "chủ yếu nhất", "hàng đầu") trước khi chọn đáp án.'
+    },
+    {
+      label: 'Sai công thức',
+      tone: 'blue',
+      tip: 'Tra lại Thư viện 14 Công thức Địa lí để nhớ chắc tử số, mẫu số và công thức quy đổi.'
+    },
+    {
+      label: 'Sai đơn vị',
+      tone: 'orange',
+      tip: 'Kiểm tra kỹ nghìn/triệu/tỉ, tấn → tạ (×10), ‰ → % (÷10), km² → ha (×100) trước khi bấm máy.'
+    },
+    {
+      label: 'Sai cách làm tròn',
+      tone: 'cyan',
+      tip: 'Đọc kỹ yêu cầu làm tròn hàng đơn vị hay 1 chữ số thập phân; chú ý quy tắc phiếu tô tối đa 4 kí tự.'
+    },
+    {
+      label: 'Chưa biết phân tích số liệu',
+      tone: 'teal',
+      tip: 'Thực hành đọc bảng số liệu theo 3 bước: nhận xét tổng quát → so sánh tăng/giảm (hiệu & lần) → rút ra xu hướng.'
+    }
+  ];
+
+  function classifyMistakeReason(w) {
+    if (!w) return 'Chưa thuộc kiến thức';
+    if (w.reason && MISTAKE_CAUSES.some((c) => c.label === w.reason)) return w.reason;
+    const stemLow = String(w.stem || '').toLowerCase();
+    const type = String(w.type || '').toLowerCase();
+
+    // Phân loại thông minh cho Trả lời ngắn có số liệu
+    if (type === 'tra-loi-ngan' || type === 'sa') {
+      const expNum = Number(w.numericAnswer);
+      const parsedStu = normalizeShortAnswer(w.studentAnswer);
+      const stuNum = parsedStu.valid ? parsedStu.numeric : null;
+      if (!Number.isNaN(expNum) && expNum !== 0 && stuNum !== null) {
+        const ratio = Math.abs(stuNum / expNum);
+        if (
+          Math.abs(ratio - 10) < 0.15 ||
+          Math.abs(ratio - 0.1) < 0.015 ||
+          Math.abs(ratio - 100) < 1.5 ||
+          Math.abs(ratio - 0.01) < 0.002 ||
+          Math.abs(ratio - 1000) < 15 ||
+          Math.abs(ratio - 0.001) < 0.0002
+        ) {
+          return 'Sai đơn vị';
+        }
+        const diff = Math.abs(stuNum - expNum);
+        if (diff > 0 && diff <= Math.max(0.6, Math.abs(expNum) * 0.03)) {
+          return 'Sai cách làm tròn';
+        }
+      }
+      if (stemLow.includes('bảng') || stemLow.includes('biểu đồ') || stemLow.includes('nhận xét')) {
+        return 'Chưa biết phân tích số liệu';
+      }
+      return 'Sai công thức';
+    }
+
+    if (stemLow.includes('không đúng') || stemLow.includes('không phải') || stemLow.includes('ngoại trừ') || stemLow.includes('chủ yếu nhất')) {
+      return 'Đọc sai đề';
+    }
+    if (stemLow.includes('bảng số liệu') || stemLow.includes('biểu đồ') || stemLow.includes('cho bảng') || stemLow.includes('tỉ trọng')) {
+      return 'Chưa biết phân tích số liệu';
+    }
+    if (type === 'dung-sai' || type === 'tf') {
+      return 'Nhầm lẫn khái niệm';
+    }
+    return 'Chưa thuộc kiến thức';
+  }
+
   function recordMistakes(state, studentId, wrongItems, dateOverride = null) {
     ensureV2State(state);
     if (!studentId || !Array.isArray(wrongItems) || !wrongItems.length) return;
@@ -685,16 +773,26 @@ window.GeoV2Core = (function () {
     wrongItems.forEach((w) => {
       const idx = list.findIndex((m) => m.id === w.id);
       const nextDate = addDaysIso(today, 1);
+      const autoReason = classifyMistakeReason(w);
       if (idx >= 0) {
-        list[idx].consecutiveCorrect = 0;
-        list[idx].status = 'reviewing';
-        list[idx].nextReviewDate = nextDate;
-        list[idx].lastWrongDate = today;
+        list[idx] = {
+          ...list[idx],
+          ...w,
+          reason: list[idx].reason || autoReason,
+          wrongCount: (list[idx].wrongCount || 1) + 1,
+          consecutiveCorrect: 0,
+          reviewStage: 1,
+          status: 'reviewing',
+          nextReviewDate: nextDate,
+          lastWrongDate: today
+        };
       } else {
         list.unshift({
           ...w,
-          reason: '',
+          reason: autoReason,
+          wrongCount: 1,
           consecutiveCorrect: 0,
+          reviewStage: 1,
           status: 'reviewing',
           nextReviewDate: nextDate,
           lastWrongDate: today
@@ -708,14 +806,17 @@ window.GeoV2Core = (function () {
     const today = dateOverride || getVietnamDate();
     const list = state.mistakeBook[studentId] || [];
     const item = list.find((m) => m.id === questionId);
-    if (!item) return { mastered: false, xpGranted: 0 };
+    if (!item) return { mastered: false, xpGranted: 0, nextIntervalDays: 1, consecutiveCorrect: 0 };
 
     if (isCorrect) {
       const att = recordQualifyingAttendance(state, studentId, 'mistake_review', today);
       item.consecutiveCorrect = (item.consecutiveCorrect || 0) + 1;
-      if (item.consecutiveCorrect >= 2) {
+      item.lastReviewDate = today;
+
+      if (item.consecutiveCorrect >= 3) {
         item.status = 'mastered';
-        item.nextReviewDate = addDaysIso(today, 7);
+        item.reviewStage = 'mastered';
+        item.nextReviewDate = addDaysIso(today, 30);
         const xp = grantXpEvent(state, {
           studentId,
           eventKey: `mistake_fix:${studentId}:${questionId}`,
@@ -724,16 +825,50 @@ window.GeoV2Core = (function () {
           bypassCap: false,
           dateOverride: today
         });
-        return { mastered: true, xpGranted: xp.granted, attendanceXp: att.xpGranted || 0 };
-      } else {
-        item.nextReviewDate = addDaysIso(today, 3);
-        return { mastered: false, xpGranted: 0, attendanceXp: att.xpGranted || 0 };
+        return {
+          mastered: true,
+          xpGranted: xp.granted,
+          attendanceXp: att.xpGranted || 0,
+          nextIntervalDays: 0,
+          consecutiveCorrect: item.consecutiveCorrect
+        };
       }
+      if (item.consecutiveCorrect === 2) {
+        item.status = 'reviewing';
+        item.reviewStage = 7;
+        item.nextReviewDate = addDaysIso(today, 7);
+        return {
+          mastered: false,
+          xpGranted: 0,
+          attendanceXp: att.xpGranted || 0,
+          nextIntervalDays: 7,
+          consecutiveCorrect: 2
+        };
+      }
+      item.status = 'reviewing';
+      item.reviewStage = 3;
+      item.nextReviewDate = addDaysIso(today, 3);
+      return {
+        mastered: false,
+        xpGranted: 0,
+        attendanceXp: att.xpGranted || 0,
+        nextIntervalDays: 3,
+        consecutiveCorrect: 1
+      };
     } else {
       item.consecutiveCorrect = 0;
+      item.reviewStage = 1;
+      item.wrongCount = (item.wrongCount || 1) + 1;
       item.status = 'reviewing';
       item.nextReviewDate = addDaysIso(today, 1);
-      return { mastered: false, xpGranted: 0 };
+      item.lastWrongDate = today;
+      return {
+        mastered: false,
+        xpGranted: 0,
+        attendanceXp: 0,
+        nextIntervalDays: 1,
+        consecutiveCorrect: 0
+      };
     }
   }
 
@@ -972,6 +1107,8 @@ window.GeoV2Core = (function () {
     getStudentXpSummary,
     calcClassCompetition,
     computeHonorAwards,
+    MISTAKE_CAUSES,
+    classifyMistakeReason,
     recordMistakes,
     reviewMistakeResult,
     validateExcelImportRows,

@@ -12004,3 +12004,203 @@ body {
     padding: 12px !important;
   }
 }
+
+/* ==================== SỔ TAY LỖI SAI THÔNG MINH (7 NGUYÊN NHÂN + 1-3-7 NGÀY) ==================== */
+.smb-summary-pills {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.smb-status-tabs {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.smb-causes-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  margin-bottom: 12px;
+}
+
+.smb-advice-banner {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #fffbeb;
+  border: 1.5px solid #fde68a;
+  color: #78350f;
+  font-size: 0.85rem;
+  line-height: 1.48;
+  margin-bottom: 12px;
+}
+
+.smb-empty-box {
+  padding: 18px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1.5px dashed #cbd5e1;
+  text-align: center;
+}
+
+.smb-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.smb-item {
+  border: 1.5px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 14px 16px;
+  background: #ffffff;
+}
+
+.smb-item.is-due {
+  border-color: #fca5a5;
+  background: linear-gradient(180deg, #fffafa 0%, #ffffff 45%);
+}
+
+.smb-item.is-mastered {
+  border-color: #86efac;
+  background: linear-gradient(180deg, #f0fdf4 0%, #ffffff 45%);
+}
+
+.smb-item-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.smb-stepper {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.smb-step {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #64748b;
+  border: 1px solid #e2e8f0;
+}
+
+.smb-step.is-cur {
+  background: #fff7ed;
+  color: #c2410c;
+  border-color: #fdba74;
+}
+
+.smb-step.is-done {
+  background: #ecfdf5;
+  color: #047857;
+  border-color: #6ee7b7;
+}
+
+.smb-arrow {
+  color: #94a3b8;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.smb-stem {
+  margin: 0 0 10px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.48;
+}
+
+.smb-requiz-box {
+  background: #f0fdfa;
+  border: 1.5px solid #99f6e4;
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+
+.smb-requiz-opts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.smb-opt-btn {
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-family: inherit;
+  font-size: 0.85rem;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.smb-opt-btn:hover {
+  border-color: #047868;
+  background: #ecfdf5;
+}
+
+.smb-explain-box {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 0.84rem;
+  color: #1e3a8a;
+  margin-bottom: 10px;
+  line-height: 1.48;
+}
+
+.smb-item-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid #f1f5f9;
+}
+
+.smb-cause-select-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.smb-cause-select-wrap .v2-m-reason {
+  min-width: 205px;
+  height: 34px;
+  font-size: 0.82rem;
+}
+
+.smb-foot-btns {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 720px) {
+  .smb-requiz-opts {
+    grid-template-columns: 1fr;
+  }
+
+  .smb-cause-select-wrap .v2-m-reason {
+    min-width: 170px;
+  }
+}

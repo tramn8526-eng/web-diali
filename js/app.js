@@ -3725,6 +3725,7 @@
     let totalRightStmts = 0;
     let totalStmts = 0;
 
+    const tfWrongItems = [];
     list.forEach((q) => {
       ui.tfGraded[q.id] = true;
       const ansObj = ui.tfAnswers[q.id] || {};
@@ -3732,6 +3733,18 @@
       totalRightStmts += c;
       totalStmts += q.statements.length;
       if (c === 4) perfectAny = true;
+      else {
+        tfWrongItems.push({
+          id: q.id,
+          qType: 'true_false',
+          type: 'dung-sai',
+          grade: q.grade || '12',
+          topic: q.topic || 'Đúng / Sai',
+          stem: q.title || q.stem || 'Câu hỏi Đúng / Sai',
+          statements: q.statements || [],
+          explanation: (q.statements || []).map((s) => `${s.key}) ${s.answer ? 'Đúng' : 'Sai'}: ${s.explain || ''}`).join(' | ')
+        });
+      }
       totalScore += tfScoreForCount(c);
     });
 
@@ -3740,7 +3753,8 @@
     const examTitle = `Bài kiểm tra Đúng / Sai (${ui.tfGrade === 'all' ? 'Tất cả khối' : 'Địa lí ' + ui.tfGrade})`;
     const res = Store.recordPracticeResult(on10, tfElapsed, 'dung-sai', {
       examKey: 'dung-sai-' + ui.tfGrade,
-      examTitle
+      examTitle,
+      wrongItems: tfWrongItems
     });
     if (perfectAny) Store.awardBadge('tfmaster');
 
@@ -4301,16 +4315,33 @@
   function gradeAllShortAnswer() {
     const list = getAllSaQuestions().filter((q) => ui.saCategory === 'all' || q.category === ui.saCategory);
     let right = 0;
+    const saWrongItems = [];
     list.forEach((q) => {
       ui.saGraded[q.id] = true;
-      if (checkShortAnswer(q, ui.saInputs[q.id] || '')) right++;
+      const stuVal = ui.saInputs[q.id] || '';
+      if (checkShortAnswer(q, stuVal)) right++;
+      else {
+        saWrongItems.push({
+          id: q.id,
+          qType: 'short_answer',
+          type: 'tra-loi-ngan',
+          grade: q.grade || '12',
+          topic: q.topic || q.category || 'Trả lời ngắn',
+          stem: q.stem,
+          numericAnswer: q.numericAnswer ?? null,
+          studentAnswer: stuVal,
+          displayAnswer: q.displayAnswer || (q.numericAnswer !== null ? `${String(q.numericAnswer).replace('.', ',')}${q.unit ? ' ' + q.unit : ''}` : (q.acceptedText && q.acceptedText[0]) || ''),
+          explanation: (q.steps || []).join(' → ')
+        });
+      }
     });
     const on10 = list.length ? Number(((right / list.length) * 10).toFixed(2)) : 0;
     const saElapsed = Math.max(10, Math.round((Date.now() - (ui.saStartTime || Date.now())) / 1000));
     const examTitle = `Bài kiểm tra Trả lời ngắn (${ui.saCategory === 'all' ? 'Tất cả dạng bài' : ui.saCategory})`;
     const res = Store.recordPracticeResult(on10, saElapsed, 'tra-loi-ngan', {
       examKey: 'tra-loi-ngan-' + ui.saCategory,
-      examTitle
+      examTitle,
+      wrongItems: saWrongItems
     });
     const sumEl = $('#saScoreSummary');
     sumEl.className = 'score-summary-card';
@@ -5079,93 +5110,257 @@
     if (!wrap || !cur || !window.GeoV2Core) return;
     const st = Store.getState();
     window.GeoV2Core.ensureV2State(st);
+    const today = window.GeoV2Core.getVietnamDate();
     const goal = Number(st.studentGoals[cur.id] || 8);
     const xpInfo = window.GeoV2Core.getStudentXpSummary(st, cur.id);
     const xpPct = Math.min(100, Math.round((xpInfo.todayNormal / Math.max(1, xpInfo.cap)) * 100));
-    const mistakes = (st.mistakeBook[cur.id] || []).filter((m) => m.status !== 'mastered');
-    const masteredCnt = (st.mistakeBook[cur.id] || []).filter((m) => m.status === 'mastered').length;
+
+    const allMistakes = st.mistakeBook[cur.id] || [];
+    const causes = window.GeoV2Core.MISTAKE_CAUSES || [];
+    const activeMistakes = allMistakes.filter((m) => m.status !== 'mastered');
+    const dueMistakes = activeMistakes.filter((m) => !m.nextReviewDate || m.nextReviewDate <= today);
+    const masteredMistakes = allMistakes.filter((m) => m.status === 'mastered');
+
+    const mTab = ui.mistakeTab || 'active'; // 'active' | 'due' | 'mastered' | 'all'
+    const mCauseFilter = ui.mistakeCauseFilter || 'all';
+
+    // Thống kê 7 nguyên nhân sai
+    const causeCounts = {};
+    causes.forEach((c) => (causeCounts[c.label] = 0));
+    activeMistakes.forEach((m) => {
+      const r = m.reason || window.GeoV2Core.classifyMistakeReason(m);
+      if (causeCounts[r] !== undefined) causeCounts[r]++;
+    });
+    const topCause = causes
+      .map((c) => ({ ...c, count: causeCounts[c.label] || 0 }))
+      .sort((a, b) => b.count - a.count)[0];
+
+    const poolByTab =
+      mTab === 'due'
+        ? dueMistakes
+        : mTab === 'mastered'
+        ? masteredMistakes
+        : mTab === 'all'
+        ? allMistakes
+        : activeMistakes;
+
+    const visibleMistakes = poolByTab.filter((m) => {
+      if (mCauseFilter === 'all') return true;
+      const r = m.reason || window.GeoV2Core.classifyMistakeReason(m);
+      return r === mCauseFilter;
+    });
+
     const classComp = window.GeoV2Core.calcClassCompetition(st);
 
+    const buildStepperHtml = (m) => {
+      const cc = Number(m.consecutiveCorrect || 0);
+      const isMastered = m.status === 'mastered' || cc >= 3;
+      const steps = [
+        { label: 'Mốc 1 ngày', done: cc >= 1 || isMastered, cur: !isMastered && cc === 0 },
+        { label: 'Mốc 3 ngày', done: cc >= 2 || isMastered, cur: !isMastered && cc === 1 },
+        { label: 'Mốc 7 ngày', done: isMastered, cur: !isMastered && cc === 2 },
+        { label: '✓ Đã nắm vững', done: isMastered, cur: false }
+      ];
+      return `
+        <div class="smb-stepper" aria-label="Tiến độ ôn lặp ngắt quãng 1-3-7 ngày">
+          ${steps
+            .map(
+              (s, i) => `
+              <span class="smb-step ${s.done ? 'is-done' : s.cur ? 'is-cur' : ''}">${s.done ? '✓ ' : ''}${s.label}</span>
+              ${i < steps.length - 1 ? '<span class="smb-arrow">→</span>' : ''}`
+            )
+            .join('')}
+        </div>`;
+    };
+
     wrap.innerHTML = `
-      <div class="v2-student-grid">
-        <!-- 1. Mục tiêu điểm & Sổ giao dịch XP (Trần 100 XP/ngày) -->
-        <div class="card">
-          <div class="card-head wrap-head">
-            <h3>🎯 Mục tiêu cá nhân &amp; Sổ giao dịch XP</h3>
-            <span class="pill-soft grade-pill-10">Tổng sổ XP: ${xpInfo.totalXp} XP</span>
+      <!-- 1. Mục tiêu điểm & Sổ giao dịch XP (Trần 100 XP/ngày) -->
+      <div class="card" style="margin-bottom:16px;">
+        <div class="card-head wrap-head">
+          <h3>🎯 Mục tiêu cá nhân &amp; Sổ giao dịch XP</h3>
+          <span class="pill-soft grade-pill-10">Tổng sổ XP: ${xpInfo.totalXp} XP</span>
+        </div>
+        <div class="v2-goal-bar">
+          <span class="small muted">Điểm mục tiêu TN THPT:</span>
+          <div class="v2-goal-pills">
+            ${[6, 7, 8, 9.5]
+              .map(
+                (g) =>
+                  `<button class="cat-mini ${goal === g ? 'active' : ''}" data-set-goal="${g}" type="button">${g === 6 ? '5–6đ' : g === 9.5 ? '9–10đ' : g + 'đ'}</button>`
+              )
+              .join('')}
           </div>
-          <div class="v2-goal-bar">
-            <span class="small muted">Điểm mục tiêu TN THPT:</span>
-            <div class="v2-goal-pills">
-              ${[6, 7, 8, 9.5]
-                .map(
-                  (g) =>
-                    `<button class="cat-mini ${goal === g ? 'active' : ''}" data-set-goal="${g}" type="button">${g === 6 ? '5–6đ' : g === 9.5 ? '9–10đ' : g + 'đ'}</button>`
-                )
-                .join('')}
-            </div>
+        </div>
+        <div class="v2-xp-cap-box">
+          <div style="display:flex;justify-content:space-between;font-size:0.8rem;font-weight:800;margin-bottom:5px;">
+            <span>XP thường hôm nay (chống cày ảo)</span>
+            <span style="color:#0f766e;">${xpInfo.todayNormal} / ${xpInfo.cap} XP</span>
           </div>
-          <div class="v2-xp-cap-box">
-            <div style="display:flex;justify-content:space-between;font-size:0.8rem;font-weight:800;margin-bottom:5px;">
-              <span>XP thường hôm nay (chống cày ảo)</span>
-              <span style="color:#0f766e;">${xpInfo.todayNormal} / ${xpInfo.cap} XP</span>
-            </div>
-            <div class="progress-track"><div class="progress-fill high" style="width:${xpPct}%"></div></div>
-            <div class="muted small" style="margin-top:5px;">Quy tắc V2.0: Chuyên cần (+5 XP) chỉ tính khi hoàn thành ≥ 1 nhiệm vụ hợp lệ trong ngày; thưởng chuỗi 7/30 ngày nằm ngoài trần.</div>
+          <div class="progress-track"><div class="progress-fill high" style="width:${xpPct}%"></div></div>
+          <div class="muted small" style="margin-top:5px;">Quy tắc V2.0: Chuyên cần (+5 XP) chỉ tính khi hoàn thành ≥ 1 nhiệm vụ hợp lệ trong ngày; thưởng chuỗi 7/30 ngày nằm ngoài trần.</div>
+        </div>
+        <div class="v2-xp-mini-list">
+          ${
+            xpInfo.entries.length
+              ? xpInfo.entries
+                  .slice(0, 4)
+                  .map((e) => {
+                    const lbl = (window.GeoV2Core && window.GeoV2Core.XP_SOURCE_LABELS && window.GeoV2Core.XP_SOURCE_LABELS[e.sourceType]) || e.sourceType;
+                    return `<div class="v2-xp-row"><span>${esc(lbl)} · ${formatDateVN(e.studyDate)} ${esc(e.time || '')}</span><strong style="color:#15803d;">+${e.xpAmount} XP</strong></div>`;
+                  })
+                  .join('')
+              : '<p class="muted small" style="margin:8px 0 0;">Hoàn thành 1 bài luyện hoặc Đề thi để ghi nhận giao dịch XP minh bạch đầu tiên.</p>'
+          }
+        </div>
+      </div>
+
+      <!-- 2. Sổ tay lỗi sai thông minh (7 nguyên nhân + Ôn lặp 1 -> 3 -> 7 ngày -> Đã nắm vững) -->
+      <div class="card profile-section-anchor smb-card" id="hs-mistakes">
+        <div class="card-head wrap-head" style="margin-bottom:10px;">
+          <div>
+            <span class="sa-flib-eyebrow">🧠 SỔ TAY LỖI SAI THÔNG MINH · LẶP LẠI NGẮT QUÃNG 1 – 3 – 7 NGÀY</span>
+            <h3 style="margin:4px 0 2px;">📕 Sổ tay lỗi sai cá nhân</h3>
+            <p class="muted small">Tự động lưu mọi câu làm sai từ Trắc nghiệm, Đúng – Sai, Trả lời ngắn và Thi thử; phân loại <strong>7 nguyên nhân</strong> &amp; hẹn ôn lại sau <strong>1 ngày → 3 ngày → 7 ngày</strong> đến khi <strong>Đã nắm vững (+15 XP)</strong>.</p>
           </div>
-          <div class="v2-xp-mini-list">
-            ${
-              xpInfo.entries.length
-                ? xpInfo.entries
-                    .slice(0, 4)
-                    .map(
-                      (e) => {
-                        const lbl = (window.GeoV2Core && window.GeoV2Core.XP_SOURCE_LABELS && window.GeoV2Core.XP_SOURCE_LABELS[e.sourceType]) || e.sourceType;
-                        return `<div class="v2-xp-row"><span>${esc(lbl)} · ${formatDateVN(e.studyDate)} ${esc(e.time || '')}</span><strong style="color:#15803d;">+${e.xpAmount} XP</strong></div>`;
-                      }
-                    )
-                    .join('')
-                : '<p class="muted small" style="margin:8px 0 0;">Hoàn thành 1 bài luyện hoặc Đề thi để ghi nhận giao dịch XP minh bạch đầu tiên.</p>'
-            }
+          <div class="smb-summary-pills">
+            <span class="pill-soft" style="background:#fef2f2;color:#dc2626;">🔥 Đến hạn: ${dueMistakes.length}</span>
+            <span class="pill-soft grade-pill-12">📌 Đang ôn: ${activeMistakes.length}</span>
+            <span class="pill-soft grade-pill-10">✅ Nắm vững: ${masteredMistakes.length}</span>
           </div>
         </div>
 
-        <!-- 2. Sổ lỗi sai (Ôn lặp 1 - 3 - 7 ngày) -->
-        <div class="card profile-section-anchor" id="hs-mistakes">
-          <div class="card-head wrap-head">
-            <h3>📕 Sổ tay lỗi sai (Ôn lặp 1 · 3 · 7 ngày)</h3>
-            <span class="pill-soft grade-pill-12">${mistakes.length} cần ôn · ${masteredCnt} đã nắm vững</span>
-          </div>
-          ${
-            !mistakes.length
-              ? '<p class="muted small">🎉 Hiện em chưa có câu sai nào cần ôn lại! Các câu làm sai khi thi sẽ tự động lưu vào đây để ôn lặp sau 1, 3 và 7 ngày.</p>'
-              : `<div class="v2-mistake-list">
-                  ${mistakes
-                    .slice(0, 4)
-                    .map(
-                      (m) => `
-                      <div class="v2-mistake-item">
-                        <div class="v2-m-top">
-                          <span class="pill-soft ${gradePillClass(m.grade || '12')}">${esc(m.topic || 'Địa lí')}</span>
-                          <span class="muted small">Ôn lại: <strong>${formatDateVN(m.nextReviewDate)}</strong> (${m.consecutiveCorrect || 0}/2 lần đúng)</span>
-                        </div>
-                        <p class="v2-m-stem">${esc(m.stem)}</p>
-                        <div class="v2-m-actions">
-                          <select class="select-input v2-m-reason" data-m-reason="${esc(m.id)}" aria-label="Nguyên nhân sai">
-                            <option value="" ${!m.reason ? 'selected' : ''}>Gắn nguyên nhân sai...</option>
-                            <option value="Quên kiến thức" ${m.reason === 'Quên kiến thức' ? 'selected' : ''}>Quên kiến thức</option>
-                            <option value="Đọc nhầm đề" ${m.reason === 'Đọc nhầm đề' ? 'selected' : ''}>Đọc nhầm đề</option>
-                            <option value="Sai công thức" ${m.reason === 'Sai công thức' ? 'selected' : ''}>Sai công thức</option>
-                            <option value="Nhầm Atlat" ${m.reason === 'Nhầm Atlat' ? 'selected' : ''}>Nhầm Atlat</option>
-                          </select>
-                          <button class="btn btn-outline btn-sm" data-m-pass="${esc(m.id)}" type="button">✓ Đã làm đúng lại</button>
-                        </div>
-                      </div>`
-                    )
-                    .join('')}
-                </div>`
-          }
+        <!-- Tabs trạng thái -->
+        <div class="smb-status-tabs">
+          <button type="button" class="tab-pill ${mTab === 'active' ? 'active' : ''}" data-mtab="active">📌 Đang ôn lặp (${activeMistakes.length})</button>
+          <button type="button" class="tab-pill ${mTab === 'due' ? 'active' : ''}" data-mtab="due">🔥 Đến hạn hôm nay (${dueMistakes.length})</button>
+          <button type="button" class="tab-pill ${mTab === 'mastered' ? 'active' : ''}" data-mtab="mastered">✅ Đã nắm vững (${masteredMistakes.length})</button>
+          <button type="button" class="tab-pill ${mTab === 'all' ? 'active' : ''}" data-mtab="all">Tất cả (${allMistakes.length})</button>
         </div>
+
+        <!-- Thanh lọc & thống kê 7 nguyên nhân sai -->
+        <div class="smb-causes-bar">
+          <span class="small muted" style="font-weight:700;margin-right:4px;">Phân loại 7 nguyên nhân:</span>
+          <button type="button" class="cat-mini ${mCauseFilter === 'all' ? 'active' : ''}" data-mcause="all">Tất cả (${poolByTab.length})</button>
+          ${causes
+            .map((c) => {
+              const cnt = causeCounts[c.label] || 0;
+              return `<button type="button" class="cat-mini smb-cchip tone-${esc(c.tone)} ${mCauseFilter === c.label ? 'active' : ''}" data-mcause="${esc(c.label)}">${esc(c.label)} (${cnt})</button>`;
+            })
+            .join('')}
+        </div>
+
+        ${
+          topCause && topCause.count > 0
+            ? `<div class="smb-advice-banner">
+                 <strong>💡 Gợi ý cải thiện (lỗi gặp nhiều nhất: ${esc(topCause.label)} · ${topCause.count} câu):</strong>
+                 <span>${esc(topCause.tip)}</span>
+               </div>`
+            : ''
+        }
+
+        ${
+          !visibleMistakes.length
+            ? `<div class="smb-empty-box">
+                 <p class="muted" style="margin:0;">${
+                   allMistakes.length === 0
+                     ? '🎉 Em chưa có câu sai nào trong Sổ tay! Khi làm sai bất kỳ câu nào ở Trắc nghiệm, Đúng – Sai, Trả lời ngắn hoặc Đề thi thử, hệ thống sẽ tự động lưu và phân loại nguyên nhân tại đây.'
+                     : '✨ Không có câu nào khớp bộ lọc trạng thái / nguyên nhân đang chọn.'
+                 }</p>
+               </div>`
+            : `<div class="smb-list">
+                ${visibleMistakes
+                  .slice(0, 12)
+                  .map((m) => {
+                    const reason = m.reason || window.GeoV2Core.classifyMistakeReason(m);
+                    const isMastered = m.status === 'mastered';
+                    const isDue = !isMastered && (!m.nextReviewDate || m.nextReviewDate <= today);
+                    const isOpenQuiz = ui.mistakeQuizOpenId === m.id;
+                    const isRevealAns = ui.mistakeRevealId === m.id;
+                    const hasMcqOpts = Array.isArray(m.options) && m.options.length >= 2 && m.answer !== undefined;
+                    const qTypeBadge = m.qType === 'short_answer' || m.type === 'tra-loi-ngan'
+                      ? 'Trả lời ngắn'
+                      : m.qType === 'true_false' || m.type === 'dung-sai'
+                      ? 'Đúng – Sai'
+                      : 'Trắc nghiệm';
+
+                    return `
+                    <article class="smb-item ${isMastered ? 'is-mastered' : isDue ? 'is-due' : ''}">
+                      <div class="smb-item-head">
+                        <div class="smb-item-badges">
+                          <span class="pill-soft ${gradePillClass(m.grade || '12')}">Địa ${esc(m.grade || '12')} · ${esc(qTypeBadge)}</span>
+                          <span class="pill-soft">${esc(m.topic || 'Địa lí')}</span>
+                          ${isDue ? '<span class="pill-soft" style="background:#fef2f2;color:#dc2626;font-weight:800;">🔔 Đến hạn ôn hôm nay</span>' : ''}
+                          ${isMastered ? '<span class="pill-soft grade-pill-10" style="font-weight:800;">✅ Đã nắm vững</span>' : `<span class="muted small">Hẹn ôn: <strong>${formatDateVN(m.nextReviewDate)}</strong> · Sai ${m.wrongCount || 1} lần</span>`}
+                        </div>
+                      </div>
+
+                      ${buildStepperHtml(m)}
+
+                      <p class="smb-stem">${esc(m.stem)}</p>
+
+                      ${
+                        m.studentAnswer
+                          ? `<div class="small muted" style="margin-bottom:6px;">Bài làm trước của em: <code style="color:#dc2626;">${esc(m.studentAnswer)}</code></div>`
+                          : ''
+                      }
+
+                      ${
+                        isOpenQuiz && hasMcqOpts
+                          ? `<div class="smb-requiz-box">
+                               <div class="small" style="font-weight:800;color:#047868;margin-bottom:6px;">🎯 Chọn lại đáp án đúng để lên mốc ôn lặp (1 → 3 → 7 ngày):</div>
+                               <div class="smb-requiz-opts">
+                                 ${m.options
+                                   .map(
+                                     (opt, idx) =>
+                                       `<button type="button" class="smb-opt-btn" data-m-pick="${esc(m.id)}" data-m-opt="${idx}"><strong>${['A', 'B', 'C', 'D'][idx]}.</strong> ${esc(opt)}</button>`
+                                   )
+                                   .join('')}
+                               </div>
+                             </div>`
+                          : ''
+                      }
+
+                      ${
+                        isRevealAns
+                          ? `<div class="smb-explain-box">
+                               ${
+                                 hasMcqOpts
+                                   ? `<div><strong>Đáp án đúng:</strong> ${['A', 'B', 'C', 'D'][m.answer]}. ${esc(m.options[m.answer] || '')}</div>`
+                                   : m.displayAnswer
+                                   ? `<div><strong>Đáp số chuẩn:</strong> <code>${esc(m.displayAnswer)}</code></div>`
+                                   : ''
+                               }
+                               ${m.explanation ? `<div style="margin-top:4px;"><strong>Lời giải:</strong> ${esc(m.explanation)}</div>` : ''}
+                             </div>`
+                          : ''
+                      }
+
+                      <div class="smb-item-foot">
+                        <label class="smb-cause-select-wrap">
+                          <span class="small muted">Nguyên nhân:</span>
+                          <select class="select-input v2-m-reason" data-m-reason="${esc(m.id)}" aria-label="Phân loại nguyên nhân sai">
+                            ${causes
+                              .map((c) => `<option value="${esc(c.label)}" ${reason === c.label ? 'selected' : ''}>${esc(c.label)}</option>`)
+                              .join('')}
+                          </select>
+                        </label>
+                        <div class="smb-foot-btns">
+                          <button type="button" class="btn btn-outline btn-sm" data-m-reveal="${esc(m.id)}">${isRevealAns ? '🙈 Ẩn lời giải' : '👁 Xem lời giải'}</button>
+                          ${
+                            !isMastered
+                              ? hasMcqOpts
+                                ? `<button type="button" class="btn btn-primary btn-sm" data-m-toggle-quiz="${esc(m.id)}">${isOpenQuiz ? 'Đóng ôn tập' : '⚡ Ôn lại ngay'}</button>`
+                                : `<button type="button" class="btn btn-primary btn-sm" data-m-pass="${esc(m.id)}">✓ Trả lời đúng (Lên mốc)</button>
+                                   <button type="button" class="btn btn-outline btn-sm" style="color:#dc2626;border-color:#fecaca;" data-m-fail="${esc(m.id)}">✕ Vẫn nhầm</button>`
+                              : `<button type="button" class="btn btn-outline btn-sm" data-m-fail="${esc(m.id)}">↺ Đưa lại vào ôn</button>`
+                          }
+                        </div>
+                      </div>
+                    </article>`;
+                  })
+                  .join('')}
+              </div>`
+        }
       </div>`;
 
     // Bảng Thi đua giữa các lớp đặt gọn trong mục Thi đua -> Bảng xếp hạng
@@ -5214,29 +5409,80 @@
       });
     });
 
+    $$('[data-mtab]', wrap).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ui.mistakeTab = btn.dataset.mtab;
+        renderStudentV2Hub(cur);
+      });
+    });
+
+    $$('[data-mcause]', wrap).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ui.mistakeCauseFilter = btn.dataset.mcause;
+        renderStudentV2Hub(cur);
+      });
+    });
+
     $$('[data-m-reason]', wrap).forEach((sel) => {
       sel.addEventListener('change', () => {
         const item = (st.mistakeBook[cur.id] || []).find((m) => m.id === sel.dataset.mReason);
         if (item) {
           item.reason = sel.value;
           Store.save();
+          renderStudentV2Hub(cur);
         }
       });
     });
 
-    $$('[data-m-pass]', wrap).forEach((btn) => {
+    $$('[data-m-reveal]', wrap).forEach((btn) => {
       btn.addEventListener('click', () => {
-        const res = window.GeoV2Core.reviewMistakeResult(st, cur.id, btn.dataset.mPass, true);
-        if (res.mastered) Store.awardBadge('never_give_up');
-        Store.save();
-        toast(
-          res.mastered
-            ? `✅ Tuyệt vời! Em đã nắm vững câu này (+${res.xpGranted} XP) & mở huy hiệu 💪 Không bỏ cuộc!`
-            : '👍 Ghi nhận lần đúng 1/2 — Hệ thống hẹn ôn lại sau 3 ngày!',
-          'success'
-        );
+        ui.mistakeRevealId = ui.mistakeRevealId === btn.dataset.mReveal ? null : btn.dataset.mReveal;
         renderStudentV2Hub(cur);
       });
+    });
+
+    $$('[data-m-toggle-quiz]', wrap).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ui.mistakeQuizOpenId = ui.mistakeQuizOpenId === btn.dataset.mToggleQuiz ? null : btn.dataset.mToggleQuiz;
+        renderStudentV2Hub(cur);
+      });
+    });
+
+    const handleReviewOutcome = (qId, isCorrect) => {
+      const res = window.GeoV2Core.reviewMistakeResult(st, cur.id, qId, isCorrect);
+      if (res.mastered) Store.awardBadge('never_give_up');
+      Store.save();
+      if (isCorrect) {
+        if (res.mastered) {
+          ui.mistakeQuizOpenId = null;
+          toast(`✅ Xuất sắc! Em đã nắm vững câu này (+${res.xpGranted} XP) & mở huy hiệu 💪 Không bỏ cuộc!`, 'success');
+        } else {
+          ui.mistakeQuizOpenId = null;
+          toast(`👍 Chính xác lần ${res.consecutiveCorrect}/3! Hệ thống hẹn ôn lại sau ${res.nextIntervalDays} ngày.`, 'success');
+        }
+      } else {
+        ui.mistakeRevealId = qId;
+        toast('🔁 Chưa chính xác — Đã mở lời giải & hẹn ôn lại sau 1 ngày để nhớ chắc hơn nhé!', 'warn');
+      }
+      renderStudentHub();
+    };
+
+    $$('[data-m-pick]', wrap).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const qId = btn.dataset.mPick;
+        const optIdx = Number(btn.dataset.mOpt);
+        const item = (st.mistakeBook[cur.id] || []).find((m) => m.id === qId);
+        if (!item) return;
+        handleReviewOutcome(qId, optIdx === Number(item.answer));
+      });
+    });
+
+    $$('[data-m-pass]', wrap).forEach((btn) => {
+      btn.addEventListener('click', () => handleReviewOutcome(btn.dataset.mPass, true));
+    });
+
+    $$('[data-m-fail]', wrap).forEach((btn) => {
+      btn.addEventListener('click', () => handleReviewOutcome(btn.dataset.mFail, false));
     });
   }
 
