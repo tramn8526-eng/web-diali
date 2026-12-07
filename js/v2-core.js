@@ -350,6 +350,10 @@ window.GeoV2Core = (function () {
     if (!state.mistakeBook || typeof state.mistakeBook !== 'object') state.mistakeBook = {};
     if (!state.favoriteQuestions || typeof state.favoriteQuestions !== 'object') state.favoriteQuestions = {};
     if (!state.studentGoals || typeof state.studentGoals !== 'object') state.studentGoals = {};
+    if (!state.studentSurveys || typeof state.studentSurveys !== 'object') state.studentSurveys = {};
+    if (!Array.isArray(state.questionReports)) state.questionReports = [];
+    if (!Array.isArray(state.arenaMatches)) state.arenaMatches = [];
+    if (!state.daily10Done || typeof state.daily10Done !== 'object') state.daily10Done = {};
     if (!Array.isArray(state.auditLogs)) state.auditLogs = [];
     if (!state.alertDispositions || typeof state.alertDispositions !== 'object') state.alertDispositions = {};
     if (!Array.isArray(state.reminderDedupKeys)) state.reminderDedupKeys = [];
@@ -357,10 +361,111 @@ window.GeoV2Core = (function () {
     if (!state.v2Settings || typeof state.v2Settings !== 'object') {
       state.v2Settings = {
         examDurationMinutes: (window.GEO_V2_CONFIG && window.GEO_V2_CONFIG.DEFAULT_EXAM_MINUTES) || 35,
-        dailyXpCap: (window.GEO_V2_CONFIG && window.GEO_V2_CONFIG.DAILY_XP_CAP) || 100
+        dailyXpCap: (window.GEO_V2_CONFIG && window.GEO_V2_CONFIG.DAILY_XP_CAP) || 100,
+        examTargetDate: '2027-06-26'
       };
+    } else if (!state.v2Settings.examTargetDate) {
+      state.v2Settings.examTargetDate = '2027-06-26';
     }
     return state;
+  }
+
+  function toggleFavoriteQuestion(state, studentId, qInput) {
+    ensureV2State(state);
+    const qId = typeof qInput === 'string' ? qInput : qInput && qInput.id;
+    if (!studentId || !qId) return { saved: false, list: [] };
+    if (!Array.isArray(state.favoriteQuestions[studentId])) state.favoriteQuestions[studentId] = [];
+    const list = state.favoriteQuestions[studentId];
+    const idx = list.findIndex((x) => (typeof x === 'string' ? x : x && x.id) === qId);
+    if (idx >= 0) {
+      list.splice(idx, 1);
+      return { saved: false, list };
+    }
+    const qObj = typeof qInput === 'object' && qInput ? qInput : { id: qId };
+    list.unshift({
+      id: qId,
+      grade: qObj.grade || '12',
+      topic: qObj.topic || 'Địa lí THPT',
+      stem: qObj.stem || '',
+      options: qObj.options || [],
+      answer: qObj.answer,
+      explanation: qObj.explanation || '',
+      savedAt: getVietnamDate()
+    });
+    return { saved: true, list };
+  }
+
+  function submitQuestionReport(state, { studentId, studentName, className, questionId, stem, prompt, reason, note }) {
+    ensureV2State(state);
+    const qText = String(prompt || stem || '').slice(0, 180);
+    const entry = {
+      id: 'qr-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+      studentId: studentId || '',
+      studentName: studentName || 'Học sinh',
+      className: className || '',
+      questionId: questionId || '',
+      stem: qText,
+      prompt: qText,
+      reason: reason || 'Đề chưa rõ',
+      note: String(note || '').trim(),
+      status: 'open',
+      date: getVietnamDate(),
+      time: getVietnamTimeStr()
+    };
+    state.questionReports.unshift(entry);
+    if (state.questionReports.length > 300) state.questionReports = state.questionReports.slice(0, 300);
+    return entry;
+  }
+
+  function resolveQuestionReport(state, reportId) {
+    ensureV2State(state);
+    const item = state.questionReports.find((r) => r.id === reportId);
+    if (!item) return false;
+    item.status = 'resolved';
+    item.resolvedAt = getVietnamDate();
+    appendAuditLog(state, 'Giáo viên', 'RESOLVE_QUESTION_REPORT', `Đã xử lí phản hồi lỗi câu hỏi ${item.questionId} (${item.reason})`);
+    return true;
+  }
+
+  function pickDaily10Questions(allMcq, dateIso = null) {
+    const list = Array.isArray(allMcq) ? [...allMcq] : [];
+    if (list.length <= 10) return list;
+    const seedStr = String(dateIso || getVietnamDate());
+    let seed = 0;
+    for (let i = 0; i < seedStr.length; i++) seed = (seed * 31 + seedStr.charCodeAt(i)) >>> 0;
+    const rng = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    for (let i = list.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [list[i], list[j]] = [list[j], list[i]];
+    }
+    return list.slice(0, 10);
+  }
+
+  function buildPersonalizedStudyPlan(goal = 8, dailyMinutes = 30, weakArea = 'Đúng – Sai') {
+    const g = Number(goal || 8);
+    const mins = Number(dailyMinutes || 30);
+    const tier =
+      g >= 9
+        ? { badge: 'Lộ trình Thủ khoa (9–10đ)', focus: 'Nắm tuyệt đối 18 câu TN, ăn trọn 4/4 ý Đúng – Sai và không mất điểm tính toán 4 ô.' }
+        : g >= 8
+        ? { badge: 'Lộ trình Khá Giỏi (8+ điểm)', focus: 'Vững lý thuyết Địa 12, thành thạo Atlat + 14 công thức tính toán và luyện đề chuẩn 35 phút.' }
+        : g >= 7
+        ? { badge: 'Lộ trình Vững vàng (7+ điểm)', focus: 'Củng cố kiến thức trọng tâm Địa 12, đọc chuẩn Atlat 2025 và ăn chắc 3/4 ý Đúng – Sai.' }
+        : { badge: 'Lộ trình Chắc gốc (5–6đ)', focus: 'Học chắc từ khóa trọng tâm bằng Flashcard, đọc Atlat trực tiếp và làm đúng nhóm câu Nhận biết – Thông hiểu.' };
+
+    return {
+      badge: tier.badge,
+      focus: tier.focus,
+      steps: [
+        `⏱️ Mỗi ngày dành ${mins} phút: làm trọn bộ "Mỗi ngày 10 câu Địa lí" để giữ chuỗi chuyên cần.`,
+        `🎯 Ưu tiên khắc phục điểm yếu (${weakArea}): luyện tối thiểu 1 lượt/ngày và lưu câu sai vào Sổ tay 1–3–7 ngày.`,
+        `🃏 Cuối ngày lật 5–8 Flashcard thông minh để khóa từ khóa Địa lí 10 · 11 · 12.`,
+        `📝 Cuối tuần bấm giờ làm 1 Đề thi thử 18–4–6 trọn bộ và xem Báo cáo cá nhân.`
+      ]
+    };
   }
 
   function recordQualifyingAttendance(state, studentId, qualifyingSource, dateOverride = null) {
@@ -1098,6 +1203,11 @@ window.GeoV2Core = (function () {
     finalizeDraftIdempotent,
     clearDraft,
     ensureV2State,
+    toggleFavoriteQuestion,
+    submitQuestionReport,
+    resolveQuestionReport,
+    pickDaily10Questions,
+    buildPersonalizedStudyPlan,
     XP_REWARD_TABLE,
     XP_SOURCE_LABELS,
     XP_RANK_TIERS,
