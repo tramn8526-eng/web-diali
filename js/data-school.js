@@ -1065,15 +1065,25 @@ window.SchoolStore = (function () {
     return examObj;
   }
 
-  function deleteCustomExam(id) {
+  function deleteCustomExam(id, customTitle = '') {
     if (!Array.isArray(state.deletedExamIds)) state.deletedExamIds = [];
     if (id && !state.deletedExamIds.includes(id)) state.deletedExamIds.push(id);
     const removed = (state.customExams || []).find((e) => e.id === id);
     state.customExams = (state.customExams || []).filter((e) => e.id !== id);
     if (state.contentApprovals && id) delete state.contentApprovals['exam:' + id];
-    if (window.GeoV2Core && window.GeoV2Core.appendAuditLog && removed) {
-      window.GeoV2Core.appendAuditLog(state, 'Giáo viên', 'DELETE_EXAM', `Xóa đề thi "${removed.title}"`);
+    const logTitle = (removed && removed.title) || customTitle || id;
+    if (window.GeoV2Core && window.GeoV2Core.appendAuditLog && logTitle) {
+      window.GeoV2Core.appendAuditLog(state, 'Giáo viên', 'DELETE_EXAM', `Xóa đề thi "${logTitle}"`);
     }
+    save();
+  }
+
+  function restoreDeletedExamIds(ids) {
+    if (!Array.isArray(state.deletedExamIds)) state.deletedExamIds = [];
+    const target = Array.isArray(ids) && ids.length
+      ? new Set(ids)
+      : new Set(['arch-2025-mh', 'arch-2024-tn', 'arch-chuyende-tn', 'arch-chuyende-kt', '__builtin_mock__']);
+    state.deletedExamIds = state.deletedExamIds.filter((x) => !target.has(x));
     save();
   }
 
@@ -1604,7 +1614,15 @@ window.SchoolStore = (function () {
         }
       }
 
-      // 3. Gộp Bài Lý thuyết Word đã tải lên (bỏ qua bài GV đã chủ động xóa)
+      // 3. Gộp danh sách ID bài học / đề thi giáo viên đã xóa (đồng bộ từ school-data.json)
+      if (Array.isArray(pub.deletedLessonIds) && pub.deletedLessonIds.length) {
+        state.deletedLessonIds = Array.from(new Set([...(state.deletedLessonIds || []), ...pub.deletedLessonIds]));
+      }
+      if (Array.isArray(pub.deletedExamIds) && pub.deletedExamIds.length) {
+        state.deletedExamIds = Array.from(new Set([...(state.deletedExamIds || []), ...pub.deletedExamIds]));
+      }
+
+      // 3b. Gộp Bài Lý thuyết Word đã tải lên (bỏ qua bài GV đã chủ động xóa)
       if (hasLessons) {
         const delL = new Set(state.deletedLessonIds || []);
         const localMap = new Map((state.customLessons || []).filter((l) => !delL.has(l.id)).map((l) => [l.id, l]));
@@ -2105,6 +2123,7 @@ window.SchoolStore = (function () {
     deleteCustomLesson,
     addCustomExam,
     deleteCustomExam,
+    restoreDeletedExamIds,
     addBankBatch,
     deleteBankBatch,
     saveCustomMatrix,

@@ -13671,7 +13671,7 @@ body.exam-lockdown-active .tf-statement-row {
   padding: 11px 13px;
 }
 
-.lm-cloud-step strong {
+.lm-cloud-step > strong {
   display: block;
   font-size: 0.84rem;
   color: #0f172a;
@@ -14002,4 +14002,41 @@ body.exam-lockdown-active .tf-statement-row {
     padding: 11px 12px;
     font-size: 0.84rem;
   }
+
+  .quiz-controls .control-actions .btn {
+    white-space: normal;
+    text-align: center;
+    max-width: 100%;
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+.pe-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: auto;
+}
+
+.pe-launch-btn {
+  flex: 1;
+  justify-content: center;
+}
+
+.pe-del-btn {
+  border: 1.5px solid #fca5a5 !important;
+  background: #fef2f2 !important;
+  color: #dc2626 !important;
+  font-weight: 800 !important;
+  white-space: nowrap;
+  flex-shrink: 0;
+  padding: 7px 11px !important;
+  border-radius: 10px !important;
+}
+
+.pe-del-btn:hover {
+  background: #dc2626 !important;
+  border-color: #b91c1c !important;
+  color: #ffffff !important;
 }

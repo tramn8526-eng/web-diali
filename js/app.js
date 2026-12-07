@@ -2417,12 +2417,42 @@
     });
   }
 
+  function handleDeleteBuiltinExam(examId, examTitle) {
+    if (!examId) return;
+    if (Store.getState().role !== 'teacher') {
+      toast('Chỉ Giáo viên mới có quyền xóa đề thi!', 'warn');
+      return;
+    }
+    const label = examTitle || examId;
+    if (!window.confirm(`Cô có chắc chắn muốn XÓA đề "${label}" khỏi Kho đề thi?\n(Cô có thể bấm "Khôi phục đề mẫu" bất cứ lúc nào nếu cần dùng lại.)`)) {
+      return;
+    }
+    Store.deleteCustomExam(examId, label);
+    const wasActiveBuiltinMock = examId === '__builtin_mock__' && ui.isFullMock && !ui.activeCustomExam;
+    const wasActiveArchive = ui.activeCustomExam && ui.activeCustomExam.id === examId;
+    if (wasActiveBuiltinMock || wasActiveArchive) {
+      stopExamTimer();
+      ui.activeCustomExam = null;
+      ui.isFullMock = false;
+      ui.mcqList = [];
+      ui.mcqSubmitted = false;
+    }
+    renderPastExamsArchive();
+    renderFullExamSelector();
+    if (ui.route === 'de-thi') {
+      renderFullExamPage();
+    }
+    toast(`🗑️ Đã xóa đề "${label}"! Cô nhớ xuất school-data.json trong Quản trị để đồng bộ xóa sang máy học sinh.`, 'success');
+  }
+
   function renderFullExamSelector() {
     const wrap = $('#fullExamSelectorWrap');
     if (!wrap) return;
     const st = Store.getState();
     const isTeacher = st.role === 'teacher';
     const exams = st.customExams || [];
+    const deletedIds = new Set(st.deletedExamIds || []);
+    const mockHidden = deletedIds.has('__builtin_mock__');
     const activeId = ui.activeCustomExam ? ui.activeCustomExam.id : ui.isFullMock ? '__builtin_mock__' : '';
 
     const mockDoneInfo = getStudentExamDoneInfo({ id: '__builtin_mock__', title: 'Đề thi thử TN THPT chuẩn 18–4–6 (35 phút)' });
@@ -2431,9 +2461,10 @@
     wrap.innerHTML = `
       <div class="teacher-exams-banner full-exam-selector-card">
         <div class="teacher-exams-head">
-          <strong>📚 Danh sách Đề thi trọn bộ 3 phần (${exams.length ? exams.length + ' đề giáo viên đăng' : 'Đề thi thử chuẩn 18–4–6'}):</strong>
+          <strong>📚 Danh sách Đề thi trọn bộ 3 phần (${exams.length ? exams.length + ' đề giáo viên đăng' : mockHidden ? '0 đề mẫu' : 'Đề thi thử chuẩn 18–4–6'}):</strong>
           <div class="exam-status-legend">
             ${isTeacher ? '<button type="button" class="btn btn-outline btn-sm" id="fullExamGotoUploadBtn">⬆️ Upload đề Word mới</button>' : ''}
+            ${isTeacher && mockHidden && !exams.length ? '<button type="button" class="btn btn-outline btn-sm" id="restoreBuiltinMockBtn">↺ Khôi phục đề mẫu</button>' : ''}
             <span class="exam-legend-pill is-todo">● Chưa làm</span>
             <span class="exam-legend-pill is-done">✓ Đã làm</span>
           </div>
@@ -2458,12 +2489,21 @@
             })
             .join('')}
           ${
-            !exams.length
-              ? `<button class="btn btn-sm exam-chip-btn ${mockIsDone ? 'exam-chip-done' : 'exam-chip-todo'} ${activeId === '__builtin_mock__' ? 'is-selected-exam' : ''}" data-pick-full-exam="__builtin_mock__" type="button">
-                  <span>${mockIsDone ? '✅' : '🎯'} Đề thi thử TN THPT chuẩn Bộ GD (18-4-6)</span>
-                  ${mockIsDone ? `<span class="exam-chip-badge is-done">✓ Đã làm · ${mockDoneInfo.bestScore}đ</span>` : '<span class="exam-chip-badge is-todo">Chưa làm</span>'}
-                </button>`
-              : ''
+            !exams.length && !mockHidden
+              ? `<span class="exam-chip-group">
+                  <button class="btn btn-sm exam-chip-btn ${mockIsDone ? 'exam-chip-done' : 'exam-chip-todo'} ${activeId === '__builtin_mock__' ? 'is-selected-exam' : ''}" data-pick-full-exam="__builtin_mock__" type="button">
+                    <span>${mockIsDone ? '✅' : '🎯'} Đề thi thử TN THPT chuẩn Bộ GD (18-4-6)</span>
+                    ${mockIsDone ? `<span class="exam-chip-badge is-done">✓ Đã làm · ${mockDoneInfo.bestScore}đ</span>` : '<span class="exam-chip-badge is-todo">Chưa làm</span>'}
+                  </button>
+                  ${isTeacher ? '<button type="button" class="exam-chip-del-btn" data-del-builtin-mock="1" title="Xóa đề mẫu này khỏi danh sách">🗑️ Xóa</button>' : ''}
+                </span>`
+              : !exams.length && mockHidden
+                ? `<div class="muted small" style="padding:4px 2px;">${
+                    isTeacher
+                      ? 'Đã xóa đề mẫu mặc định. Cô bấm <strong>⬆️ Upload đề Word mới</strong> để tải đề của cô lên, hoặc bấm <strong>↺ Khôi phục đề mẫu</strong>.'
+                      : 'Hiện chưa có đề thi nào trong danh sách. Các em chờ cô Trâm tải đề mới lên nhé!'
+                  }</div>`
+                : ''
           }
         </div>
       </div>`;
@@ -2471,6 +2511,11 @@
     $('#fullExamGotoUploadBtn', wrap)?.addEventListener('click', () => {
       ui.teacherSub = 'upload-exam';
       navigate('giao-vien');
+    });
+    $('#restoreBuiltinMockBtn', wrap)?.addEventListener('click', () => {
+      Store.restoreDeletedExamIds(['__builtin_mock__']);
+      toast('↺ Đã khôi phục Đề thi thử TN THPT chuẩn Bộ GD (18-4-6)!', 'success');
+      renderFullExamPage();
     });
     $$('[data-pick-full-exam]', wrap).forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -2490,29 +2535,54 @@
         handleDeleteUploadedExam(btn.dataset.fullDelExam, btn.dataset.fullDelTitle);
       });
     });
+    $$('[data-del-builtin-mock]', wrap).forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handleDeleteBuiltinExam('__builtin_mock__', 'Đề thi thử TN THPT chuẩn Bộ GD (18-4-6)');
+      });
+    });
   }
 
   function renderFullExamPage() {
     renderStudentAssignedExamsStrip();
-    const exams = Store.getState().customExams || [];
+    const st = Store.getState();
+    const exams = st.customExams || [];
+    const deletedIds = new Set(st.deletedExamIds || []);
+    const mockHidden = deletedIds.has('__builtin_mock__');
     const curStuId = Store.getCurrentStudent()?.id || '';
     const studentChanged = ui.lastFullExamStudentId && ui.lastFullExamStudentId !== curStuId;
     ui.lastFullExamStudentId = curStuId;
     const hasActiveAssign = Boolean(ui.activeAssignmentId && ui.mcqList.length && !studentChanged);
+    const activeIsArchive = Boolean(ui.activeCustomExam && String(ui.activeCustomExam.id || '').startsWith('arch-') && !deletedIds.has(ui.activeCustomExam.id));
     const needsLoad =
       !hasActiveAssign &&
+      !activeIsArchive &&
       (studentChanged ||
         !ui.isFullMock ||
         !ui.mcqList.length ||
-        (exams.length > 0 && (!ui.activeCustomExam || !exams.some((x) => x.id === ui.activeCustomExam.id))));
+        (exams.length > 0 && (!ui.activeCustomExam || !exams.some((x) => x.id === ui.activeCustomExam.id))) ||
+        (!exams.length && mockHidden && !ui.activeCustomExam));
 
     if (needsLoad) {
       ui.activeAssignmentId = null;
       if (exams.length > 0) {
         const firstUndone = exams.find((ex) => !getStudentExamDoneInfo(ex)) || exams[0];
         startCustomWordExam(firstUndone, false);
-      } else {
+      } else if (!mockHidden) {
         startMcqSession(true, false);
+      } else {
+        const ws = $('#fullExamWorkspace');
+        if (ws) {
+          ws.innerHTML = `
+            <div class="card" style="padding:28px 20px;text-align:center;">
+              <h3 style="margin:0 0 8px;">📝 Chưa có đề thi đang mở</h3>
+              <p class="muted small" style="margin:0 0 14px;">${
+                st.role === 'teacher'
+                  ? 'Cô đã xóa đề mẫu mặc định. Hãy bấm <strong>⬆️ Upload đề Word mới</strong> hoặc chọn một đề trong Kho đề thi phía trên.'
+                  : 'Cô Trâm đang cập nhật đề thi mới. Các em có thể chọn đề ở Kho đề thi phía trên hoặc chờ nhiệm vụ mới.'
+              }</p>
+            </div>`;
+        }
       }
     } else {
       renderMcqWorkspace();
@@ -10403,12 +10473,22 @@
     if (!el) return;
     const st = Store.getState();
     const isTeacher = st.role === 'teacher';
-    const presets = [
+    const deletedIds = new Set(st.deletedExamIds || []);
+    const allPresets = [
       { id: 'arch-2025-mh', year: '2025–2026', tag: 'Đề Minh họa', title: 'Đề minh họa chuẩn TN THPT mới (18–4–6)', desc: 'Bám sát định dạng mới 3 phần: 18 TN · 4 Đúng/Sai · 6 Trả lời ngắn.', tone: 'is-teal' },
       { id: 'arch-2024-tn', year: '2024–2025', tag: 'Tổng ôn chuẩn', title: 'Đề tổng ôn TN THPT toàn diện (18–4–6)', desc: 'Phủ đều kiến thức Tự nhiên, Dân cư, Kinh tế và kĩ năng số liệu.', tone: 'is-blue' },
       { id: 'arch-chuyende-tn', year: 'Chuyên đề 1', tag: 'Địa lí 12', title: 'Bộ đề Tự nhiên & Dân cư Việt Nam', desc: 'Luyện sâu Vị trí địa lí, Khí hậu gió mùa, Thiên nhiên phân hóa.', tone: 'is-amber' },
       { id: 'arch-chuyende-kt', year: 'Chuyên đề 2', tag: 'Địa lí 12', title: 'Bộ đề Ngành kinh tế & Các vùng KT', desc: 'Luyện sâu Nông – Công nghiệp, Dịch vụ và 7 vùng kinh tế.', tone: 'is-purple' }
     ];
+    const presets = allPresets.filter((p) => !deletedIds.has(p.id));
+    const hiddenArchiveIds = allPresets.filter((p) => deletedIds.has(p.id)).map((p) => p.id);
+
+    if (!presets.length && !isTeacher) {
+      el.classList.add('hidden');
+      el.innerHTML = '';
+      return;
+    }
+    el.classList.remove('hidden');
 
     el.innerHTML = `
       <div class="card-head wrap-head">
@@ -10416,24 +10496,40 @@
           <span class="sa-flib-eyebrow">📚 KHO ĐỀ THI CÁC NĂM &amp; ĐỀ MINH HỌA</span>
           <h3>Kho đề thi chuẩn cấu trúc 18–4–6 (Sẵn sàng thực chiến)</h3>
         </div>
-        ${isTeacher ? '<button type="button" class="btn btn-outline btn-sm" id="archUploadWordExamBtn">⬆️ Tải thêm Đề thi Word (.docx)</button>' : '<span class="pill-soft grade-pill-10">4 bộ đề luyện + Đề cô Trâm giao</span>'}
+        ${
+          isTeacher
+            ? `<div class="btn-row">
+                ${hiddenArchiveIds.length ? `<button type="button" class="btn btn-outline btn-sm" id="archRestorePresetsBtn">↺ Khôi phục (${hiddenArchiveIds.length} đề mẫu)</button>` : ''}
+                <button type="button" class="btn btn-outline btn-sm" id="archUploadWordExamBtn">⬆️ Tải thêm Đề thi Word (.docx)</button>
+              </div>`
+            : `<span class="pill-soft grade-pill-10">${presets.length} bộ đề luyện + Đề cô Trâm giao</span>`
+        }
       </div>
-      <div class="past-exams-grid">
-        ${presets
-          .map(
-            (p) => `
-            <article class="past-exam-tile ${p.tone}">
-              <div class="pe-top">
-                <span class="pe-year">${esc(p.year)}</span>
-                <span class="pill-soft grade-pill-11">${esc(p.tag)}</span>
-              </div>
-              <h4>${esc(p.title)}</h4>
-              <p class="small muted">${esc(p.desc)}</p>
-              <button type="button" class="btn btn-primary btn-sm" data-launch-archive="${esc(p.id)}">🚀 Làm đề ngay (35p)</button>
-            </article>`
-          )
-          .join('')}
-      </div>`;
+      ${
+        presets.length
+          ? `<div class="past-exams-grid">
+              ${presets
+                .map(
+                  (p) => `
+                  <article class="past-exam-tile ${p.tone}">
+                    <div class="pe-top">
+                      <span class="pe-year">${esc(p.year)}</span>
+                      <span class="pill-soft grade-pill-11">${esc(p.tag)}</span>
+                    </div>
+                    <h4>${esc(p.title)}</h4>
+                    <p class="small muted">${esc(p.desc)}</p>
+                    <div class="pe-actions">
+                      <button type="button" class="btn btn-primary btn-sm pe-launch-btn" data-launch-archive="${esc(p.id)}">🚀 Làm đề ngay (35p)</button>
+                      ${isTeacher ? `<button type="button" class="btn btn-sm pe-del-btn" data-del-archive="${esc(p.id)}" data-del-archive-title="${esc(p.title)}" title="Xóa đề này khỏi Kho đề thi">🗑️ Xóa</button>` : ''}
+                    </div>
+                  </article>`
+                )
+                .join('')}
+            </div>`
+          : `<div class="muted small" style="padding:14px 12px;background:#f8fafc;border:1.5px dashed #cbd5e1;border-radius:12px;text-align:center;">
+              Đã xóa toàn bộ ${allPresets.length} đề mẫu trong Kho đề thi các năm. Cô có thể bấm <strong>⬆️ Tải thêm Đề thi Word (.docx)</strong> hoặc <strong>↺ Khôi phục (${hiddenArchiveIds.length} đề mẫu)</strong> bất cứ lúc nào.
+            </div>`
+      }`;
 
     $$('[data-launch-archive]', el).forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -10442,6 +10538,17 @@
         toast(`📝 Đã nạp "${examObj.title}" — Chúc em làm bài thật tốt!`, 'success');
         $('#fullExamWorkspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
+    });
+    $$('[data-del-archive]', el).forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handleDeleteBuiltinExam(btn.dataset.delArchive, btn.dataset.delArchiveTitle);
+      });
+    });
+    $('#archRestorePresetsBtn', el)?.addEventListener('click', () => {
+      Store.restoreDeletedExamIds(hiddenArchiveIds);
+      toast(`↺ Đã khôi phục ${hiddenArchiveIds.length} đề mẫu trong Kho đề thi!`, 'success');
+      renderPastExamsArchive();
     });
     $('#archUploadWordExamBtn', el)?.addEventListener('click', () => {
       ui.teacherSub = 'upload-exam';
