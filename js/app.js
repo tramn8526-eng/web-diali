@@ -605,23 +605,6 @@
 
     const todayMissions = [
       {
-        id: 'm-day-checkin',
-        icon: MISSION_SVG.streak,
-        tone: 'm-coral',
-        title: 'Điểm danh học tập thực chất hôm nay',
-        desc: checkedToday
-          ? `Tuyệt vời! Em đã hoàn thành nhiệm vụ học và giữ chuỗi ${streak} ngày liên tiếp (+5 XP).`
-          : 'Không tính đăng nhập suông — Hoàn thành ≥ 1 bài Lý thuyết kèm kiểm tra, Luyện tập hoặc Thi thử để tự động điểm danh (+5 XP).',
-        curVal: checkedToday ? 1 : 0,
-        targetVal: 1,
-        progressLabel: checkedToday ? '1/1 đã điểm danh' : '0/1 cần làm bài',
-        done: checkedToday,
-        reward: '+5 XP điểm danh',
-        actionLabel: 'Làm nhiệm vụ →',
-        actionType: 'goto',
-        route: 'trac-nghiem'
-      },
-      {
         id: 'm-day-theory',
         icon: MISSION_SVG.theory,
         tone: 'm-sky',
