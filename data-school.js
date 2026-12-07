@@ -160,12 +160,16 @@ window.SchoolStore = (function () {
   }
 
   const BADGE_CATALOG = [
-    { id: 'atlat', name: 'Chiến binh Atlat', icon: '🗺️', style: '', desc: 'Hoàn thành câu hỏi đọc Atlat Hotspot' },
-    { id: 'chart', name: 'Vua biểu đồ', icon: '📊', style: 'gold', desc: 'Khám phá & phân tích đủ các dạng biểu đồ' },
-    { id: 'streak30', name: 'Streak 30 ngày', icon: '🔥', style: 'gold', desc: 'Duy trì đăng nhập giữ chuỗi 30 ngày liên tiếp' },
-    { id: 'streak7', name: 'Giữ chuỗi 7 ngày', icon: '⚡', style: '', desc: 'Đăng nhập giữ chuỗi 7 ngày liên tiếp (+5đ thưởng)' },
-    { id: 'speed', name: 'Thần tốc TN THPT', icon: '🚀', style: 'violet', desc: 'Đạt ≥8.0 điểm bài luyện Trắc nghiệm / Thi thử' },
-    { id: 'tfmaster', name: 'Bậc thầy Đúng/Sai', icon: '⚖️', style: '', desc: 'Đạt điểm tối đa câu hỏi Đúng/Sai 4 ý' }
+    { id: 'speed', name: 'Vua tốc độ', icon: '⚡', style: 'violet', special: true, desc: 'Hoàn thành bài luyện tập / thi thử đạt ≥ 8,0 điểm với tốc độ xử lý nhanh ấn tượng' },
+    { id: 'tfmaster', name: 'Bậc thầy đúng – sai', icon: '⚖️', style: '', special: true, desc: 'Chinh phục ≥ 9,0 điểm (hoặc điểm tối đa) câu hỏi Đúng – Sai 4 nhận định a, b, c, d' },
+    { id: 'calc_master', name: 'Thánh tính toán', icon: '🧮', style: 'gold', special: true, desc: 'Đạt ≥ 8,5 điểm phần Bài tập Trả lời ngắn tính toán số liệu chuẩn 4 ô' },
+    { id: 'diligent', name: 'Chiến binh chuyên cần', icon: '🔥', style: 'gold', special: true, desc: 'Duy trì chuỗi điểm danh học tập thực chất ≥ 7 ngày liên tiếp hoặc ≥ 15 ngày học' },
+    { id: 'breakthrough', name: 'Bứt phá ngoạn mục', icon: '🚀', style: 'violet', special: true, desc: 'Ghi nhận điểm bài kiểm tra tăng vượt bậc ≥ +2,0 điểm so với điểm TB trước đó' },
+    { id: 'never_give_up', name: 'Không bỏ cuộc', icon: '💪', style: '', special: true, desc: 'Kiên trì sửa lại câu trả lời sai đến khi nắm vững trong Sổ tay lỗi sai hoặc bứt khỏi điểm dưới 5' },
+    { id: 'atlat', name: 'Chiến binh Atlat', icon: '🗺️', style: '', special: false, desc: 'Hoàn thành câu hỏi đọc Atlat Hotspot chuẩn 2025' },
+    { id: 'chart', name: 'Vua biểu đồ', icon: '📊', style: 'gold', special: false, desc: 'Khám phá & phân tích đủ các dạng biểu đồ tương tác' },
+    { id: 'streak7', name: 'Giữ chuỗi 7 ngày', icon: '✨', style: '', special: false, desc: 'Hoàn thành học tập thực chất 7 ngày liên tiếp (+50 XP ngoài trần)' },
+    { id: 'streak30', name: 'Streak 30 ngày', icon: '🏆', style: 'gold', special: false, desc: 'Duy trì chuỗi học tập thực chất 30 ngày liên tiếp (+200 XP ngoài trần)' }
   ];
 
   function makeSeedStudent(id, stt, name, className, extra) {
@@ -325,6 +329,12 @@ window.SchoolStore = (function () {
       assignments,
       customLessons: [],
       customExams: [],
+      deletedLessonIds: [],
+      deletedExamIds: [],
+      customMcqBank: [],
+      customTfBank: [],
+      customSaBank: [],
+      customMatrices: [],
       examViolations: [],
       theoryLogs: seedTheoryLogs,
       examLogs: seedExamLogs,
@@ -482,6 +492,9 @@ window.SchoolStore = (function () {
 
     const streak = calcStreak(st.attendanceDates);
     let bonus7 = false;
+    if ((streak >= 7 || st.attendanceDates.length >= 15) && !st.badges.includes('diligent')) {
+      st.badges.push('diligent');
+    }
     if (streak >= 7 && !st.badges.includes('streak7')) {
       st.badges.push('streak7');
       bonus7 = true;
@@ -581,6 +594,8 @@ window.SchoolStore = (function () {
       earned = taskXp;
     }
 
+    const prevAvg = Number(st.avgScore || 0);
+    const hadLowScoreBefore = (state.examLogs || []).some((lg) => lg.studentId === st.id && Number(lg.score) < 5);
     st.weeklyPoints += taskXp;
     st.monthlyPoints += taskXp;
     st.completedCount += 1;
@@ -591,32 +606,57 @@ window.SchoolStore = (function () {
     }
     let completedOnTime = false;
     state.assignments.forEach((as) => {
-      const matchClass = as.className === 'Tất cả' || as.className === st.className;
-      if (matchClass && as.type === assignmentType && !as.completedBy.includes(st.id)) {
-        as.completedBy.push(st.id);
-        if (as.deadline >= today) {
-          let onTimeXp = 10;
-          if (window.GeoV2Core) {
-            const ot = window.GeoV2Core.grantXpEvent(state, {
-              studentId: st.id,
-              eventKey: `ontime:${st.id}:${as.id}`,
-              sourceType: 'on_time',
-              amount: 10,
-              bypassCap: false,
-              dateOverride: today
-            });
-            onTimeXp = ot.granted;
+      const matchClass = assignmentAppliesToStudent(as, st);
+      if (matchClass && (as.type === assignmentType || (isMock && as.type === 'de-thi'))) {
+        if (!as.attemptsByStudent || typeof as.attemptsByStudent !== 'object') as.attemptsByStudent = {};
+        if (!as.scoresByStudent || typeof as.scoresByStudent !== 'object') as.scoresByStudent = {};
+        const prevAtt = Number(as.attemptsByStudent[st.id] || 0);
+        const maxAtt = Number(as.maxAttempts || 0);
+        if (maxAtt > 0 && prevAtt >= maxAtt) return;
+        as.attemptsByStudent[st.id] = prevAtt + 1;
+        as.scoresByStudent[st.id] = Math.max(Number(as.scoresByStudent[st.id] || 0), Number(scoreOn10 || 0));
+
+        const targetScore = Number(as.passScore || 0);
+        const reachedPass = targetScore <= 0 || Number(scoreOn10 || 0) >= targetScore;
+        if (reachedPass && !as.completedBy.includes(st.id)) {
+          as.completedBy.push(st.id);
+          if (as.deadline >= today) {
+            let onTimeXp = 10;
+            if (window.GeoV2Core) {
+              const ot = window.GeoV2Core.grantXpEvent(state, {
+                studentId: st.id,
+                eventKey: `ontime:${st.id}:${as.id}`,
+                sourceType: 'on_time',
+                amount: 10,
+                bypassCap: false,
+                dateOverride: today
+              });
+              onTimeXp = ot.granted;
+            }
+            st.attendancePoints += onTimeXp;
+            st.weeklyPoints += onTimeXp;
+            st.monthlyPoints += onTimeXp;
+            earned += onTimeXp;
+            completedOnTime = true;
           }
-          st.attendancePoints += onTimeXp;
-          st.weeklyPoints += onTimeXp;
-          st.monthlyPoints += onTimeXp;
-          earned += onTimeXp;
-          completedOnTime = true;
         }
       }
     });
+    // Tự động mở khóa 6 Huy hiệu Đặc biệt theo thành tích thực tế
     if (scoreOn10 >= 8 && !st.badges.includes('speed')) {
       st.badges.push('speed');
+    }
+    if (assignmentType === 'dung-sai' && scoreOn10 >= 9 && !st.badges.includes('tfmaster')) {
+      st.badges.push('tfmaster');
+    }
+    if (assignmentType === 'tra-loi-ngan' && scoreOn10 >= 8.5 && !st.badges.includes('calc_master')) {
+      st.badges.push('calc_master');
+    }
+    if (prevAvg > 0 && scoreOn10 - prevAvg >= 2.0 && !st.badges.includes('breakthrough')) {
+      st.badges.push('breakthrough');
+    }
+    if (hadLowScoreBefore && scoreOn10 >= 6.5 && !st.badges.includes('never_give_up')) {
+      st.badges.push('never_give_up');
     }
     if (!Array.isArray(state.examLogs)) state.examLogs = [];
     const now = new Date();
@@ -876,9 +916,18 @@ window.SchoolStore = (function () {
     return true;
   }
 
+  function assignmentAppliesToStudent(as, student) {
+    if (!as || !student) return false;
+    if (Array.isArray(as.targetClasses) && as.targetClasses.length) {
+      if (as.targetClasses.includes('Tất cả')) return true;
+      return as.targetClasses.includes(student.className);
+    }
+    return as.className === 'Tất cả' || as.className === student.className;
+  }
+
   function getPendingAssignmentsFor(student) {
     return state.assignments.filter((as) => {
-      const applies = as.className === 'Tất cả' || as.className === student.className;
+      const applies = assignmentAppliesToStudent(as, student);
       return applies && !as.completedBy.includes(student.id);
     });
   }
@@ -991,31 +1040,99 @@ window.SchoolStore = (function () {
 
   function addCustomLesson(lessonObj) {
     if (!Array.isArray(state.customLessons)) state.customLessons = [];
+    if (Array.isArray(state.deletedLessonIds)) {
+      state.deletedLessonIds = state.deletedLessonIds.filter((x) => x !== lessonObj.id);
+    }
     state.customLessons.unshift(lessonObj);
     save();
     return lessonObj;
   }
 
   function deleteCustomLesson(id) {
+    if (!Array.isArray(state.deletedLessonIds)) state.deletedLessonIds = [];
+    if (id && !state.deletedLessonIds.includes(id)) state.deletedLessonIds.push(id);
     state.customLessons = (state.customLessons || []).filter((l) => l.id !== id);
     save();
   }
 
   function addCustomExam(examObj) {
     if (!Array.isArray(state.customExams)) state.customExams = [];
+    if (Array.isArray(state.deletedExamIds)) {
+      state.deletedExamIds = state.deletedExamIds.filter((x) => x !== examObj.id);
+    }
     state.customExams.unshift(examObj);
     save();
     return examObj;
   }
 
   function deleteCustomExam(id) {
+    if (!Array.isArray(state.deletedExamIds)) state.deletedExamIds = [];
+    if (id && !state.deletedExamIds.includes(id)) state.deletedExamIds.push(id);
+    const removed = (state.customExams || []).find((e) => e.id === id);
     state.customExams = (state.customExams || []).filter((e) => e.id !== id);
+    if (state.contentApprovals && id) delete state.contentApprovals['exam:' + id];
+    if (window.GeoV2Core && window.GeoV2Core.appendAuditLog && removed) {
+      window.GeoV2Core.appendAuditLog(state, 'Giáo viên', 'DELETE_EXAM', `Xóa đề thi "${removed.title}"`);
+    }
     save();
   }
 
-  function recordExamViolation({ sessionId, examTitle, reason }) {
+  function addBankBatch(kind, items, meta = {}) {
+    const keyMap = { mcq: 'customMcqBank', tf: 'customTfBank', sa: 'customSaBank' };
+    const key = keyMap[kind];
+    if (!key || !Array.isArray(items) || !items.length) return [];
+    if (!Array.isArray(state[key])) state[key] = [];
+    const batchId = meta.batchId || `b${kind}-${Date.now()}`;
+    const stamped = items.map((q, idx) =>
+      Object.assign({}, q, {
+        id: q.id || `${batchId}-${idx + 1}`,
+        batchId,
+        batchTitle: meta.batchTitle || q.topic || 'Bộ câu hỏi giáo viên',
+        uploadedAt: getToday()
+      })
+    );
+    state[key] = [...stamped, ...state[key]];
+    save();
+    return stamped;
+  }
+
+  function deleteBankBatch(kind, batchId) {
+    const keyMap = { mcq: 'customMcqBank', tf: 'customTfBank', sa: 'customSaBank' };
+    const key = keyMap[kind];
+    if (!key) return;
+    state[key] = (state[key] || []).filter((q) => q.batchId !== batchId);
+    save();
+  }
+
+  function saveCustomMatrix(matrixObj) {
+    if (!matrixObj) return null;
+    if (!Array.isArray(state.customMatrices)) state.customMatrices = [];
+    const idx = state.customMatrices.findIndex((m) => m.id === matrixObj.id);
+    if (idx >= 0) state.customMatrices[idx] = matrixObj;
+    else state.customMatrices.unshift(matrixObj);
+    save();
+    return matrixObj;
+  }
+
+  function deleteCustomMatrix(id) {
+    state.customMatrices = (state.customMatrices || []).filter((m) => m.id !== id);
+    save();
+  }
+
+  function broadcastMonitorUpdate(type = 'live_update', examKey = '') {
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const ch = new BroadcastChannel('diali_live_monitor');
+        ch.postMessage({ type, examKey, ts: Date.now() });
+        ch.close();
+      }
+    } catch (e) {}
+  }
+
+  function recordExamViolation({ sessionId, examTitle, reason, deviceInfo = '', category = 'tab_switch', autoLocked = false }) {
     if (!Array.isArray(state.examViolations)) state.examViolations = [];
     const st = getCurrentStudent();
+    if (!st) return null;
     const now = new Date();
     const timeStr = [now.getHours(), now.getMinutes(), now.getSeconds()]
       .map((n) => String(n).padStart(2, '0'))
@@ -1032,6 +1149,7 @@ window.SchoolStore = (function () {
         accountId: st.accountId,
         className: st.className,
         examTitle: examTitle || 'Đề thi thử Địa lí (35 phút)',
+        deviceInfo: deviceInfo || '',
         date: today,
         lastTime: timeStr,
         count: 0,
@@ -1039,6 +1157,7 @@ window.SchoolStore = (function () {
         examScore: null,
         deductedPoints: 0,
         finalScore: null,
+        autoLocked: false,
         status: 'pending' // 'pending' | 'penalized' | 'dismissed'
       };
       state.examViolations.unshift(rec);
@@ -1046,7 +1165,14 @@ window.SchoolStore = (function () {
 
     rec.count += 1;
     rec.lastTime = timeStr;
-    rec.events.push({ time: timeStr, reason: reason || 'Mở tab khác / Rời màn hình làm bài' });
+    if (deviceInfo) rec.deviceInfo = deviceInfo;
+    if (autoLocked) rec.autoLocked = true;
+    rec.events.push({
+      time: timeStr,
+      reason: reason || 'Mở tab khác / Rời màn hình làm bài',
+      category: category || 'tab_switch',
+      deviceInfo: deviceInfo || rec.deviceInfo || ''
+    });
 
     // Đẩy thông báo đỏ khẩn cấp về bảng thông báo của Giáo viên
     state.notificationsRead = false;
@@ -1057,23 +1183,26 @@ window.SchoolStore = (function () {
       id: 'n-vio-' + Date.now(),
       violationId: rec.id,
       title: `🚨 PHẠM QUY THI (${rec.count} lần): ${st.name} (${st.className})`,
-      meta: `${rec.examTitle} · Lúc ${timeStr} · Lý do: ${reason || 'Chuyển tab / tra cứu ngoài'}`,
+      meta: `${rec.examTitle} · Lúc ${timeStr} · ${reason || 'Chuyển tab / tra cứu ngoài'}${rec.deviceInfo ? ' · ' + rec.deviceInfo : ''}`,
       level: 'overdue',
       actionRoute: 'giao-vien'
     });
     save();
+    broadcastMonitorUpdate('violation_update', rec.id);
     return rec;
   }
 
-  function attachScoreToViolation(violationId, rawScore) {
+  function attachScoreToViolation(violationId, rawScore, autoLocked = false) {
     if (!violationId || !Array.isArray(state.examViolations)) return null;
     const rec = state.examViolations.find((v) => v.id === violationId);
     if (!rec) return null;
     rec.examScore = Number(rawScore);
+    if (autoLocked) rec.autoLocked = true;
     if (rec.status === 'penalized') {
       rec.finalScore = Math.max(0, Number((rec.examScore - rec.deductedPoints).toFixed(2)));
     }
     save();
+    broadcastMonitorUpdate('violation_update', rec.id);
     return rec;
   }
 
@@ -1091,6 +1220,9 @@ window.SchoolStore = (function () {
       rec.finalScore = Math.max(0, Number((rec.examScore - deduct).toFixed(2)));
     }
 
+    // Gỡ thông báo đỏ chưa xử lí của bản ghi này
+    state.customNotifications = (state.customNotifications || []).filter((n) => n.violationId !== violationId);
+
     // Trừ điểm trực tiếp vào hồ sơ học sinh (Điểm tuần, Điểm tháng & Điểm TB)
     const student = state.students.find((s) => s.id === rec.studentId);
     if (student && diff !== 0) {
@@ -1100,6 +1232,7 @@ window.SchoolStore = (function () {
       student.avgScore = Math.max(0, Number((student.avgScore - diff * 0.25).toFixed(1)));
     }
     save();
+    broadcastMonitorUpdate('violation_update', violationId);
     return rec;
   }
 
@@ -1108,35 +1241,189 @@ window.SchoolStore = (function () {
     const rec = state.examViolations.find((v) => v.id === violationId);
     if (rec) {
       rec.status = 'dismissed';
+      state.customNotifications = (state.customNotifications || []).filter((n) => n.violationId !== violationId);
       save();
+      broadcastMonitorUpdate('violation_update', violationId);
     }
   }
 
   function deleteViolation(violationId) {
     state.examViolations = (state.examViolations || []).filter((v) => v.id !== violationId);
+    state.customNotifications = (state.customNotifications || []).filter((n) => n.violationId !== violationId);
     save();
+    broadcastMonitorUpdate('violation_update', violationId);
   }
 
-  function createAssignment({ title, className, type, deadline, channels }) {
+  function clearResolvedViolations() {
+    const before = (state.examViolations || []).length;
+    const keepIds = new Set();
+    state.examViolations = (state.examViolations || []).filter((v) => {
+      const keep = v.status === 'pending';
+      if (keep) keepIds.add(v.id);
+      return keep;
+    });
+    state.customNotifications = (state.customNotifications || []).filter(
+      (n) => !n.violationId || keepIds.has(n.violationId)
+    );
+    save();
+    broadcastMonitorUpdate('violation_update', '');
+    return before - state.examViolations.length;
+  }
+
+  function createAssignment({
+    title,
+    className,
+    targetClasses,
+    type,
+    startDate,
+    startTime = '07:00',
+    deadline,
+    deadlineTime = '23:59',
+    durationMinutes = 35,
+    maxAttempts = 1,
+    passScore = 5,
+    useMatrix = false,
+    matrixId = '',
+    matrixSnapshot = null,
+    questionSource = 'teacher_priority',
+    deliveryMode = 'per_student',
+    fixedExamSnapshot = null,
+    enableAntiCheat = true,
+    antiCheatMaxLock = 3,
+    revealAnswers = false,
+    note = '',
+    channels
+  }) {
+    const clsList = Array.isArray(targetClasses) && targetClasses.length
+      ? targetClasses
+      : [className || 'Tất cả'];
+    const displayCls = clsList.includes('Tất cả') ? 'Tất cả' : clsList.join(', ');
+    const cleanAttempts = Math.max(0, Math.round(Number(maxAttempts) || 0));
+    const cleanPass = Math.max(0, Math.min(10, Number(Number(passScore || 0).toFixed(1))));
+    const cleanDuration = Math.max(5, Math.min(180, Math.round(Number(durationMinutes) || 35)));
+    const cleanMaxLock = Math.max(0, Math.round(Number(antiCheatMaxLock) || 0));
     const as = {
       id: 'as-' + Date.now(),
       title: title.trim(),
-      className,
+      className: displayCls,
+      targetClasses: clsList,
       type,
+      startDate: startDate || getToday(),
+      startTime: startTime || '07:00',
       deadline,
-      channels,
-      completedBy: []
+      deadlineTime: deadlineTime || '23:59',
+      durationMinutes: cleanDuration,
+      maxAttempts: cleanAttempts,
+      passScore: cleanPass,
+      useMatrix: Boolean(useMatrix),
+      matrixId: matrixId || '',
+      matrixSnapshot: matrixSnapshot ? JSON.parse(JSON.stringify(matrixSnapshot)) : null,
+      questionSource: questionSource || 'teacher_priority',
+      deliveryMode: deliveryMode || 'per_student',
+      fixedExamSnapshot: fixedExamSnapshot ? JSON.parse(JSON.stringify(fixedExamSnapshot)) : null,
+      enableAntiCheat: Boolean(enableAntiCheat),
+      antiCheatMaxLock: cleanMaxLock,
+      revealAnswers: Boolean(revealAnswers),
+      note: String(note || '').trim(),
+      channels: Array.isArray(channels) && channels.length ? channels : ['Web'],
+      createdAt: getToday(),
+      completedBy: [],
+      attemptsByStudent: {},
+      scoresByStudent: {},
+      submissionsByStudent: {}
     };
     state.assignments.unshift(as);
     state.notificationsRead = false;
     state.customNotifications.unshift({
       id: 'n-' + Date.now(),
-      title: `Bài tập mới (${className}): ${as.title}`,
-      meta: `Hạn chót: ${deadline} · Kênh nhắc: ${channels.join(', ')}`,
+      title: `Nhiệm vụ mới (${displayCls}): ${as.title}`,
+      meta: `Mở: ${as.startDate} ${as.startTime} → Đóng: ${deadline} ${as.deadlineTime} · ${cleanDuration}p · ${cleanAttempts ? `Tối đa ${cleanAttempts} lần` : 'Không giới hạn'}${as.enableAntiCheat ? ' · 🛡️ Giám sát' : ''}`,
       level: 'urgent'
     });
+    if (window.GeoV2Core && window.GeoV2Core.appendAuditLog) {
+      window.GeoV2Core.appendAuditLog(
+        state,
+        'Giáo viên',
+        'CREATE_ASSIGNMENT',
+        `Giao "${as.title}" cho ${displayCls} (${as.useMatrix ? 'Theo Ma trận' : type}, ${cleanDuration}p, ${as.enableAntiCheat ? 'Giám sát bật' : 'Không giám sát'}, ${as.revealAnswers ? 'Hiện đáp án ngay' : 'Ẩn đáp án chờ lệnh GV'})`
+      );
+    }
     save();
+    broadcastMonitorUpdate('assignment_update', as.id);
     return as;
+  }
+
+  function toggleAssignmentRevealAnswers(assignmentId, revealBool) {
+    const as = (state.assignments || []).find((a) => a.id === assignmentId);
+    if (!as) return null;
+    as.revealAnswers = Boolean(revealBool);
+    as.revealedAt = as.revealAnswers ? new Date().toISOString() : null;
+    if (as.revealAnswers) {
+      state.notificationsRead = false;
+      state.customNotifications.unshift({
+        id: 'n-rev-' + Date.now(),
+        title: `👁️ Cô Trâm đã công bố đáp án: ${as.title}`,
+        meta: `Học sinh lớp ${as.className} đã có thể vào xem lại bài làm, đáp án đúng & lời giải chi tiết!`,
+        level: 'info'
+      });
+    }
+    if (window.GeoV2Core && window.GeoV2Core.appendAuditLog) {
+      window.GeoV2Core.appendAuditLog(
+        state,
+        'Giáo viên',
+        as.revealAnswers ? 'REVEAL_ANSWERS' : 'HIDE_ANSWERS',
+        `${as.revealAnswers ? 'Công bố' : 'Khóa lại'} đáp án nhiệm vụ "${as.title}" (${as.className})`
+      );
+    }
+    save();
+    broadcastMonitorUpdate('assignment_update', as.id);
+    return as;
+  }
+
+  function recordAssignmentSubmission(assignmentId, studentId, payload = {}) {
+    const as = (state.assignments || []).find((a) => a.id === assignmentId);
+    const st = studentId ? state.students.find((s) => s.id === studentId) : getCurrentStudent();
+    if (!as || !st) return null;
+    if (!as.attemptsByStudent) as.attemptsByStudent = {};
+    if (!as.scoresByStudent) as.scoresByStudent = {};
+    if (!as.submissionsByStudent) as.submissionsByStudent = {};
+    if (!Array.isArray(as.completedBy)) as.completedBy = [];
+
+    const prevAttempts = Number(as.attemptsByStudent[st.id] || 0);
+    as.attemptsByStudent[st.id] = prevAttempts + 1;
+    const score = Number(Number(payload.score || 0).toFixed(2));
+    const prevBest = as.scoresByStudent[st.id];
+    as.scoresByStudent[st.id] = prevBest !== undefined ? Math.max(Number(prevBest), score) : score;
+    const passSc = Number(as.passScore || 0);
+    if ((score >= passSc || Number(as.maxAttempts || 0) > 0) && !as.completedBy.includes(st.id)) {
+      as.completedBy.push(st.id);
+    }
+    as.submissionsByStudent[st.id] = {
+      attemptNo: as.attemptsByStudent[st.id],
+      score,
+      elapsedSec: Number(payload.elapsedSec || 0),
+      violationCount: Number(payload.violationCount || 0),
+      autoLocked: Boolean(payload.autoLocked),
+      submittedAt: new Date().toISOString(),
+      examSnapshot: payload.examSnapshot || null,
+      mcqAnswers: payload.mcqAnswers || {},
+      mockTfAnswers: payload.mockTfAnswers || {},
+      mockSaAnswers: payload.mockSaAnswers || {}
+    };
+    save();
+    broadcastMonitorUpdate('assignment_update', as.id);
+    return as;
+  }
+
+  function deleteAssignment(id) {
+    const idx = (state.assignments || []).findIndex((a) => a.id === id);
+    if (idx < 0) return false;
+    const removed = state.assignments.splice(idx, 1)[0];
+    if (window.GeoV2Core && window.GeoV2Core.appendAuditLog) {
+      window.GeoV2Core.appendAuditLog(state, 'Giáo viên', 'DELETE_ASSIGNMENT', `Xóa nhiệm vụ "${removed.title}"`);
+    }
+    save();
+    return true;
   }
 
   function resetDemo() {
@@ -1186,10 +1473,38 @@ window.SchoolStore = (function () {
       })),
       customLessons: state.customLessons || [],
       customExams: state.customExams || [],
+      customMcqBank: state.customMcqBank || [],
+      customTfBank: state.customTfBank || [],
+      customSaBank: state.customSaBank || [],
+      customMatrices: state.customMatrices || [],
+      deletedExamIds: state.deletedExamIds || [],
+      deletedLessonIds: state.deletedLessonIds || [],
+      cloudSyncConfig: state.cloudSyncConfig || null,
       customGames: state.customGames || [],
       gradebook: state.gradebook || {},
+      honorPhotos: state.honorPhotos || {},
       assignments: state.assignments || []
     };
+  }
+
+  function getHonorPhoto(studentId) {
+    if (!studentId || !state.honorPhotos || typeof state.honorPhotos !== 'object') return '';
+    return state.honorPhotos[studentId] || '';
+  }
+
+  function setHonorPhoto(studentId, dataUrl) {
+    if (!studentId || !dataUrl) return false;
+    if (!state.honorPhotos || typeof state.honorPhotos !== 'object') state.honorPhotos = {};
+    state.honorPhotos[studentId] = dataUrl;
+    save();
+    return true;
+  }
+
+  function removeHonorPhoto(studentId) {
+    if (!studentId || !state.honorPhotos || typeof state.honorPhotos !== 'object') return false;
+    delete state.honorPhotos[studentId];
+    save();
+    return true;
   }
 
   function mergePublishedPayload(pub, loadedFrom = '') {
@@ -1209,6 +1524,11 @@ window.SchoolStore = (function () {
       if (hasClasses) {
         const clsSet = new Set(pub.replaceDemo ? pub.classes : [...(state.classes || []), ...pub.classes]);
         state.classes = Array.from(clsSet);
+      }
+
+      if (pub.honorPhotos && typeof pub.honorPhotos === 'object') {
+        if (!state.honorPhotos || typeof state.honorPhotos !== 'object') state.honorPhotos = {};
+        Object.assign(state.honorPhotos, pub.honorPhotos);
       }
 
       // 2. Gộp danh sách Tài khoản học sinh (giữ nguyên dữ liệu học cá nhân theo accountId trên thiết bị hiện tại)
@@ -1284,19 +1604,32 @@ window.SchoolStore = (function () {
         }
       }
 
-      // 3. Gộp Bài Lý thuyết Word đã tải lên (tránh trùng theo id)
+      // 3. Gộp Bài Lý thuyết Word đã tải lên (bỏ qua bài GV đã chủ động xóa)
       if (hasLessons) {
-        const localMap = new Map((state.customLessons || []).map((l) => [l.id, l]));
-        pub.customLessons.forEach((l) => localMap.set(l.id, l));
+        const delL = new Set(state.deletedLessonIds || []);
+        const localMap = new Map((state.customLessons || []).filter((l) => !delL.has(l.id)).map((l) => [l.id, l]));
+        pub.customLessons.forEach((l) => {
+          if (l && !delL.has(l.id)) localMap.set(l.id, l);
+        });
         state.customLessons = Array.from(localMap.values());
       }
 
-      // 4. Gộp Đề thi Word 18-4-6 đã tải lên
+      // 4. Gộp Đề thi Word 18-4-6 & Ngân hàng câu hỏi / Ma trận đã tải lên (bỏ qua đề GV đã chủ động xóa)
       if (hasExams) {
-        const localEx = new Map((state.customExams || []).map((e) => [e.id, e]));
-        pub.customExams.forEach((e) => localEx.set(e.id, e));
+        const delE = new Set(state.deletedExamIds || []);
+        const localEx = new Map((state.customExams || []).filter((e) => !delE.has(e.id)).map((e) => [e.id, e]));
+        pub.customExams.forEach((e) => {
+          if (e && !delE.has(e.id)) localEx.set(e.id, e);
+        });
         state.customExams = Array.from(localEx.values());
       }
+      ['customMcqBank', 'customTfBank', 'customSaBank', 'customMatrices'].forEach((k) => {
+        if (Array.isArray(pub[k]) && pub[k].length > 0) {
+          const m = new Map((state[k] || []).map((item) => [item.id, item]));
+          pub[k].forEach((item) => m.set(item.id, item));
+          state[k] = Array.from(m.values());
+        }
+      });
 
       // 5. Gộp Bài tập giáo viên giao
       if (hasAssignments) {
@@ -1316,6 +1649,12 @@ window.SchoolStore = (function () {
         const localGm = new Map((getGames() || []).map((g) => [g.id, g]));
         pub.customGames.forEach((g) => localGm.set(g.id, g));
         state.customGames = Array.from(localGm.values());
+      }
+      if (pub.cloudSyncConfig && pub.cloudSyncConfig.url && pub.cloudSyncConfig.key) {
+        state.cloudSyncConfig = {
+          url: String(pub.cloudSyncConfig.url).trim(),
+          key: String(pub.cloudSyncConfig.key).trim()
+        };
       }
       if (pub.gradebook && typeof pub.gradebook === 'object') {
         if (!state.gradebook || typeof state.gradebook !== 'object') state.gradebook = {};
@@ -1413,6 +1752,9 @@ window.SchoolStore = (function () {
       liveScore: Number(Number(payload.liveScore || 0).toFixed(2)),
       violationCount: Math.max(0, Number(payload.violationCount) || 0),
       leftTabSince: payload.leftTabSince !== undefined ? payload.leftTabSince : (existing ? existing.leftTabSince : null),
+      deviceInfo: payload.deviceInfo || (existing ? existing.deviceInfo : ''),
+      fullscreenActive: payload.fullscreenActive !== undefined ? Boolean(payload.fullscreenActive) : (existing ? Boolean(existing.fullscreenActive) : false),
+      lastViolationReason: payload.lastViolationReason !== undefined ? payload.lastViolationReason : (existing ? existing.lastViolationReason : ''),
       status: payload.status || 'in_progress'
     };
     if (idx >= 0) state.liveSessions[idx] = rec;
@@ -1421,6 +1763,16 @@ window.SchoolStore = (function () {
     const cutoff = now - 4 * 3600 * 1000;
     state.liveSessions = state.liveSessions.filter((s) => (s.lastActiveAt || 0) >= cutoff);
     save();
+    try {
+      if (window.GeoLiveCloud && window.GeoLiveCloud.isConfigured()) {
+        window.GeoLiveCloud.pushSession(
+          Object.assign({}, rec, {
+            elapsedSec: Math.max(0, Math.floor((now - (rec.startedAt || now)) / 1000)),
+            violationEvents: payload.violationEvents || []
+          })
+        );
+      }
+    } catch (_) {}
     try {
       if (typeof BroadcastChannel !== 'undefined') {
         const ch = new BroadcastChannel('diali_live_monitor');
@@ -1456,6 +1808,11 @@ window.SchoolStore = (function () {
         if (Array.isArray(parsed.liveSessions)) state.liveSessions = parsed.liveSessions;
         if (Array.isArray(parsed.examLogs)) state.examLogs = parsed.examLogs;
         if (Array.isArray(parsed.examViolations)) state.examViolations = parsed.examViolations;
+        if (Array.isArray(parsed.assignments)) state.assignments = parsed.assignments;
+        if (Array.isArray(parsed.customNotifications)) state.customNotifications = parsed.customNotifications;
+        if (parsed.v2Settings && typeof parsed.v2Settings === 'object') {
+          state.v2Settings = Object.assign({}, state.v2Settings || {}, parsed.v2Settings);
+        }
         return true;
       }
     } catch (e) {}
@@ -1722,6 +2079,9 @@ window.SchoolStore = (function () {
     getExamReportRows,
     getGradebookRow,
     setGradebookCell,
+    getHonorPhoto,
+    setHonorPhoto,
+    removeHonorPhoto,
     getExamResultFiles,
     syncExamFileToGradebook,
     getGames,
@@ -1734,6 +2094,7 @@ window.SchoolStore = (function () {
     getDailyActivity,
     markDailyActivity,
     getPendingAssignmentsFor,
+    assignmentAppliesToStudent,
     addStudentWithCreds,
     bulkUpsertStudents,
     deleteStudent,
@@ -1744,12 +2105,20 @@ window.SchoolStore = (function () {
     deleteCustomLesson,
     addCustomExam,
     deleteCustomExam,
+    addBankBatch,
+    deleteBankBatch,
+    saveCustomMatrix,
+    deleteCustomMatrix,
     recordExamViolation,
     attachScoreToViolation,
     applyViolationPenalty,
     dismissViolation,
     deleteViolation,
+    clearResolvedViolations,
     createAssignment,
+    deleteAssignment,
+    toggleAssignmentRevealAnswers,
+    recordAssignmentSubmission,
     resetDemo,
     importState,
     buildPublishedPayload,

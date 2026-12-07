@@ -1477,6 +1477,9 @@ window.SchoolStore = (function () {
       customTfBank: state.customTfBank || [],
       customSaBank: state.customSaBank || [],
       customMatrices: state.customMatrices || [],
+      deletedExamIds: state.deletedExamIds || [],
+      deletedLessonIds: state.deletedLessonIds || [],
+      cloudSyncConfig: state.cloudSyncConfig || null,
       customGames: state.customGames || [],
       gradebook: state.gradebook || {},
       honorPhotos: state.honorPhotos || {},
@@ -1647,6 +1650,12 @@ window.SchoolStore = (function () {
         pub.customGames.forEach((g) => localGm.set(g.id, g));
         state.customGames = Array.from(localGm.values());
       }
+      if (pub.cloudSyncConfig && pub.cloudSyncConfig.url && pub.cloudSyncConfig.key) {
+        state.cloudSyncConfig = {
+          url: String(pub.cloudSyncConfig.url).trim(),
+          key: String(pub.cloudSyncConfig.key).trim()
+        };
+      }
       if (pub.gradebook && typeof pub.gradebook === 'object') {
         if (!state.gradebook || typeof state.gradebook !== 'object') state.gradebook = {};
         Object.entries(pub.gradebook).forEach(([k, row]) => {
@@ -1754,6 +1763,16 @@ window.SchoolStore = (function () {
     const cutoff = now - 4 * 3600 * 1000;
     state.liveSessions = state.liveSessions.filter((s) => (s.lastActiveAt || 0) >= cutoff);
     save();
+    try {
+      if (window.GeoLiveCloud && window.GeoLiveCloud.isConfigured()) {
+        window.GeoLiveCloud.pushSession(
+          Object.assign({}, rec, {
+            elapsedSec: Math.max(0, Math.floor((now - (rec.startedAt || now)) / 1000)),
+            violationEvents: payload.violationEvents || []
+          })
+        );
+      }
+    } catch (_) {}
     try {
       if (typeof BroadcastChannel !== 'undefined') {
         const ch = new BroadcastChannel('diali_live_monitor');

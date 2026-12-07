@@ -13599,3 +13599,407 @@ body.exam-lockdown-active .tf-statement-row {
   border-color: #b91c1c;
   color: #ffffff;
 }
+
+/* ==================== CLOUD LIVE MONITOR + MOBILE-FIRST EXAM UX (v202676) ==================== */
+.lm-pill-btn.is-cloud {
+  background: #fffbeb;
+  border-color: #f59e0b;
+  color: #b45309;
+  font-weight: 800;
+}
+
+.lm-pill-btn.is-cloud:hover {
+  background: #fef3c7;
+  border-color: #d97706;
+}
+
+.lm-pill-btn.is-cloud-live {
+  background: #ecfdf5;
+  border-color: #10b981;
+  color: #047857;
+  font-weight: 800;
+}
+
+.lm-pill-btn.is-cloud-live:hover {
+  background: #d1fae5;
+  border-color: #059669;
+}
+
+.lm-cloud-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 18px;
+  background: linear-gradient(90deg, #fffbeb 0%, #fef3c7 100%);
+  border-bottom: 1.5px solid #fcd34d;
+  color: #78350f;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  flex-shrink: 0;
+}
+
+.lm-cloud-drawer {
+  padding: 12px 18px;
+  background: #f8fafc;
+  border-bottom: 1.5px solid #cbd5e1;
+  max-height: 54vh;
+  overflow-y: auto;
+  flex-shrink: 0;
+}
+
+.lm-cloud-card {
+  background: #ffffff;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 14px;
+  padding: 14px 16px;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
+}
+
+.lm-cloud-steps {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr;
+  gap: 14px;
+  margin-top: 8px;
+}
+
+.lm-cloud-step {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 11px 13px;
+}
+
+.lm-cloud-step strong {
+  display: block;
+  font-size: 0.84rem;
+  color: #0f172a;
+  margin-bottom: 4px;
+}
+
+.lm-cloud-step p {
+  margin: 0 0 8px;
+  line-height: 1.45;
+}
+
+#liveMonitorShell[data-theme="dark"] .lm-cloud-notice {
+  background: linear-gradient(90deg, #422006 0%, #451a03 100%);
+  border-bottom-color: #92400e;
+  color: #fde68a;
+}
+
+#liveMonitorShell[data-theme="dark"] .lm-cloud-drawer {
+  background: #0f172a;
+  border-bottom-color: #334155;
+}
+
+#liveMonitorShell[data-theme="dark"] .lm-cloud-card {
+  background: #1e293b;
+  border-color: #334155;
+  color: #f1f5f9;
+}
+
+#liveMonitorShell[data-theme="dark"] .lm-cloud-step {
+  background: #0f172a;
+  border-color: #334155;
+}
+
+#liveMonitorShell[data-theme="dark"] .lm-cloud-step strong {
+  color: #f8fafc;
+}
+
+@media (min-width: 1160px) {
+  .lm-inline-select {
+    max-width: 158px;
+  }
+  .lm-pill-btn {
+    padding: 6px 9px;
+    font-size: 0.78rem;
+  }
+  .lm-kpi-box {
+    min-width: 64px;
+    padding: 4px 9px;
+  }
+}
+
+@media (max-width: 1159px) {
+  .lm-header {
+    flex-wrap: wrap;
+  }
+  .lm-head-right {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 860px) {
+  .lm-overlay {
+    padding: 8px;
+  }
+  .lm-shell {
+    height: 96vh;
+    border-radius: 16px;
+  }
+  .lm-header {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .lm-title {
+    font-size: 1rem;
+  }
+  .lm-sub-row {
+    flex-wrap: wrap;
+    gap: 5px;
+    font-size: 0.76rem;
+  }
+  .lm-inline-select {
+    max-width: 100%;
+    font-size: 0.78rem;
+  }
+  .lm-head-right {
+    width: 100%;
+    justify-content: flex-start;
+    gap: 6px;
+  }
+  .lm-pill-btn {
+    padding: 6px 9px;
+    font-size: 0.75rem;
+  }
+  .lm-kpi-group {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .lm-kpi-box {
+    min-width: 0;
+    padding: 5px 6px;
+  }
+  .lm-close-circle {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+  }
+  .lm-header {
+    position: relative;
+    padding-right: 48px;
+  }
+  .lm-cloud-notice {
+    padding: 9px 12px;
+    font-size: 0.78rem;
+  }
+  .lm-cloud-drawer {
+    padding: 10px 12px;
+  }
+  .lm-cloud-steps {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .lm-cloud-step .two-col-inputs {
+    grid-template-columns: 1fr;
+  }
+  .lm-body {
+    grid-template-columns: 1fr;
+    overflow-y: auto;
+  }
+  .lm-left-pane,
+  .lm-right-pane {
+    overflow: visible;
+    border-right: none;
+    padding: 12px;
+  }
+  .lm-right-pane {
+    border-top: 1.5px solid #e2e8f0;
+  }
+  .lm-cards-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ==================== TỐI ƯU GIAO DIỆN LÀM BÀI THI TRÊN ĐIỆN THOẠI (360px - 720px) ==================== */
+@media (max-width: 720px) {
+  .exam-bar {
+    position: sticky;
+    top: 56px;
+    z-index: 42;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 7px;
+    padding: 9px 11px;
+    border-radius: 12px;
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.18);
+  }
+
+  .exam-bar > div:first-child {
+    min-width: 0;
+  }
+
+  .exam-bar > div:first-child strong {
+    display: block;
+    font-size: 0.84rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .exam-bar > div:first-child .small {
+    display: none;
+  }
+
+  .exam-bar > div:last-child {
+    display: flex !important;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px !important;
+    flex-wrap: nowrap !important;
+  }
+
+  .exam-monitor-pill {
+    font-size: 0.72rem;
+    padding: 4px 8px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 44%;
+  }
+
+  .timer-pill {
+    font-size: 0.82rem;
+    padding: 4px 9px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  #submitExamBtn {
+    padding: 7px 11px;
+    font-size: 0.8rem;
+    white-space: nowrap;
+    flex-shrink: 0;
+    min-height: 36px;
+  }
+
+  .full-exam-part-nav {
+    display: flex;
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    gap: 6px;
+    padding: 8px 10px;
+    scrollbar-width: none;
+  }
+
+  .full-exam-part-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .full-exam-part-nav .fepn-label {
+    display: none;
+  }
+
+  .full-exam-part-nav .fepn-chip {
+    white-space: nowrap;
+    flex-shrink: 0;
+    min-height: 38px;
+    padding: 6px 11px;
+    font-size: 0.79rem;
+  }
+
+  .question-card {
+    padding: 14px 13px !important;
+    border-radius: 13px !important;
+    margin-bottom: 12px;
+  }
+
+  .question-text {
+    font-size: 0.96rem;
+    line-height: 1.5;
+  }
+
+  .options-grid {
+    grid-template-columns: 1fr !important;
+    gap: 9px !important;
+  }
+
+  .option-btn {
+    min-height: 50px;
+    padding: 11px 13px;
+    font-size: 0.94rem;
+    line-height: 1.42;
+    border-radius: 12px;
+    touch-action: manipulation;
+  }
+
+  .tf-statement-row {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+    padding: 11px 12px !important;
+  }
+
+  .tf-toggle-group {
+    width: 100%;
+    display: grid !important;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px !important;
+  }
+
+  .tf-toggle {
+    min-height: 44px;
+    font-size: 0.92rem;
+    font-weight: 800;
+    justify-content: center;
+    touch-action: manipulation;
+  }
+
+  .sa-4char-input {
+    font-size: 16px !important;
+    height: 48px !important;
+    min-width: 120px;
+    text-align: center;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    border-radius: 11px;
+  }
+
+  .exam-lock-gate-card {
+    padding: 16px 14px !important;
+  }
+
+  .exam-lock-gate-card h2,
+  .exam-lock-gate-card h3 {
+    font-size: 1.04rem;
+    line-height: 1.35;
+  }
+
+  #engageExamLockdownBtn {
+    width: 100%;
+    min-height: 48px;
+    font-size: 0.93rem;
+    justify-content: center;
+  }
+
+  .exam-bottom-action-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 13px;
+  }
+
+  .exam-bottom-action-bar .btn-row {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .exam-bottom-action-bar .btn {
+    width: 100%;
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  .violation-alert-banner {
+    padding: 11px 12px;
+    font-size: 0.84rem;
+  }
+}

@@ -2752,6 +2752,7 @@
       deviceInfo: ui.examDeviceInfo || detectDeviceOS(),
       fullscreenActive: isFullscreenActive(),
       lastViolationReason: ui.examViolationEvents && ui.examViolationEvents.length ? ui.examViolationEvents[ui.examViolationEvents.length - 1].reason : '',
+      violationEvents: ui.examViolationEvents || [],
       status: 'in_progress',
       ...extra
     });
@@ -3587,6 +3588,31 @@
       }
     }
     Store.clearLiveExamSession(null, activeExamKey);
+    try {
+      if (window.GeoLiveCloud && window.GeoLiveCloud.isConfigured() && curStu && Store.getState().role !== 'teacher') {
+        window.GeoLiveCloud.pushSession({
+          studentId: curStu.id,
+          accountId: curStu.accountId,
+          studentName: curStu.name,
+          className: curStu.className || '12A15',
+          examKey: activeExamKey,
+          examTitle,
+          status: 'submitted',
+          answeredCount: totalItemCount,
+          totalCount: totalItemCount,
+          liveScore: scoreOn10,
+          violationCount: ui.examViolationCount || 0,
+          leftTabSince: null,
+          lastViolationReason: ui.examViolationEvents && ui.examViolationEvents.length ? ui.examViolationEvents[ui.examViolationEvents.length - 1].reason : '',
+          violationEvents: ui.examViolationEvents || [],
+          deviceInfo: ui.examDeviceInfo || detectDeviceOS(),
+          fullscreenActive: false,
+          autoLocked: Boolean(autoLocked || ui.examAutoLocked),
+          startedAt: ui.mcqStartTime || Date.now(),
+          elapsedSec
+        });
+      }
+    } catch (_) {}
     const res = Store.recordPracticeResult(scoreOn10, elapsedSec, 'trac-nghiem', {
       examKey: activeExamKey,
       examTitle,
@@ -3888,7 +3914,7 @@
             </div>
             <p class="q-stem">${esc(q.stem)}</p>
             <div class="sa-char-wrap">
-              <input type="text" maxlength="4" class="text-input sa-4char-input" data-mock-sa="${esc(q.id)}" value="${esc(val)}" placeholder="1,2" ${ui.mcqSubmitted ? 'disabled' : ''} />
+              <input type="text" inputmode="decimal" maxlength="4" class="text-input sa-4char-input" data-mock-sa="${esc(q.id)}" value="${esc(val)}" placeholder="1,2" ${ui.mcqSubmitted ? 'disabled' : ''} />
               <span class="sa-char-counter" data-mock-sa-cnt="${esc(q.id)}">${val.length}/4 kí tự</span>
             </div>
             ${
@@ -4722,7 +4748,7 @@
             <p class="q-stem">${esc(q.stem)}</p>
             <div class="sa-input-row">
               <div class="sa-char-wrap">
-                <input type="text" maxlength="4" class="text-input sa-4char-input" data-sa-inp="${esc(q.id)}" value="${esc(val.slice(0, 4))}" placeholder="${esc(q.placeholder)}" />
+                <input type="text" inputmode="decimal" maxlength="4" class="text-input sa-4char-input" data-sa-inp="${esc(q.id)}" value="${esc(val.slice(0, 4))}" placeholder="${esc(q.placeholder)}" />
                 <span class="sa-char-counter" data-sa-cnt="${esc(q.id)}">${val.slice(0, 4).length}/4</span>
               </div>
               ${q.unit ? `<span class="muted small">Đơn vị: <strong>${esc(q.unit)}</strong></span>` : ''}
@@ -10965,11 +10991,81 @@
       simBtn.classList.toggle('is-active', lmState.simMode);
       simBtn.textContent = lmState.simMode ? '📡 Dữ liệu thực' : '👁️ Xem thử';
     }
+    const cloudReady = Boolean(window.GeoLiveCloud && window.GeoLiveCloud.isConfigured());
+    const cloudBtn = $('#lmCloudConfigBtn');
+    if (cloudBtn) {
+      cloudBtn.classList.toggle('is-cloud-live', cloudReady);
+      cloudBtn.textContent = cloudReady ? '🟢 Cloud LIVE' : '☁️ Kết nối ĐT HS';
+    }
+    const offlineNotice = $('#lmOfflineNoticeBar');
+    if (offlineNotice) {
+      if (!cloudReady && !lmState.simMode) {
+        offlineNotice.classList.remove('hidden');
+        offlineNotice.innerHTML = `
+          <span>⚠️ <strong>Đang ở chế độ Cục bộ (Offline):</strong> Máy tính cô hiện chỉ thấy bài làm mở trên cùng trình duyệt này. Để giám sát <strong>trực tiếp điện thoại học sinh</strong> gửi về theo thời gian thực như phòng thi thật, cô hãy kết nối Cloud miễn phí (2 phút).</span>
+          <button type="button" class="btn btn-primary btn-sm" id="lmNoticeOpenCloudBtn">☁️ Kết nối Cloud miễn phí ngay</button>`;
+        $('#lmNoticeOpenCloudBtn', offlineNotice)?.addEventListener('click', openLmCloudDrawer);
+      } else {
+        offlineNotice.classList.add('hidden');
+      }
+    }
     const modeHint = $('#lmModeHint');
     if (modeHint) {
       modeHint.textContent = lmState.simMode
         ? 'Chế độ xem thử mô phỏng (không ảnh hưởng dữ liệu thật)'
-        : 'Dữ liệu thực trực tiếp từ phiên thi & bảng điểm';
+        : cloudReady
+          ? '🟢 Đang đồng bộ trực tiếp từ điện thoại học sinh qua Supabase Cloud (mỗi 2,5 giây)'
+          : 'Dữ liệu cục bộ trên trình duyệt này (bấm ☁️ Kết nối ĐT HS để nhận dữ liệu từ điện thoại)';
+    }
+
+    // Nếu đã kết nối Cloud -> kéo dữ liệu mới nhất từ điện thoại học sinh (không chặn UI)
+    if (cloudReady && !lmState.simMode) {
+      window.GeoLiveCloud.fetchAllSessions().then((rows) => {
+        if (rows && rows.length && lmState.open) {
+          // Đồng bộ các vi phạm từ điện thoại HS vào bảng Vi phạm thi
+          let changedVio = false;
+          rows.forEach((cr) => {
+            if (Number(cr.violation_count || 0) > 0 && Array.isArray(cr.violation_events) && cr.violation_events.length) {
+              const sid = cr.student_id;
+              const sessId = 'cloud-' + cr.session_key;
+              if (!Array.isArray(st.examViolations)) st.examViolations = [];
+              let existing = st.examViolations.find((v) => v.sessionId === sessId);
+              if (!existing) {
+                existing = {
+                  id: 'vio-c-' + cr.session_key,
+                  sessionId: sessId,
+                  studentId: sid,
+                  studentName: cr.student_name || 'Học sinh',
+                  accountId: cr.account_id || '',
+                  className: cr.class_name || '12A15',
+                  examTitle: cr.exam_title || 'Đề thi Địa lí',
+                  deviceInfo: cr.device_info || '',
+                  date: (cr.updated_at || Store.getToday()).slice(0, 10),
+                  lastTime: cr.violation_events[cr.violation_events.length - 1]?.time || '',
+                  count: Number(cr.violation_count || 0),
+                  events: cr.violation_events,
+                  examScore: cr.status === 'submitted' ? Number(cr.live_score || 0) : null,
+                  deductedPoints: 0,
+                  finalScore: null,
+                  autoLocked: Boolean(cr.auto_locked),
+                  status: 'pending'
+                };
+                st.examViolations.unshift(existing);
+                changedVio = true;
+              } else if (Number(cr.violation_count || 0) > existing.count || (cr.status === 'submitted' && existing.examScore === null)) {
+                existing.count = Math.max(existing.count, Number(cr.violation_count || 0));
+                existing.events = cr.violation_events;
+                existing.lastTime = cr.violation_events[cr.violation_events.length - 1]?.time || existing.lastTime;
+                if (cr.device_info) existing.deviceInfo = cr.device_info;
+                if (cr.auto_locked) existing.autoLocked = true;
+                if (cr.status === 'submitted') existing.examScore = Number(cr.live_score || 0);
+                changedVio = true;
+              }
+            }
+          });
+          if (changedVio) Store.save();
+        }
+      });
     }
 
     const exams = st.customExams || [];
@@ -10989,14 +11085,65 @@
     } else {
       const nowTs = Date.now();
       const studentsMap = new Map((st.students || []).map((s) => [s.id, s]));
+
+      // Gộp phiên trực tiếp từ Cloud (điện thoại học sinh) + phiên cục bộ
+      const cloudRows = window.GeoLiveCloud && window.GeoLiveCloud.isConfigured() ? window.GeoLiveCloud.getCachedRows() : [];
+      const mergedWorkingMap = new Map();
+      const mergedSubmittedMap = new Map();
+
+      cloudRows.forEach((cr) => {
+        if (lmState.examKey && lmState.examKey !== 'all' && cr.exam_key !== lmState.examKey) return;
+        const key = cr.student_id || cr.account_id;
+        if (!key) return;
+        if (cr.status === 'submitted') {
+          if (!mergedSubmittedMap.has(key)) {
+            mergedSubmittedMap.set(key, {
+              studentId: cr.student_id,
+              accountId: cr.account_id || '',
+              studentName: cr.student_name || 'Học sinh',
+              className: cr.class_name || '12A15',
+              examTitle: cr.exam_title || activeTitle,
+              elapsedSec: Number(cr.elapsed_sec || 60),
+              score: Number(cr.live_score || 0),
+              violationCount: Number(cr.violation_count || 0),
+              deviceInfo: cr.device_info || '',
+              time: cr.updated_at ? new Date(cr.updated_at).toTimeString().slice(0, 5) : '',
+              date: cr.updated_at ? cr.updated_at.slice(0, 10) : Store.getToday(),
+              isSim: false
+            });
+          }
+        } else {
+          const startedAt = Number(cr.started_at) || nowTs;
+          mergedWorkingMap.set(key, {
+            studentId: cr.student_id,
+            accountId: cr.account_id || '',
+            studentName: cr.student_name || 'Học sinh',
+            className: cr.class_name || '12A15',
+            examTitle: cr.exam_title || activeTitle,
+            elapsedSec: Math.max(1, Math.floor((nowTs - startedAt) / 1000)),
+            answeredCount: Number(cr.answered_count || 0),
+            totalCount: Number(cr.total_count || activeTotalQ),
+            liveScore: Number(cr.live_score || 0),
+            violationCount: Number(cr.violation_count || 0),
+            awaySec: cr.left_tab_since ? Math.max(1, Math.floor((nowTs - Number(cr.left_tab_since)) / 1000)) : 0,
+            deviceInfo: cr.device_info || '',
+            fullscreenActive: Boolean(cr.fullscreen_active),
+            lastViolationReason: cr.last_violation_reason || '',
+            isSim: false
+          });
+        }
+      });
+
       const rawLive = (st.liveSessions || []).filter((s) => {
         if (s.status !== 'in_progress') return false;
         if (lmState.examKey && lmState.examKey !== 'all' && s.examKey !== lmState.examKey) return false;
         return true;
       });
-      workingRows = rawLive.map((s) => {
+      rawLive.forEach((s) => {
+        const key = s.studentId || s.accountId;
+        if (!key || mergedWorkingMap.has(key)) return;
         const stu = studentsMap.get(s.studentId);
-        return {
+        mergedWorkingMap.set(key, {
           studentId: s.studentId,
           accountId: s.accountId || (stu ? stu.accountId : ''),
           studentName: s.studentName || (stu ? stu.name : 'Học sinh'),
@@ -11012,8 +11159,9 @@
           fullscreenActive: Boolean(s.fullscreenActive),
           lastViolationReason: s.lastViolationReason || '',
           isSim: false
-        };
+        });
       });
+      workingRows = Array.from(mergedWorkingMap.values());
 
       const rawLogs = (st.examLogs || []).filter((lg) => {
         if (lmState.examKey && lmState.examKey !== 'all') {
@@ -11023,13 +11171,11 @@
         }
         return true;
       });
-      const seenSub = new Set();
       rawLogs.forEach((lg) => {
         const key = lg.studentId || lg.accountId;
-        if (!key || seenSub.has(key)) return;
-        seenSub.add(key);
+        if (!key || mergedSubmittedMap.has(key)) return;
         const stu = studentsMap.get(lg.studentId) || (st.students || []).find((x) => String(x.accountId) === String(lg.accountId));
-        submittedRows.push({
+        mergedSubmittedMap.set(key, {
           studentId: lg.studentId,
           accountId: lg.accountId || (stu ? stu.accountId : ''),
           studentName: stu ? stu.name : 'Học sinh',
@@ -11043,6 +11189,7 @@
           isSim: false
         });
       });
+      submittedRows = Array.from(mergedSubmittedMap.values());
     }
 
     if (lmState.classFilter && lmState.classFilter !== 'all') {
@@ -11178,10 +11325,21 @@
     }, 1000);
   }
 
+  function openLmCloudDrawer() {
+    const drawer = $('#lmCloudDrawer');
+    if (!drawer) return;
+    const cfg = window.GeoLiveCloud ? window.GeoLiveCloud.getConfig() : { url: '', key: '' };
+    if ($('#lmCloudUrlInput')) $('#lmCloudUrlInput').value = cfg.url || '';
+    if ($('#lmCloudKeyInput')) $('#lmCloudKeyInput').value = cfg.key || '';
+    if ($('#lmCloudTestStatus')) $('#lmCloudTestStatus').textContent = '';
+    drawer.classList.remove('hidden');
+  }
+
   function closeLiveMonitorModal() {
     lmState.open = false;
     $('#liveMonitorModal')?.classList.add('hidden');
     $('#lmDetailDrawer')?.classList.add('hidden');
+    $('#lmCloudDrawer')?.classList.add('hidden');
     document.body.style.overflow = '';
     if (lmState.timerId) {
       clearInterval(lmState.timerId);
@@ -13297,18 +13455,19 @@
     document.addEventListener('fullscreenchange', onFullscreenChange);
     document.addEventListener('webkitfullscreenchange', onFullscreenChange);
 
-    // Quét chia đôi màn hình (Split-Screen / Slide Over / Pop-up View trên Windows, macOS, Android, iPadOS)
+    // Quét chia đôi màn hình (Split-Screen / Slide Over / Pop-up View — tránh báo nhầm khi mở bàn phím ảo điện thoại)
     let splitResizeTimer = null;
     window.addEventListener('resize', () => {
       if (!isExamMonitoringActive()) return;
       clearTimeout(splitResizeTimer);
       splitResizeTimer = setTimeout(() => {
         if (!isExamMonitoringActive()) return;
+        const activeTag = document.activeElement ? document.activeElement.tagName : '';
+        if (isMobileDevice() && (activeTag === 'INPUT' || activeTag === 'TEXTAREA')) return;
         const baseW = ui.examBaseWidth || window.innerWidth;
         const curW = window.innerWidth;
         const widthDropRatio = baseW > 0 ? (baseW - curW) / baseW : 0;
         const screenRatio = window.screen && window.screen.availWidth ? curW / window.screen.availWidth : 1;
-        // Chỉ bắt khi thu hẹp bề ngang đáng kể (tránh false-positive khi bàn phím ảo mở trên điện thoại)
         if (widthDropRatio > 0.18 || (curW > 0 && screenRatio < 0.72 && !isFullscreenActive())) {
           triggerExamViolation('Phát hiện chia đôi màn hình (Split-Screen) hoặc thu nhỏ cửa sổ mở ứng dụng bên cạnh', 'split_screen');
           if (!ui.mcqSubmitted) {
@@ -13399,6 +13558,55 @@
       openLiveMonitorModal();
     });
     $('#closeLiveMonitorBtn')?.addEventListener('click', closeLiveMonitorModal);
+    $('#lmCloudConfigBtn')?.addEventListener('click', () => {
+      const drawer = $('#lmCloudDrawer');
+      if (drawer && !drawer.classList.contains('hidden')) drawer.classList.add('hidden');
+      else openLmCloudDrawer();
+    });
+    $('#closeLmCloudDrawerBtn')?.addEventListener('click', () => $('#lmCloudDrawer')?.classList.add('hidden'));
+    $('#lmCopySqlBtn')?.addEventListener('click', async () => {
+      if (!window.GeoLiveCloud) return;
+      const sql = window.GeoLiveCloud.getQuickSetupSql();
+      try {
+        await navigator.clipboard.writeText(sql);
+        if ($('#lmSqlCopiedHint')) $('#lmSqlCopiedHint').textContent = '✅ Đã copy SQL! Hãy dán vào Supabase SQL Editor và bấm Run.';
+        toast('📋 Đã copy đoạn lệnh SQL tạo bảng giám sát trực tiếp!', 'success');
+      } catch (_) {
+        toast('Đã chuẩn bị lệnh SQL trong file supabase/migrations/005_live_monitor_cloud.sql', 'info');
+      }
+    });
+    $('#lmSaveCloudBtn')?.addEventListener('click', async () => {
+      if (!window.GeoLiveCloud) return;
+      const u = ($('#lmCloudUrlInput')?.value || '').trim();
+      const k = ($('#lmCloudKeyInput')?.value || '').trim();
+      const stEl = $('#lmCloudTestStatus');
+      if (stEl) stEl.textContent = '⏳ Đang kiểm tra kết nối tới Supabase...';
+      const res = await window.GeoLiveCloud.testConnection(u, k);
+      if (stEl) {
+        stEl.style.color = res.ok ? '#047857' : '#dc2626';
+        stEl.textContent = res.message;
+      }
+      if (res.ok) {
+        window.GeoLiveCloud.saveConfig(u, k);
+        await window.GeoLiveCloud.fetchAllSessions(true);
+        toast('✅ Đã kết nối Cloud Giám sát trực tiếp! Cô hãy bấm "Xuất school-data.json" tải lên GitHub để điện thoại học sinh tự kết nối.', 'success');
+        renderLiveMonitorBoard();
+      } else {
+        toast(res.message, 'warn');
+      }
+    });
+    $('#lmClearCloudBtn')?.addEventListener('click', () => {
+      if (!window.GeoLiveCloud) return;
+      window.GeoLiveCloud.clearConfig();
+      if ($('#lmCloudUrlInput')) $('#lmCloudUrlInput').value = '';
+      if ($('#lmCloudKeyInput')) $('#lmCloudKeyInput').value = '';
+      if ($('#lmCloudTestStatus')) $('#lmCloudTestStatus').textContent = 'Đã ngắt kết nối Cloud.';
+      toast('Đã chuyển về chế độ Cục bộ (Offline).');
+      renderLiveMonitorBoard();
+    });
+    $('#lmExportSyncFromCloudBtn')?.addEventListener('click', () => {
+      $('#publishWebDataBtn')?.click();
+    });
     $('#lmOpenViolationsBtn')?.addEventListener('click', () => {
       closeLiveMonitorModal();
       ui.teacherSub = 'violations';
