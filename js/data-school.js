@@ -1210,8 +1210,29 @@ window.SchoolStore = (function () {
       customExams: state.customExams || [],
       customGames: state.customGames || [],
       gradebook: state.gradebook || {},
+      honorPhotos: state.honorPhotos || {},
       assignments: state.assignments || []
     };
+  }
+
+  function getHonorPhoto(studentId) {
+    if (!studentId || !state.honorPhotos || typeof state.honorPhotos !== 'object') return '';
+    return state.honorPhotos[studentId] || '';
+  }
+
+  function setHonorPhoto(studentId, dataUrl) {
+    if (!studentId || !dataUrl) return false;
+    if (!state.honorPhotos || typeof state.honorPhotos !== 'object') state.honorPhotos = {};
+    state.honorPhotos[studentId] = dataUrl;
+    save();
+    return true;
+  }
+
+  function removeHonorPhoto(studentId) {
+    if (!studentId || !state.honorPhotos || typeof state.honorPhotos !== 'object') return false;
+    delete state.honorPhotos[studentId];
+    save();
+    return true;
   }
 
   function mergePublishedPayload(pub, loadedFrom = '') {
@@ -1231,6 +1252,11 @@ window.SchoolStore = (function () {
       if (hasClasses) {
         const clsSet = new Set(pub.replaceDemo ? pub.classes : [...(state.classes || []), ...pub.classes]);
         state.classes = Array.from(clsSet);
+      }
+
+      if (pub.honorPhotos && typeof pub.honorPhotos === 'object') {
+        if (!state.honorPhotos || typeof state.honorPhotos !== 'object') state.honorPhotos = {};
+        Object.assign(state.honorPhotos, pub.honorPhotos);
       }
 
       // 2. Gộp danh sách Tài khoản học sinh (giữ nguyên dữ liệu học cá nhân theo accountId trên thiết bị hiện tại)
@@ -1744,6 +1770,9 @@ window.SchoolStore = (function () {
     getExamReportRows,
     getGradebookRow,
     setGradebookCell,
+    getHonorPhoto,
+    setHonorPhoto,
+    removeHonorPhoto,
     getExamResultFiles,
     syncExamFileToGradebook,
     getGames,

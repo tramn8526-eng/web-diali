@@ -5493,7 +5493,68 @@
     ctx.fill();
   }
 
-  function renderHonorPosterCanvas(period = 'week', classFilter = 'ALL') {
+  function compressPortraitFileToDataUrl(file, size = 256) {
+    return new Promise((resolve, reject) => {
+      if (!file || !file.type || !file.type.startsWith('image/')) {
+        reject(new Error('Vui lòng chọn tệp hình ảnh (JPG, PNG, WEBP).'));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Không thể đọc tệp ảnh.'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Tệp ảnh không hợp lệ.'));
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          const minSide = Math.min(img.width, img.height);
+          const sx = (img.width - minSide) / 2;
+          const sy = Math.max(0, (img.height - minSide) * 0.28);
+          ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+          resolve(canvas.toDataURL('image/jpeg', 0.86));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function loadCanvasImage(src) {
+    return new Promise((resolve) => {
+      if (!src) {
+        resolve(null);
+        return;
+      }
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+  }
+
+  async function triggerHonorPhotoUploadFor(studentId, studentName, onDone) {
+    if (!studentId) return;
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.addEventListener('change', async () => {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      try {
+        const dataUrl = await compressPortraitFileToDataUrl(file, 256);
+        Store.setHonorPhoto(studentId, dataUrl);
+        toast(`📷 Đã chèn ảnh của ${studentName} vào vòng nguyệt quế!`, 'success');
+        if (typeof onDone === 'function') onDone();
+      } catch (err) {
+        toast('⚠️ ' + (err && err.message ? err.message : 'Không thể tải ảnh này.'), 'danger');
+      }
+    });
+    input.click();
+  }
+
+  async function renderHonorPosterCanvas(period = 'week', classFilter = 'ALL') {
     const canvas = $('#honorPosterCanvas');
     if (!canvas || !window.GeoV2Core) return;
     const ctx = canvas.getContext('2d');
@@ -5502,6 +5563,18 @@
     const H = 1500;
     canvas.width = W;
     canvas.height = H;
+
+    // Preload uploaded portraits for Top 3
+    const pool0 = (st.students || []).filter((s) => classFilter === 'ALL' || s.className === classFilter);
+    const sorted0 = [...pool0].sort((a, b) => {
+      const va = period === 'month' ? (a.monthlyPoints || 0) : (a.weeklyPoints || 0);
+      const vb = period === 'month' ? (b.monthlyPoints || 0) : (b.weeklyPoints || 0);
+      return vb - va || (b.avgScore || 0) - (a.avgScore || 0);
+    });
+    const top3Pre = [sorted0[1] || sorted0[0], sorted0[0], sorted0[2] || sorted0[0]];
+    const loadedImgs = await Promise.all(
+      top3Pre.map((s) => loadCanvasImage(s ? Store.getHonorPhoto(s.id) : ''))
+    );
 
     // 1. Soft light background
     const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
@@ -5540,7 +5613,7 @@
     ctx.font = '600 24px "Be Vietnam Pro", Arial, sans-serif';
     ctx.fillText(`${scopeLabel}  •  Cập nhật ngày ${todayVN}`, W / 2, 202);
 
-    // 3. Top 3 Podium (2 - 1 - 3)
+    // 3. Top 3 Gala Award Stage (Sân khấu ánh đèn + Vòng nguyệt quế + Bục 2 - 1 - 3)
     const pool = (st.students || []).filter((s) => classFilter === 'ALL' || s.className === classFilter);
     const sorted = [...pool].sort((a, b) => {
       const va = period === 'month' ? (a.monthlyPoints || 0) : (a.weeklyPoints || 0);
@@ -5549,68 +5622,156 @@
     });
     const top3 = [sorted[1] || sorted[0], sorted[0], sorted[2] || sorted[0]];
 
-    drawRoundedRect(ctx, 36, 268, W - 72, 390, 24);
-    ctx.fillStyle = '#ffffff';
+    ctx.save();
+    drawRoundedRect(ctx, 36, 268, W - 72, 412, 26);
+    const stageGrad = ctx.createLinearGradient(0, 268, 0, 680);
+    stageGrad.addColorStop(0, '#071b31');
+    stageGrad.addColorStop(0.55, '#0b3248');
+    stageGrad.addColorStop(1, '#082026');
+    ctx.fillStyle = stageGrad;
     ctx.fill();
-    ctx.strokeStyle = '#d1fae5';
-    ctx.lineWidth = 2;
-    ctx.stroke();
+    ctx.clip();
 
-    ctx.fillStyle = '#0f172a';
-    ctx.font = '800 26px "Be Vietnam Pro", Arial, sans-serif';
-    ctx.fillText('BỤC VINH DANH TOP 3 BẢNG VÀNG', W / 2, 314);
+    // 3 Volumetric spotlight beams on canvas
+    const drawBeam = (topX, botX1, botX2, rgbaTop) => {
+      const g = ctx.createLinearGradient(topX, 268, (botX1 + botX2) / 2, 680);
+      g.addColorStop(0, rgbaTop);
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.beginPath();
+      ctx.moveTo(topX - 18, 268);
+      ctx.lineTo(topX + 18, 268);
+      ctx.lineTo(botX2, 680);
+      ctx.lineTo(botX1, 680);
+      ctx.closePath();
+      ctx.fillStyle = g;
+      ctx.fill();
+    };
+    drawBeam(250, 80, 420, 'rgba(186, 230, 253, 0.22)');
+    drawBeam(600, 380, 820, 'rgba(253, 224, 71, 0.28)');
+    drawBeam(950, 780, 1120, 'rgba(253, 186, 116, 0.22)');
+
+    // Illuminated stage floor arc
+    ctx.beginPath();
+    ctx.ellipse(W / 2, 675, 520, 44, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.14)';
+    ctx.fill();
+
+    // Sparkles on stage
+    drawStar(ctx, 130, 330, 5, 8, 3, 'rgba(254, 240, 138, 0.7)');
+    drawStar(ctx, 1070, 335, 5, 8, 3, 'rgba(254, 240, 138, 0.7)');
+    drawStar(ctx, 430, 340, 5, 6, 2.5, 'rgba(186, 230, 253, 0.65)');
+    drawStar(ctx, 770, 340, 5, 6, 2.5, 'rgba(254, 240, 138, 0.65)');
+
+    ctx.fillStyle = '#fde68a';
+    ctx.font = '800 22px "Be Vietnam Pro", Arial, sans-serif';
+    ctx.fillText('✨ SÂN KHẤU VINH DANH TOP 3 BẢNG VÀNG ✨', W / 2, 310);
+
+    const drawCanvasLaurel = (cx, cy, r, leafColor) => {
+      ctx.save();
+      ctx.fillStyle = leafColor;
+      for (let side of [-1, 1]) {
+        for (let k = 0; k < 6; k++) {
+          const ang = (Math.PI * 0.18) + k * 0.32;
+          const lx = cx + side * Math.sin(ang) * (r + 12);
+          const ly = cy + Math.cos(ang) * (r + 10);
+          ctx.save();
+          ctx.translate(lx, ly);
+          ctx.rotate(side * (-ang + 0.5));
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 5, 10, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+      ctx.restore();
+    };
 
     const slots = [
-      { rank: 2, x: 105, w: 295, blockY: 510, blockH: 120, color: '#94a3b8', avBg: '#e2e8f0', avTxt: '#334155', item: top3[0] },
-      { rank: 1, x: 430, w: 340, blockY: 462, blockH: 168, color: '#eab308', avBg: '#fef3c7', avTxt: '#b45309', item: top3[1] },
-      { rank: 3, x: 800, w: 295, blockY: 530, blockH: 100, color: '#c28550', avBg: '#ffedd5', avTxt: '#9a3412', item: top3[2] }
+      { rank: 2, label: 'Á QUÂN', x: 105, w: 295, blockY: 530, blockH: 126, c1: '#cbd5e1', c2: '#64748b', lip: '#f1f5f9', avBg: '#e2e8f0', avTxt: '#1e293b', laurel: '#cbd5e1', item: top3[0], photoImg: loadedImgs[0] },
+      { rank: 1, label: 'QUÁN QUÂN', x: 430, w: 340, blockY: 486, blockH: 170, c1: '#facc15', c2: '#b45309', lip: '#fef08a', avBg: '#fef3c7', avTxt: '#92400e', laurel: '#facc15', item: top3[1], photoImg: loadedImgs[1] },
+      { rank: 3, label: 'QUÝ QUÂN', x: 800, w: 295, blockY: 548, blockH: 108, c1: '#f59e0b', c2: '#9a3412', lip: '#fed7aa', avBg: '#ffedd5', avTxt: '#9a3412', laurel: '#fdba74', item: top3[2], photoImg: loadedImgs[2] }
     ];
 
     slots.forEach((sl) => {
       const cx = sl.x + sl.w / 2;
-      // Podium block
+      // 3D metallic podium block
+      const bGrad = ctx.createLinearGradient(sl.x, sl.blockY, sl.x, sl.blockY + sl.blockH);
+      bGrad.addColorStop(0, sl.c1);
+      bGrad.addColorStop(1, sl.c2);
       drawRoundedRect(ctx, sl.x, sl.blockY, sl.w, sl.blockH, 16);
-      ctx.fillStyle = sl.color;
+      ctx.fillStyle = bGrad;
+      ctx.fill();
+
+      // Top glossy platform lip
+      drawRoundedRect(ctx, sl.x + 4, sl.blockY, sl.w - 8, 12, 6);
+      ctx.fillStyle = sl.lip;
       ctx.fill();
 
       ctx.fillStyle = '#ffffff';
       ctx.font = '800 44px "Be Vietnam Pro", Arial, sans-serif';
-      ctx.fillText(String(sl.rank), cx, sl.blockY + sl.blockH / 2 + 16);
+      ctx.fillText(String(sl.rank), cx, sl.blockY + sl.blockH / 2 + 12);
 
-      // Avatar circle
-      const avY = sl.blockY - 94;
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.font = '800 15px "Be Vietnam Pro", Arial, sans-serif';
+      ctx.fillText(sl.label, cx, sl.blockY + sl.blockH - 18);
+
+      // Laurel wreath + Avatar (hiện ảnh thật nếu GV đã tải lên)
+      const avY = sl.blockY - 92;
+      const avR = sl.rank === 1 ? 36 : 32;
+      if (sl.rank === 1) {
+        ctx.beginPath();
+        ctx.arc(cx, avY, 56, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
+        ctx.fill();
+        drawStar(ctx, cx, avY - 54, 5, 15, 6.5, '#fde047');
+      }
+      drawCanvasLaurel(cx, avY, avR + 2, sl.laurel);
+
+      ctx.save();
       ctx.beginPath();
-      ctx.arc(cx, avY, 34, 0, Math.PI * 2);
+      ctx.arc(cx, avY, avR, 0, Math.PI * 2);
       ctx.fillStyle = sl.avBg;
       ctx.fill();
-      ctx.strokeStyle = sl.color;
-      ctx.lineWidth = 3;
+      if (sl.photoImg) {
+        ctx.clip();
+        ctx.drawImage(sl.photoImg, cx - avR, avY - avR, avR * 2, avR * 2);
+      }
+      ctx.restore();
+
+      ctx.beginPath();
+      ctx.arc(cx, avY, avR, 0, Math.PI * 2);
+      ctx.strokeStyle = sl.c1;
+      ctx.lineWidth = 3.5;
       ctx.stroke();
 
-      if (sl.rank === 1) {
-        drawStar(ctx, cx, avY - 48, 5, 14, 6, '#eab308');
+      if (!sl.photoImg) {
+        ctx.fillStyle = sl.avTxt;
+        ctx.font = '800 22px "Be Vietnam Pro", Arial, sans-serif';
+        ctx.fillText(sl.item ? initials(sl.item.name) : '--', cx, avY + 8);
       }
 
-      ctx.fillStyle = sl.avTxt;
-      ctx.font = '800 22px "Be Vietnam Pro", Arial, sans-serif';
-      ctx.fillText(sl.item ? initials(sl.item.name) : '--', cx, avY + 8);
-
       // Name & score
-      ctx.fillStyle = '#0f172a';
-      ctx.font = '800 22px "Be Vietnam Pro", Arial, sans-serif';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 21px "Be Vietnam Pro", Arial, sans-serif';
       const nm = sl.item ? sl.item.name : 'Đang cập nhật';
-      ctx.fillText(nm.length > 22 ? nm.slice(0, 21) + '…' : nm, cx, sl.blockY - 34);
+      ctx.fillText(nm.length > 22 ? nm.slice(0, 21) + '…' : nm, cx, sl.blockY - 32);
 
       const pts = sl.item ? (period === 'month' ? sl.item.monthlyPoints : sl.item.weeklyPoints) : 0;
-      ctx.fillStyle = '#64748b';
-      ctx.font = '700 18px "Be Vietnam Pro", Arial, sans-serif';
-      ctx.fillText(sl.item ? `${sl.item.className} · ${pts} XP` : '', cx, sl.blockY - 10);
+      ctx.fillStyle = '#fde68a';
+      ctx.font = '700 17px "Be Vietnam Pro", Arial, sans-serif';
+      ctx.fillText(sl.item ? `${sl.item.className} · ${pts} XP` : '', cx, sl.blockY - 9);
     });
+    ctx.restore();
+
+    drawRoundedRect(ctx, 36, 268, W - 72, 412, 26);
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.6)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
 
     // 4. 6 Multi-dimensional Honor Awards (2 columns x 3 rows)
     ctx.fillStyle = '#047868';
     ctx.font = '800 28px "Be Vietnam Pro", Arial, sans-serif';
-    ctx.fillText('6 HẠNG MỤC VINH DANH ĐA CHIỀU', W / 2, 712);
+    ctx.fillText('6 HẠNG MỤC VINH DANH ĐA CHIỀU', W / 2, 722);
 
     const awards = window.GeoV2Core.computeHonorAwards(st, { period, classFilter });
     const toneColors = {
@@ -5683,6 +5844,67 @@
     ctx.fillText('© Nguyễn Thị Ngọc Trâm – GV Địa lí TT GDNN GDTX Trung Mỹ Tây  •  GEO MASTER 2027', W / 2, 1440);
   }
 
+  function renderHpTeacherPhotoStrip() {
+    const strip = $('#hpTeacherPhotoStrip');
+    if (!strip) return;
+    const st = Store.getState();
+    if (st.role !== 'teacher') {
+      strip.classList.add('hidden');
+      strip.innerHTML = '';
+      return;
+    }
+    const period = ui.hpPeriod || 'week';
+    const classFilter = ui.hpClass || 'ALL';
+    const pool = (st.students || []).filter((s) => classFilter === 'ALL' || s.className === classFilter);
+    const sorted = [...pool].sort((a, b) => {
+      const va = period === 'month' ? (a.monthlyPoints || 0) : (a.weeklyPoints || 0);
+      const vb = period === 'month' ? (b.monthlyPoints || 0) : (b.weeklyPoints || 0);
+      return vb - va || (b.avgScore || 0) - (a.avgScore || 0);
+    });
+    const picks = [
+      { rank: 1, medal: '🥇 Hạng 1', stu: sorted[0] },
+      { rank: 2, medal: '🥈 Hạng 2', stu: sorted[1] },
+      { rank: 3, medal: '🥉 Hạng 3', stu: sorted[2] }
+    ].filter((x) => x.stu);
+
+    strip.classList.remove('hidden');
+    strip.innerHTML = `
+      <span class="hp-ps-label">📷 Chèn ảnh Top 3 vào vòng nguyệt quế:</span>
+      <div class="hp-ps-btns">
+        ${picks
+          .map((p) => {
+            const has = Boolean(Store.getHonorPhoto(p.stu.id));
+            return `
+              <span class="hp-ps-chip">
+                <button type="button" class="btn btn-outline btn-sm" data-hp-up-id="${esc(p.stu.id)}" data-hp-up-name="${esc(p.stu.name)}">
+                  ${p.medal}: ${has ? '🔄 Đổi ảnh' : '📷 Tải ảnh'} (${esc(p.stu.name.split(' ').slice(-2).join(' '))})
+                </button>
+                ${has ? `<button type="button" class="hp-ps-del" data-hp-del-id="${esc(p.stu.id)}" title="Xóa ảnh">&times;</button>` : ''}
+              </span>`;
+          })
+          .join('')}
+      </div>`;
+
+    $$('[data-hp-up-id]', strip).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        triggerHonorPhotoUploadFor(btn.dataset.hpUpId, btn.dataset.hpUpName, () => {
+          renderHpTeacherPhotoStrip();
+          renderHonorPosterCanvas(ui.hpPeriod || 'week', ui.hpClass || 'ALL');
+          renderLeaderboard();
+        });
+      });
+    });
+    $$('[data-hp-del-id]', strip).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        Store.removeHonorPhoto(btn.dataset.hpDelId);
+        toast('🗑️ Đã xóa ảnh chân dung, quay về chữ viết tắt.', 'warn');
+        renderHpTeacherPhotoStrip();
+        renderHonorPosterCanvas(ui.hpPeriod || 'week', ui.hpClass || 'ALL');
+        renderLeaderboard();
+      });
+    });
+  }
+
   function openHonorPosterModal(period = 'week', classFilter = 'ALL') {
     const modal = $('#honorPosterModal');
     if (!modal) return;
@@ -5697,6 +5919,7 @@
     }
     $$('#hpPeriodSwitch .mode-btn').forEach((b) => b.classList.toggle('active', b.dataset.hpPeriod === ui.hpPeriod));
     modal.classList.remove('hidden');
+    renderHpTeacherPhotoStrip();
     renderHonorPosterCanvas(ui.hpPeriod, ui.hpClass);
   }
 
@@ -5987,32 +6210,158 @@
     const expanded = Boolean(ui.lbExpanded);
     const rest = expanded ? top10.slice(3, 10) : top10.slice(3, 5);
 
-    const crownSvg = `<svg viewBox="0 0 32 24" width="28" height="22" fill="none"><path d="M3 19L6 6L12.5 12L16 3L19.5 12L26 6L29 19H3Z" fill="#F59E0B" stroke="#B45309" stroke-width="2" stroke-linejoin="round"/><rect x="4" y="19" width="24" height="3" rx="1.5" fill="#D97706"/></svg>`;
-    const silverMedalSvg = `<svg viewBox="0 0 26 26" width="24" height="24" fill="none"><path d="M8 2L11 10H15L18 2" stroke="#64748B" stroke-width="1.8" stroke-linejoin="round"/><circle cx="13" cy="17" r="7" fill="#E2E8F0" stroke="#64748B" stroke-width="1.8"/><text x="13" y="20" text-anchor="middle" font-size="9" font-weight="800" fill="#475569">2</text></svg>`;
-    const bronzeMedalSvg = `<svg viewBox="0 0 26 26" width="24" height="24" fill="none"><path d="M8 2L11 10H15L18 2" stroke="#B45309" stroke-width="1.8" stroke-linejoin="round"/><circle cx="13" cy="17" r="7" fill="#FFEDD5" stroke="#B45309" stroke-width="1.8"/><text x="13" y="20" text-anchor="middle" font-size="9" font-weight="800" fill="#9A3412">3</text></svg>`;
+    const crownSvg = `<svg viewBox="0 0 40 28" width="38" height="26" fill="none">
+      <path d="M4 22L7.5 7L15 14L20 3L25 14L32.5 7L36 22H4Z" fill="url(#gmCrownG)" stroke="#92400E" stroke-width="1.8" stroke-linejoin="round"/>
+      <rect x="5" y="22" width="30" height="4" rx="2" fill="#D97706" stroke="#92400E" stroke-width="1.4"/>
+      <circle cx="20" cy="3" r="2.3" fill="#FEF08A"/>
+      <circle cx="7.5" cy="7" r="2" fill="#34D399"/>
+      <circle cx="32.5" cy="7" r="2" fill="#38BDF8"/>
+      <defs><linearGradient id="gmCrownG" x1="20" y1="3" x2="20" y2="22" gradientUnits="userSpaceOnUse"><stop stop-color="#FEF08A"/><stop offset="1" stop-color="#F59E0B"/></linearGradient></defs>
+    </svg>`;
+
+    const buildLaurelSvg = (c1, c2, glow) => `<svg class="gm-laurel-svg" viewBox="0 0 116 104" fill="none" aria-hidden="true">
+      <g fill="${c1}" stroke="${c2}" stroke-width="0.8">
+        <!-- Left wreath branch -->
+        <path d="M54 94C30 90 14 70 15 44C16 28 24 15 36 8" fill="none" stroke="${c2}" stroke-width="2.2" stroke-linecap="round"/>
+        <ellipse cx="29" cy="18" rx="4.5" ry="9" transform="rotate(-38 29 18)"/>
+        <ellipse cx="21" cy="29" rx="4.6" ry="9.5" transform="rotate(-58 21 29)"/>
+        <ellipse cx="16" cy="43" rx="4.8" ry="10" transform="rotate(-78 16 43)"/>
+        <ellipse cx="17" cy="58" rx="4.8" ry="10" transform="rotate(-102 17 58)"/>
+        <ellipse cx="23" cy="72" rx="4.7" ry="9.5" transform="rotate(-126 23 72)"/>
+        <ellipse cx="34" cy="83" rx="4.5" ry="9" transform="rotate(-148 34 83)"/>
+        <ellipse cx="47" cy="90" rx="4.2" ry="8.5" transform="rotate(-168 47 90)"/>
+        <!-- Inner left leaves -->
+        <ellipse cx="26" cy="39" rx="3.4" ry="7.2" transform="rotate(-22 26 39)" fill="${glow}"/>
+        <ellipse cx="26" cy="55" rx="3.4" ry="7.2" transform="rotate(-48 26 55)" fill="${glow}"/>
+        <ellipse cx="33" cy="70" rx="3.4" ry="7.2" transform="rotate(-76 33 70)" fill="${glow}"/>
+        <!-- Right wreath branch -->
+        <path d="M62 94C86 90 102 70 101 44C100 28 92 15 80 8" fill="none" stroke="${c2}" stroke-width="2.2" stroke-linecap="round"/>
+        <ellipse cx="87" cy="18" rx="4.5" ry="9" transform="rotate(38 87 18)"/>
+        <ellipse cx="95" cy="29" rx="4.6" ry="9.5" transform="rotate(58 95 29)"/>
+        <ellipse cx="100" cy="43" rx="4.8" ry="10" transform="rotate(78 100 43)"/>
+        <ellipse cx="99" cy="58" rx="4.8" ry="10" transform="rotate(102 99 58)"/>
+        <ellipse cx="93" cy="72" rx="4.7" ry="9.5" transform="rotate(126 93 72)"/>
+        <ellipse cx="82" cy="83" rx="4.5" ry="9" transform="rotate(148 82 83)"/>
+        <ellipse cx="69" cy="90" rx="4.2" ry="8.5" transform="rotate(168 69 90)"/>
+        <!-- Inner right leaves -->
+        <ellipse cx="90" cy="39" rx="3.4" ry="7.2" transform="rotate(22 90 39)" fill="${glow}"/>
+        <ellipse cx="90" cy="55" rx="3.4" ry="7.2" transform="rotate(48 90 55)" fill="${glow}"/>
+        <ellipse cx="83" cy="70" rx="3.4" ry="7.2" transform="rotate(76 83 70)" fill="${glow}"/>
+        <!-- Bottom ribbon tie -->
+        <path d="M58 91L52 101L58 98L64 101L58 91Z" fill="${c2}"/>
+        <circle cx="58" cy="92" r="3.4" fill="${glow}" stroke="${c2}" stroke-width="1.2"/>
+      </g>
+    </svg>`;
+
+    const laurelGold = buildLaurelSvg('#FACC15', '#B45309', '#FEF08A');
+    const laurelSilver = buildLaurelSvg('#CBD5E1', '#64748B', '#F8FAFC');
+    const laurelBronze = buildLaurelSvg('#FDBA74', '#9A3412', '#FFEDD5');
     const userAvatarSvg = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.5" r="3.5"/><path d="M5.5 19.5a6.5 6.5 0 0 1 13 0"/></svg>`;
 
-    const podiumCol = (stu, rank, badgeSvg, toneCls) => {
+    const isTeacher = st.role === 'teacher';
+    const podiumCol = (stu, rank, toneCls, titleLabel, laurelSvg, showCrown) => {
       if (!stu) return '';
       const isMe = cur && stu.id === cur.id;
+      const photoUrl = Store.getHonorPhoto(stu.id);
       return `
         <div class="gm-podium-col is-${toneCls} ${isMe ? 'is-me' : ''}">
-          <div class="gm-podium-crest" aria-hidden="true">${badgeSvg}</div>
-          <div class="gm-podium-avatar">${esc(initials(stu.name))}</div>
+          <div class="gm-champion-badge-wrap">
+            ${showCrown ? `<div class="gm-crown-float" aria-hidden="true">${crownSvg}</div>` : `<div class="gm-rank-mini-tag">Hạng ${rank}</div>`}
+            <div class="gm-laurel-wrap ${photoUrl ? 'has-photo' : ''}">
+              ${laurelSvg}
+              <div class="gm-podium-avatar">
+                ${photoUrl ? `<img src="${photoUrl}" alt="${esc(stu.name)}" class="gm-avatar-photo" />` : esc(initials(stu.name))}
+              </div>
+              ${
+                isTeacher
+                  ? `<button type="button" class="gm-avatar-upload-btn" data-up-honor-id="${esc(stu.id)}" data-up-honor-name="${esc(stu.name)}" title="Tải ảnh ${esc(stu.name)} vào vòng nguyệt quế">📷</button>`
+                  : ''
+              }
+            </div>
+          </div>
           <div class="gm-podium-name">${esc(stu.name)}</div>
-          <div class="gm-podium-class">${esc(stu.className)}</div>
-          <div class="gm-podium-xp">${esc(formatMetric(stu))}</div>
-          <div class="gm-podium-block"><span>${rank}</span></div>
+          <div class="gm-podium-meta-row">
+            <span class="gm-podium-class">${esc(stu.className)}</span>
+            <span class="gm-podium-xp">${esc(formatMetric(stu))}</span>
+          </div>
+          <div class="gm-podium-block">
+            <div class="gm-block-top-lip"></div>
+            <div class="gm-block-face">
+              <span class="gm-block-num">${rank}</span>
+              <span class="gm-block-label">${titleLabel}</span>
+            </div>
+          </div>
         </div>`;
     };
 
+    const teacherTop3Bar = isTeacher
+      ? `<div class="gm-teacher-photo-bar" id="gmTeacherPhotoBar">
+           <div class="gm-tpb-head">
+             <strong>📷 Giáo viên chèn ảnh 3 bạn dẫn đầu vào Vòng nguyệt quế</strong>
+             <span class="muted small">Ảnh tự cắt tròn sắc nét, hiển thị cả trên Sân khấu lẫn Ảnh Vinh danh PNG tải về gửi nhóm lớp.</span>
+           </div>
+           <div class="gm-tpb-slots">
+             ${[
+               { rank: 1, medal: '🥇 Hạng 1', stu: p1 },
+               { rank: 2, medal: '🥈 Hạng 2', stu: p2 },
+               { rank: 3, medal: '🥉 Hạng 3', stu: p3 }
+             ]
+               .filter((x) => x.stu)
+               .map((x) => {
+                 const ph = Store.getHonorPhoto(x.stu.id);
+                 return `
+                   <div class="gm-tpb-slot">
+                     <div class="gm-tpb-mini">
+                       ${ph ? `<img src="${ph}" alt="" class="gm-tpb-thumb" />` : `<span class="gm-tpb-init">${esc(initials(x.stu.name))}</span>`}
+                       <div>
+                         <small>${x.medal} · ${esc(x.stu.className)}</small>
+                         <strong>${esc(x.stu.name)}</strong>
+                       </div>
+                     </div>
+                     <div class="gm-tpb-acts">
+                       <button type="button" class="btn btn-primary btn-sm" data-up-honor-id="${esc(x.stu.id)}" data-up-honor-name="${esc(x.stu.name)}">${ph ? '🔄 Đổi ảnh' : '📷 Tải ảnh'}</button>
+                       ${ph ? `<button type="button" class="btn btn-outline btn-sm" data-del-honor-id="${esc(x.stu.id)}" title="Xóa ảnh">✕</button>` : ''}
+                     </div>
+                   </div>`;
+               })
+               .join('')}
+           </div>
+         </div>`
+      : '';
+
     const wrap = $('#leaderboardTableWrap');
     wrap.innerHTML = `
-      <div class="gm-podium-stage">
-        ${podiumCol(p2, 2, silverMedalSvg, 'silver')}
-        ${podiumCol(p1, 1, crownSvg, 'gold')}
-        ${podiumCol(p3, 3, bronzeMedalSvg, 'bronze')}
+      <div class="gm-stage-arena">
+        <!-- Dàn đèn chiếu sân khấu & tia sáng hội trường -->
+        <div class="gm-stage-truss" aria-hidden="true">
+          <span class="gm-lamp is-l"></span>
+          <span class="gm-lamp is-c"></span>
+          <span class="gm-lamp is-r"></span>
+        </div>
+        <div class="gm-spotlight gm-beam-left" aria-hidden="true"></div>
+        <div class="gm-spotlight gm-beam-center" aria-hidden="true"></div>
+        <div class="gm-spotlight gm-beam-right" aria-hidden="true"></div>
+        <div class="gm-stage-sparkles" aria-hidden="true">
+          <span class="sp-dot d1"></span><span class="sp-dot d2"></span><span class="sp-dot d3"></span>
+          <span class="sp-dot d4"></span><span class="sp-dot d5"></span><span class="sp-dot d6"></span>
+          <span class="sp-dot d7"></span><span class="sp-dot d8"></span>
+        </div>
+
+        <div class="gm-stage-ribbon">
+          <span>✨ SÂN KHẤU VINH DANH GEO MASTER · ${ui.lbTab === 'month' ? 'THÁNG NÀY' : ui.lbTab === 'week' ? 'TUẦN NÀY' : 'BÀI TẬP XUẤT SẮC'} ✨</span>
+        </div>
+
+        <div class="gm-podium-stage">
+          ${podiumCol(p2, 2, 'silver', 'Á QUÂN', laurelSilver, false)}
+          ${podiumCol(p1, 1, 'gold', 'QUÁN QUÂN', laurelGold, true)}
+          ${podiumCol(p3, 3, 'bronze', 'QUÝ QUÂN', laurelBronze, false)}
+        </div>
+
+        <div class="gm-stage-floor" aria-hidden="true"></div>
       </div>
+
+      ${teacherTop3Bar}
+
       <div class="gm-rank-list">
         ${rest
           .map((s, i) => {
@@ -6047,6 +6396,22 @@
     $('#gmLbToggleMoreBtn', wrap)?.addEventListener('click', () => {
       ui.lbExpanded = !ui.lbExpanded;
       renderLeaderboard();
+    });
+
+    $$('[data-up-honor-id]', wrap).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        triggerHonorPhotoUploadFor(btn.dataset.upHonorId, btn.dataset.upHonorName, () => {
+          renderLeaderboard();
+        });
+      });
+    });
+
+    $$('[data-del-honor-id]', wrap).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        Store.removeHonorPhoto(btn.dataset.delHonorId);
+        toast('🗑️ Đã xóa ảnh chân dung, quay lại chữ viết tắt.', 'warn');
+        renderLeaderboard();
+      });
     });
   }
 
@@ -8288,11 +8653,13 @@
       b.addEventListener('click', () => {
         ui.hpPeriod = b.dataset.hpPeriod;
         $$('#hpPeriodSwitch .mode-btn').forEach((x) => x.classList.toggle('active', x.dataset.hpPeriod === ui.hpPeriod));
+        renderHpTeacherPhotoStrip();
         renderHonorPosterCanvas(ui.hpPeriod, ui.hpClass || 'ALL');
       });
     });
     $('#hpClassFilter')?.addEventListener('change', (e) => {
       ui.hpClass = e.target.value;
+      renderHpTeacherPhotoStrip();
       renderHonorPosterCanvas(ui.hpPeriod || 'week', ui.hpClass);
     });
     $('#hpDownloadBtn')?.addEventListener('click', () => {
