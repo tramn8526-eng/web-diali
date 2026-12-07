@@ -91,7 +91,17 @@
   }
 
   function getAllMcqQuestions() {
-    const customExams = Store.getState().customExams || [];
+    const st = Store.getState();
+    const customBank = (st.customMcqBank || []).map((q, idx) =>
+      Object.assign({}, q, {
+        id: q.id || `bmcq-${idx + 1}`,
+        grade: String(q.grade || '12'),
+        topic: q.topic || 'Ngân hàng Giáo viên',
+        level: q.level || 'Thông hiểu',
+        source: 'teacher_bank'
+      })
+    );
+    const customExams = st.customExams || [];
     const customPart1 = [];
     customExams.forEach((ex) => {
       (ex.part1 || []).forEach((q, idx) => {
@@ -105,11 +115,21 @@
         );
       });
     });
-    return [...customPart1, ...MCQ];
+    return [...customBank, ...customPart1, ...MCQ];
   }
 
   function getAllTfQuestions() {
-    const customExams = Store.getState().customExams || [];
+    const st = Store.getState();
+    const customBank = (st.customTfBank || []).map((q, idx) =>
+      Object.assign({}, q, {
+        id: q.id || `btf-${idx + 1}`,
+        grade: String(q.grade || '12'),
+        topic: q.topic || 'Ngân hàng Đúng – Sai',
+        level: q.level || 'Thông hiểu',
+        source: 'teacher_bank'
+      })
+    );
+    const customExams = st.customExams || [];
     const customPart2 = [];
     customExams.forEach((ex) => {
       (ex.part2 || []).forEach((q, idx) => {
@@ -122,11 +142,22 @@
         );
       });
     });
-    return [...customPart2, ...TF];
+    return [...customBank, ...customPart2, ...TF];
   }
 
   function getAllSaQuestions() {
-    const customExams = Store.getState().customExams || [];
+    const st = Store.getState();
+    const customBank = (st.customSaBank || []).map((q, idx) =>
+      Object.assign({}, q, {
+        id: q.id || `bsa-${idx + 1}`,
+        grade: String(q.grade || '12'),
+        category: q.category || 'Ngân hàng GV',
+        topic: q.topic || 'Ngân hàng Trả lời ngắn',
+        level: q.level || 'Vận dụng',
+        source: 'teacher_bank'
+      })
+    );
+    const customExams = st.customExams || [];
     const customPart3 = [];
     customExams.forEach((ex) => {
       (ex.part3 || []).forEach((q, idx) => {
@@ -140,7 +171,7 @@
         );
       });
     });
-    return [...customPart3, ...SA];
+    return [...customBank, ...customPart3, ...SA];
   }
 
   // ==================== HELPERS ====================
@@ -348,6 +379,7 @@
         'gv-reports': 'reports',
         'gv-alerts': 'v2-admin',
         'gv-gradebook': 'gradebook',
+        'gv-bank-matrix': 'bank-matrix',
         'gv-games': 'games'
       };
       if (action === 'gv-monitor') {
@@ -7923,10 +7955,11 @@
 
     // Sub 4: Per-class detailed reports (Lý thuyết · Điểm danh · Làm bài kiểm tra)
     renderTeacherClassReports(classes);
-    // Sub 5 & 6 & 7: Sổ điểm lớp, Kho Game học tập & Quản trị V2.0
+    // Sub 5 & 6 & 7 & 8: Sổ điểm lớp, Kho Game học tập, Quản trị V2.0 & Ngân hàng / Ma trận đề
     renderTeacherGradebook(classes);
     renderTeacherGames();
     renderTeacherV2Admin(classes);
+    renderBankMatrixStudio();
 
     // Sub 4: Reports charts
     $('#teacherClassProgressChart').innerHTML = classes
@@ -10883,6 +10916,728 @@
     }
   }
 
+  // ==================== BỘ STUDIO NGÂN HÀNG CÂU HỎI & MA TRẬN SINH ĐỀ TỰ ĐỘNG ====================
+  const bmState = {
+    bankKind: 'mcq', // 'mcq' | 'tf' | 'sa'
+    previewItems: [],
+    previewMeta: null,
+    activeMatrix: {
+      id: 'mx-default-1846',
+      title: 'Ma trận chuẩn TN THPT Địa lí 12 (18–4–6)',
+      grade: '12',
+      rows: [
+        { topic: 'Vị trí địa lí & Phạm vi lãnh thổ', grade: '12', mcq_nb: 2, mcq_th: 1, mcq_vd: 1, tf_nb: 0, tf_th: 1, tf_vd: 0, sa_nb: 0, sa_th: 1, sa_vd: 0 },
+        { topic: 'Thiên nhiên nhiệt đới ẩm gió mùa', grade: '12', mcq_nb: 2, mcq_th: 2, mcq_vd: 1, tf_nb: 0, tf_th: 1, tf_vd: 0, sa_nb: 0, sa_th: 1, sa_vd: 1 },
+        { topic: 'Dân cư & Lao động Việt Nam', grade: '12', mcq_nb: 2, mcq_th: 1, mcq_vd: 1, tf_nb: 0, tf_th: 1, tf_vd: 0, sa_nb: 0, sa_th: 1, sa_vd: 1 },
+        { topic: 'Các ngành & Vùng kinh tế Việt Nam', grade: '12', mcq_nb: 2, mcq_th: 2, mcq_vd: 1, tf_nb: 0, tf_th: 0, tf_vd: 1, sa_nb: 0, sa_th: 0, sa_vd: 1 }
+      ]
+    },
+    generatedVariants: [],
+    activeVariantIdx: 0,
+    lastCommandNote: ''
+  };
+
+  function getDefaultPresetMatrix() {
+    return {
+      id: 'mx-preset-' + Date.now(),
+      title: 'Ma trận chuẩn TN THPT Địa lí 12 (18–4–6)',
+      grade: '12',
+      createdAt: Store.getToday(),
+      rows: [
+        { topic: 'Vị trí địa lí & Phạm vi lãnh thổ', grade: '12', mcq_nb: 2, mcq_th: 1, mcq_vd: 1, tf_nb: 0, tf_th: 1, tf_vd: 0, sa_nb: 0, sa_th: 1, sa_vd: 0 },
+        { topic: 'Thiên nhiên nhiệt đới ẩm gió mùa', grade: '12', mcq_nb: 2, mcq_th: 2, mcq_vd: 1, tf_nb: 0, tf_th: 1, tf_vd: 0, sa_nb: 0, sa_th: 1, sa_vd: 1 },
+        { topic: 'Dân cư & Lao động Việt Nam', grade: '12', mcq_nb: 2, mcq_th: 1, mcq_vd: 1, tf_nb: 0, tf_th: 1, tf_vd: 0, sa_nb: 0, sa_th: 1, sa_vd: 1 },
+        { topic: 'Các ngành & Vùng kinh tế Việt Nam', grade: '12', mcq_nb: 2, mcq_th: 2, mcq_vd: 1, tf_nb: 0, tf_th: 0, tf_vd: 1, sa_nb: 0, sa_th: 0, sa_vd: 1 }
+      ]
+    };
+  }
+
+  function renderBankMatrixStudio() {
+    const strip = $('#bmBankSummaryStrip');
+    if (!strip) return;
+    const st = Store.getState();
+    const totalMcq = getAllMcqQuestions().length;
+    const totalTf = getAllTfQuestions().length;
+    const totalSa = getAllSaQuestions().length;
+    const gvMcq = (st.customMcqBank || []).length;
+    const gvTf = (st.customTfBank || []).length;
+    const gvSa = (st.customSaBank || []).length;
+    const matrices = st.customMatrices || [];
+
+    strip.innerHTML = `
+      <div class="bm-kpi">
+        <small>📝 Ngân hàng Trắc nghiệm</small>
+        <strong>${totalMcq} câu</strong>
+        <span>Cô tải lên: <b>${gvMcq}</b> · Hệ thống: ${totalMcq - gvMcq}</span>
+      </div>
+      <div class="bm-kpi">
+        <small>⚖️ Ngân hàng Đúng / Sai</small>
+        <strong>${totalTf} câu</strong>
+        <span>Cô tải lên: <b>${gvTf}</b> · Hệ thống: ${totalTf - gvTf}</span>
+      </div>
+      <div class="bm-kpi">
+        <small>🔢 Ngân hàng Trả lời ngắn</small>
+        <strong>${totalSa} câu</strong>
+        <span>Cô tải lên: <b>${gvSa}</b> · Hệ thống: ${totalSa - gvSa}</span>
+      </div>
+      <div class="bm-kpi is-accent">
+        <small>📐 Ma trận đề đã lưu</small>
+        <strong>${matrices.length} ma trận</strong>
+        <span>Sẵn sàng sinh đề 1–4 mã đề tự động</span>
+      </div>`;
+
+    // Cập nhật nút chọn loại ngân hàng & hướng dẫn định dạng
+    $$('#bmBankKindSwitch .mode-btn').forEach((b) =>
+      b.classList.toggle('active', b.dataset.bmkind === bmState.bankKind)
+    );
+    const guide = $('#bmBankGuideBox');
+    const pasteEl = $('#bmBankPasteArea');
+    if (guide) {
+      if (bmState.bankKind === 'mcq') {
+        guide.innerHTML = `
+          <strong>Quy ước Upload Bộ câu hỏi Trắc nghiệm (4 phương án A–B–C–D):</strong>
+          <ul>
+            <li>File Word (<code>.docx</code>): <u>Gạch chân đáp án đúng</u> (hoặc đặt dấu <code>*</code> trước chữ cái, VD: <code>*A.</code>, hoặc ghi <code>Đáp án: A</code>).</li>
+            <li>Có thể gắn mức độ ngay đầu câu: <code>[NB]</code> Nhận biết · <code>[TH]</code> Thông hiểu · <code>[VD]</code> Vận dụng · dòng <code>Lời giải: ...</code> (tùy chọn).</li>
+          </ul>`;
+        if (pasteEl) pasteEl.placeholder = 'Câu 1: [NB] Nước ta nằm ở múi giờ số mấy?\nA. Múi giờ 6\n*B. Múi giờ 7\nC. Múi giờ 8\nD. Múi giờ 9\nLời giải: Việt Nam thuộc múi giờ UTC+7.';
+      } else if (bmState.bankKind === 'tf') {
+        guide.innerHTML = `
+          <strong>Quy ước Upload Bộ câu hỏi Đúng / Sai (4 ý a, b, c, d):</strong>
+          <ul>
+            <li>File Word (<code>.docx</code>): <u>Gạch chân các ý Đúng</u>, các ý không gạch chân tự tính là Sai.</li>
+            <li>Dán văn bản: Đánh dấu ý đúng bằng <code>*a)</code> hoặc ghi <code>(Đ)</code> / <code>(S)</code> ở cuối mỗi ý.</li>
+          </ul>`;
+        if (pasteEl) pasteEl.placeholder = 'Câu 1: [TH] Cho thông tin về khí hậu nước ta:\na) Nhiệt độ TB năm trên 20°C. (Đ)\nb) Lượng mưa trung bình dưới 500 mm. (S)\nc) Gió mùa Đông Bắc gây mùa đông lạnh ở miền Bắc. (Đ)\nd) Khí hậu đồng nhất từ Bắc vào Nam. (S)';
+      } else {
+        guide.innerHTML = `
+          <strong>Quy ước Upload Bài tập Trả lời ngắn (Đáp số ≤ 4 kí tự):</strong>
+          <ul>
+            <li>Bắt đầu bằng <code>Câu 1:</code> / <code>Bài 1:</code>, sau đó ghi <code>Đáp án: 55,6</code> (hoặc <code>Đáp số: 300</code>).</li>
+            <li>Hệ thống tự chuẩn hóa dấu phẩy/dấu chấm (<code>55,6</code> và <code>55.6</code> đều chấm đúng).</li>
+          </ul>`;
+        if (pasteEl) pasteEl.placeholder = 'Câu 1: [VD] Diện tích 4 500 km², dân số 1,35 triệu người. Tính mật độ dân số (người/km²).\nĐáp án: 300\nLời giải: 1 350 000 / 4 500 = 300 người/km².';
+      }
+    }
+
+    // Danh sách các bộ câu hỏi đã upload theo loại đang chọn
+    const batchWrap = $('#bmSavedBatchesList');
+    if (batchWrap) {
+      const keyMap = { mcq: 'customMcqBank', tf: 'customTfBank', sa: 'customSaBank' };
+      const pool = st[keyMap[bmState.bankKind]] || [];
+      const groups = new Map();
+      pool.forEach((q) => {
+        const bid = q.batchId || 'default';
+        if (!groups.has(bid)) {
+          groups.set(bid, { batchId: bid, title: q.batchTitle || q.topic || 'Bộ câu hỏi GV', grade: q.grade || '12', date: q.uploadedAt || '', count: 0 });
+        }
+        groups.get(bid).count += 1;
+      });
+      const list = Array.from(groups.values());
+      if (!list.length) {
+        batchWrap.innerHTML = '<p class="muted small">Chưa có bộ câu hỏi riêng nào cho dạng này. Cô có thể chọn file Word/Text hoặc bấm <strong>✨ Nạp thử bộ mẫu</strong> bên trái.</p>';
+      } else {
+        batchWrap.innerHTML = list
+          .map(
+            (g) => `
+            <div class="bm-batch-row">
+              <div>
+                <strong>${esc(g.title)}</strong>
+                <div class="small muted"><span class="pill-soft ${gradePillClass(g.grade)}" style="padding:1px 6px;font-size:0.7rem;">Địa ${esc(g.grade)}</span> · <strong>${g.count} câu</strong>${g.date ? ' · ' + formatDateVN(g.date) : ''}</div>
+              </div>
+              <button type="button" class="btn btn-danger-outline btn-sm" data-bm-del-batch="${esc(g.batchId)}">Xóa</button>
+            </div>`
+          )
+          .join('');
+        $$('[data-bm-del-batch]', batchWrap).forEach((btn) => {
+          btn.addEventListener('click', () => {
+            Store.deleteBankBatch(bmState.bankKind, btn.dataset.bmDelBatch);
+            toast('Đã xóa bộ câu hỏi khỏi Ngân hàng.');
+            renderBankMatrixStudio();
+          });
+        });
+      }
+    }
+
+    // Render Preview câu hỏi vừa đọc (nếu có)
+    renderBankPreviewBox();
+    // Render Bảng Ma trận có thể chỉnh sửa trực tiếp
+    renderMatrixEditorTable();
+    // Render danh sách Ma trận đã lưu & Dropdown chọn Ma trận cho bước Ra lệnh
+    renderSavedMatricesSelectors();
+    // Render kết quả đề vừa sinh (nếu có)
+    renderGeneratedExamStage();
+  }
+
+  function renderBankPreviewBox() {
+    const box = $('#bmBankPreviewBox');
+    const listEl = $('#bmBankPreviewList');
+    const metaEl = $('#bmBankPreviewMeta');
+    if (!box || !listEl) return;
+    const items = bmState.previewItems || [];
+    if (!items.length) {
+      box.classList.add('hidden');
+      return;
+    }
+    box.classList.remove('hidden');
+    const kindNames = { mcq: 'Trắc nghiệm 4 phương án', tf: 'Đúng / Sai (4 ý)', sa: 'Trả lời ngắn' };
+    if (metaEl) {
+      metaEl.textContent = `Đã đọc ${items.length} câu (${kindNames[bmState.bankKind]}) · Khối ${bmState.previewMeta?.grade || '12'} · Chuyên đề: ${bmState.previewMeta?.topic || ''}`;
+    }
+    const letters = ['A', 'B', 'C', 'D'];
+    listEl.innerHTML = items
+      .slice(0, 12)
+      .map((q, idx) => {
+        if (bmState.bankKind === 'mcq') {
+          return `
+            <div class="bm-prev-item">
+              <div><strong>Câu ${idx + 1} [${esc(q.level)}]:</strong> ${esc(q.stem)}</div>
+              <div class="small muted">Đáp án đúng: <strong style="color:#047857;">${letters[q.answer]}. ${esc((q.options || [])[q.answer] || '')}</strong></div>
+            </div>`;
+        }
+        if (bmState.bankKind === 'tf') {
+          return `
+            <div class="bm-prev-item">
+              <div><strong>Câu ${idx + 1} [${esc(q.level)}]:</strong> ${esc(q.context || q.title)}</div>
+              <div class="small muted">${(q.statements || []).map((s) => `${s.key}) <b>${s.answer ? 'Đúng' : 'Sai'}</b>`).join(' · ')}</div>
+            </div>`;
+        }
+        return `
+          <div class="bm-prev-item">
+            <div><strong>Câu ${idx + 1} [${esc(q.level)}]:</strong> ${esc(q.stem)}</div>
+            <div class="small muted">Đáp số chuẩn: <strong style="color:#047857;">${esc(q.displayAnswer)}</strong></div>
+          </div>`;
+      })
+      .join('') + (items.length > 12 ? `<p class="muted small" style="margin:6px 0 0;">... và còn ${items.length - 12} câu nữa sẵn sàng lưu.</p>` : '');
+  }
+
+  function calcMatrixTotals(rows) {
+    const t = { mcq: 0, tf: 0, sa: 0, nb: 0, th: 0, vd: 0 };
+    (rows || []).forEach((r) => {
+      const mNb = Number(r.mcq_nb) || 0, mTh = Number(r.mcq_th) || 0, mVd = Number(r.mcq_vd) || 0;
+      const tNb = Number(r.tf_nb) || 0, tTh = Number(r.tf_th) || 0, tVd = Number(r.tf_vd) || 0;
+      const sNb = Number(r.sa_nb) || 0, sTh = Number(r.sa_th) || 0, sVd = Number(r.sa_vd) || 0;
+      t.mcq += mNb + mTh + mVd;
+      t.tf += tNb + tTh + tVd;
+      t.sa += sNb + sTh + sVd;
+      t.nb += mNb + tNb + sNb;
+      t.th += mTh + tTh + sTh;
+      t.vd += mVd + tVd + sVd;
+    });
+    t.totalQ = t.mcq + t.tf + t.sa;
+    t.totalPts = Number((t.mcq * 0.25 + t.tf * 1.0 + t.sa * 0.25).toFixed(2));
+    return t;
+  }
+
+  function renderMatrixEditorTable() {
+    const wrap = $('#bmMatrixTableWrap');
+    if (!wrap) return;
+    const mx = bmState.activeMatrix || getDefaultPresetMatrix();
+    if ($('#bmMatrixTitleInput') && document.activeElement !== $('#bmMatrixTitleInput')) {
+      $('#bmMatrixTitleInput').value = mx.title || '';
+    }
+    if ($('#bmMatrixGradeInput')) $('#bmMatrixGradeInput').value = mx.grade || '12';
+
+    const totals = calcMatrixTotals(mx.rows);
+    const numInput = (rIdx, field, val) =>
+      `<input type="number" min="0" max="40" class="bm-mx-num" data-mx-row="${rIdx}" data-mx-field="${field}" value="${Number(val) || 0}" aria-label="${field}" />`;
+
+    wrap.innerHTML = `
+      <div class="table-responsive">
+        <table class="data-table bm-matrix-table">
+          <thead>
+            <tr>
+              <th rowspan="2" style="min-width:190px;">Chuyên đề / Nội dung kiến thức</th>
+              <th rowspan="2" style="width:74px;">Khối</th>
+              <th colspan="3" style="text-align:center;background:#eff6ff;color:#1d4ed8;">Phần I · Trắc nghiệm (0,25đ)</th>
+              <th colspan="3" style="text-align:center;background:#f0fdf4;color:#047857;">Phần II · Đúng/Sai (1,0đ)</th>
+              <th colspan="3" style="text-align:center;background:#fff7ed;color:#c2410c;">Phần III · Trả lời ngắn (0,25đ)</th>
+              <th rowspan="2" style="width:52px;">Xóa</th>
+            </tr>
+            <tr>
+              <th>NB</th><th>TH</th><th>VD</th>
+              <th>NB</th><th>TH</th><th>VD</th>
+              <th>NB</th><th>TH</th><th>VD</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${(mx.rows || [])
+              .map(
+                (r, idx) => `
+                <tr>
+                  <td><input type="text" class="text-input bm-mx-topic" data-mx-row="${idx}" data-mx-field="topic" value="${esc(r.topic)}" /></td>
+                  <td>
+                    <select class="select-input bm-mx-grade" data-mx-row="${idx}" data-mx-field="grade">
+                      <option value="12" ${String(r.grade) === '12' ? 'selected' : ''}>12</option>
+                      <option value="11" ${String(r.grade) === '11' ? 'selected' : ''}>11</option>
+                      <option value="10" ${String(r.grade) === '10' ? 'selected' : ''}>10</option>
+                      <option value="all" ${String(r.grade) === 'all' ? 'selected' : ''}>All</option>
+                    </select>
+                  </td>
+                  <td>${numInput(idx, 'mcq_nb', r.mcq_nb)}</td>
+                  <td>${numInput(idx, 'mcq_th', r.mcq_th)}</td>
+                  <td>${numInput(idx, 'mcq_vd', r.mcq_vd)}</td>
+                  <td>${numInput(idx, 'tf_nb', r.tf_nb)}</td>
+                  <td>${numInput(idx, 'tf_th', r.tf_th)}</td>
+                  <td>${numInput(idx, 'tf_vd', r.tf_vd)}</td>
+                  <td>${numInput(idx, 'sa_nb', r.sa_nb)}</td>
+                  <td>${numInput(idx, 'sa_th', r.sa_th)}</td>
+                  <td>${numInput(idx, 'sa_vd', r.sa_vd)}</td>
+                  <td><button type="button" class="btn btn-danger-outline btn-sm" data-mx-del-row="${idx}" title="Xóa dòng">&times;</button></td>
+                </tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+      <div class="bm-matrix-totals">
+        <span>📝 Phần I (TN): <strong>${totals.mcq} câu</strong> (${(totals.mcq * 0.25).toFixed(2).replace('.', ',')}đ)</span>
+        <span>⚖️ Phần II (Đ/S): <strong>${totals.tf} câu</strong> (${totals.tf.toFixed(1).replace('.', ',')}đ)</span>
+        <span>🔢 Phần III (TLN): <strong>${totals.sa} câu</strong> (${(totals.sa * 0.25).toFixed(2).replace('.', ',')}đ)</span>
+        <span>📊 Tổng: <strong>${totals.totalQ} câu · ${String(totals.totalPts).replace('.', ',')} điểm</strong> (NB: ${totals.nb} · TH: ${totals.th} · VD: ${totals.vd})</span>
+      </div>`;
+
+    $$('[data-mx-row][data-mx-field]', wrap).forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const idx = Number(inp.dataset.mxRow);
+        const field = inp.dataset.mxField;
+        if (!bmState.activeMatrix.rows[idx]) return;
+        bmState.activeMatrix.rows[idx][field] =
+          field === 'topic' || field === 'grade' ? inp.value : Math.max(0, parseInt(inp.value, 10) || 0);
+        renderMatrixEditorTable();
+      });
+    });
+    $$('[data-mx-del-row]', wrap).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.mxDelRow);
+        bmState.activeMatrix.rows.splice(idx, 1);
+        renderMatrixEditorTable();
+      });
+    });
+  }
+
+  function renderSavedMatricesSelectors() {
+    const st = Store.getState();
+    const saved = st.customMatrices || [];
+    const chipsEl = $('#bmSavedMatricesChips');
+    if (chipsEl) {
+      chipsEl.innerHTML = !saved.length
+        ? '<span class="muted small">Chưa có ma trận lưu riêng — đang dùng bảng ma trận phía trên.</span>'
+        : `<span class="small muted">Ma trận đã lưu:</span>` +
+          saved
+            .map(
+              (m) => `
+              <span class="bm-mx-chip ${bmState.activeMatrix && bmState.activeMatrix.id === m.id ? 'is-active' : ''}">
+                <button type="button" data-bm-load-mx="${esc(m.id)}">📐 ${esc(m.title)}</button>
+                <button type="button" class="bm-mx-chip-x" data-bm-del-mx="${esc(m.id)}" title="Xóa ma trận">&times;</button>
+              </span>`
+            )
+            .join('');
+      $$('[data-bm-load-mx]', chipsEl).forEach((b) => {
+        b.addEventListener('click', () => {
+          const found = saved.find((x) => x.id === b.dataset.bmLoadMx);
+          if (found) {
+            bmState.activeMatrix = JSON.parse(JSON.stringify(found));
+            renderMatrixEditorTable();
+            renderSavedMatricesSelectors();
+            toast(`📐 Đã nạp Ma trận "${found.title}"!`, 'success');
+          }
+        });
+      });
+      $$('[data-bm-del-mx]', chipsEl).forEach((b) => {
+        b.addEventListener('click', () => {
+          Store.deleteCustomMatrix(b.dataset.bmDelMx);
+          toast('Đã xóa ma trận khỏi danh sách.');
+          renderBankMatrixStudio();
+        });
+      });
+    }
+
+    const sel = $('#bmGenMatrixSelect');
+    if (sel) {
+      const curTitle = (bmState.activeMatrix && bmState.activeMatrix.title) || 'Ma trận đang chỉnh sửa';
+      const opts = [
+        `<option value="__current__">📐 Ma trận đang mở trên bảng: ${esc(curTitle)}</option>`,
+        ...saved.map((m) => `<option value="${esc(m.id)}">💾 ${esc(m.title)} (${calcMatrixTotals(m.rows).totalQ} câu)</option>`)
+      ];
+      sel.innerHTML = opts.join('');
+    }
+  }
+
+  function scoreTopicMatch(q, targetTopic, targetGrade, targetLevel, preferTeacher) {
+    let score = 0;
+    const qTopic = stripAccents((q.topic || '') + ' ' + (q.stem || '') + ' ' + (q.context || '') + ' ' + (q.title || ''));
+    const tWords = stripAccents(targetTopic || '').split(/[^a-z0-9]+/).filter((w) => w.length >= 2);
+    let hits = 0;
+    tWords.forEach((w) => {
+      if (qTopic.includes(w)) hits++;
+    });
+    if (tWords.length && hits > 0) score += Math.round((hits / tWords.length) * 50);
+    if (targetGrade && targetGrade !== 'all' && String(q.grade || '12') === String(targetGrade)) score += 20;
+    if (targetLevel && stripAccents(q.level || '') === stripAccents(targetLevel)) score += 15;
+    if (preferTeacher && q.source === 'teacher_bank') score += 35;
+    return score;
+  }
+
+  function shuffleMcqOptions(q) {
+    const opts = Array.isArray(q.options) ? q.options.slice(0, 4) : [];
+    if (opts.length < 2) return Object.assign({}, q);
+    const tagged = opts.map((text, idx) => ({ text, isRight: idx === Number(q.answer) }));
+    const mixed = xShuffle(tagged);
+    const newAns = mixed.findIndex((x) => x.isRight);
+    return Object.assign({}, q, {
+      options: mixed.map((x) => x.text),
+      answer: newAns >= 0 ? newAns : 0
+    });
+  }
+
+  function parseNaturalExamCommand(rawCmd, baseMatrix) {
+    const cmd = String(rawCmd || '').trim();
+    const norm = stripAccents(cmd);
+    const opts = {
+      variantCount: Number($('#bmGenVariantCount')?.value || 1),
+      title: ($('#bmGenTitleInput')?.value || '').trim() || (baseMatrix && baseMatrix.title) || 'Đề kiểm tra Địa lí',
+      preferTeacher: Boolean($('#bmPreferTeacherBank')?.checked),
+      shuffleExam: Boolean($('#bmShuffleExam')?.checked),
+      overrideMatrix: null,
+      summaryNote: ''
+    };
+    if (!cmd) return opts;
+
+    const varMatch = norm.match(/(\d+)\s*(?:ma\s*de|de\s*thi|de\b)/);
+    if (varMatch) {
+      const n = Math.min(6, Math.max(1, parseInt(varMatch[1], 10)));
+      opts.variantCount = n;
+      if ($('#bmGenVariantCount')) {
+        const allowed = ['1', '2', '4'].includes(String(n)) ? String(n) : '4';
+        $('#bmGenVariantCount').value = allowed;
+      }
+    }
+    const titleMatch = cmd.match(/(?:tên|ten|tiêu đề|tieu de)\s*[:\-]?\s*([^,;]+)$/i);
+    if (titleMatch && titleMatch[1].trim()) {
+      opts.title = titleMatch[1].trim();
+      if ($('#bmGenTitleInput')) $('#bmGenTitleInput').value = opts.title;
+    }
+    if (norm.includes('uu tien') || norm.includes('vua upload') || norm.includes('cua co') || norm.includes('giao vien upload')) {
+      opts.preferTeacher = true;
+      if ($('#bmPreferTeacherBank')) $('#bmPreferTeacherBank').checked = true;
+    }
+    if (norm.includes('khong tron') || norm.includes('giu nguyen thu tu')) {
+      opts.shuffleExam = false;
+      if ($('#bmShuffleExam')) $('#bmShuffleExam').checked = false;
+    } else if (norm.includes('xao tron') || norm.includes('tron cau') || norm.includes('tron dap an')) {
+      opts.shuffleExam = true;
+      if ($('#bmShuffleExam')) $('#bmShuffleExam').checked = true;
+    }
+
+    // Nếu lệnh yêu cầu số câu cụ thể (VD: "12 câu trắc nghiệm 2 câu đúng sai 2 câu trả lời ngắn")
+    const tnM = norm.match(/(\d+)\s*(?:cau\s*)?(?:trac nghiem|tn)\b/);
+    const dsM = norm.match(/(\d+)\s*(?:cau\s*)?(?:dung\s*sai|ds)\b/);
+    const tlnM = norm.match(/(\d+)\s*(?:cau\s*)?(?:tra loi ngan|tln)\b/);
+    if (tnM || dsM || tlnM) {
+      const tn = tnM ? parseInt(tnM[1], 10) : 0;
+      const ds = dsM ? parseInt(dsM[1], 10) : 0;
+      const tln = tlnM ? parseInt(tlnM[1], 10) : 0;
+      const gradeM = norm.match(/(?:dia|lop|khoi)\s*(10|11|12)/);
+      const g = gradeM ? gradeM[1] : (baseMatrix && baseMatrix.grade) || '12';
+      opts.overrideMatrix = {
+        id: 'mx-cmd-' + Date.now(),
+        title: opts.title,
+        grade: g,
+        rows: [
+          {
+            topic: 'Tổng hợp theo lệnh giáo viên',
+            grade: g,
+            mcq_nb: Math.ceil(tn * 0.5),
+            mcq_th: Math.floor(tn * 0.35),
+            mcq_vd: Math.max(0, tn - Math.ceil(tn * 0.5) - Math.floor(tn * 0.35)),
+            tf_nb: 0, tf_th: ds, tf_vd: 0,
+            sa_nb: 0, sa_th: Math.floor(tln / 2), sa_vd: tln - Math.floor(tln / 2)
+          }
+        ]
+      };
+    }
+
+    opts.summaryNote = `Đã thực thi lệnh: "${cmd}" → Sinh ${opts.variantCount} mã đề${opts.preferTeacher ? ' · Ưu tiên ngân hàng GV' : ''}${opts.shuffleExam ? ' · Xáo trộn câu & đáp án' : ''}.`;
+    return opts;
+  }
+
+  function assembleSingleExamFromMatrix(matrix, opts, variantCode) {
+    const allMcq = getAllMcqQuestions();
+    const allTf = getAllTfQuestions();
+    const allSa = getAllSaQuestions();
+    const usedMcq = new Set();
+    const usedTf = new Set();
+    const usedSa = new Set();
+
+    let exactMatched = 0;
+    let fallbackCount = 0;
+    let teacherBankUsed = 0;
+
+    const pickFromPool = (pool, usedSet, count, topic, grade, level) => {
+      const picked = [];
+      for (let i = 0; i < count; i++) {
+        const candidates = pool
+          .filter((q) => !usedSet.has(q.id))
+          .map((q) => ({ q, s: scoreTopicMatch(q, topic, grade, level, opts.preferTeacher) + Math.random() * 6 }))
+          .sort((a, b) => b.s - a.s);
+        let chosen = candidates[0] ? candidates[0].q : null;
+        if (!chosen && pool.length) {
+          // Nếu kho ít câu hơn yêu cầu, lấy vòng lại để đủ số câu ma trận
+          chosen = pool[(usedSet.size + i) % pool.length];
+          fallbackCount++;
+        } else if (chosen) {
+          if (candidates[0].s >= 25) exactMatched++;
+          else fallbackCount++;
+        }
+        if (chosen) {
+          usedSet.add(chosen.id);
+          if (chosen.source === 'teacher_bank') teacherBankUsed++;
+          picked.push(Object.assign({}, chosen, { matrixTopic: topic, matrixLevel: level }));
+        }
+      }
+      return picked;
+    };
+
+    let part1 = [];
+    let part2 = [];
+    let part3 = [];
+
+    (matrix.rows || []).forEach((row) => {
+      const g = row.grade || matrix.grade || '12';
+      part1.push(...pickFromPool(allMcq, usedMcq, Number(row.mcq_nb) || 0, row.topic, g, 'Nhận biết'));
+      part1.push(...pickFromPool(allMcq, usedMcq, Number(row.mcq_th) || 0, row.topic, g, 'Thông hiểu'));
+      part1.push(...pickFromPool(allMcq, usedMcq, Number(row.mcq_vd) || 0, row.topic, g, 'Vận dụng'));
+
+      part2.push(...pickFromPool(allTf, usedTf, Number(row.tf_nb) || 0, row.topic, g, 'Nhận biết'));
+      part2.push(...pickFromPool(allTf, usedTf, Number(row.tf_th) || 0, row.topic, g, 'Thông hiểu'));
+      part2.push(...pickFromPool(allTf, usedTf, Number(row.tf_vd) || 0, row.topic, g, 'Vận dụng'));
+
+      part3.push(...pickFromPool(allSa, usedSa, Number(row.sa_nb) || 0, row.topic, g, 'Nhận biết'));
+      part3.push(...pickFromPool(allSa, usedSa, Number(row.sa_th) || 0, row.topic, g, 'Thông hiểu'));
+      part3.push(...pickFromPool(allSa, usedSa, Number(row.sa_vd) || 0, row.topic, g, 'Vận dụng'));
+    });
+
+    if (opts.shuffleExam) {
+      part1 = xShuffle(part1).map((q) => shuffleMcqOptions(q));
+      part2 = xShuffle(part2);
+      part3 = xShuffle(part3);
+    }
+
+    const suffix = opts.variantCount > 1 ? ` — Mã đề ${variantCode}` : '';
+    return {
+      id: `mxexam-${Date.now()}-${variantCode}`,
+      code: variantCode,
+      title: `${opts.title}${suffix}`,
+      grade: matrix.grade || '12',
+      createdAt: Store.getToday(),
+      part1,
+      part2,
+      part3,
+      report: {
+        total: part1.length + part2.length + part3.length,
+        exactMatched,
+        fallbackCount,
+        teacherBankUsed
+      }
+    };
+  }
+
+  function openGeneratedExamPdf(examObj) {
+    const modal = $('#pdfReportModal');
+    const sheet = $('#pdfReportSheet');
+    if (!modal || !sheet || !examObj) return;
+    const letters = ['A', 'B', 'C', 'D'];
+    const p1 = examObj.part1 || [];
+    const p2 = examObj.part2 || [];
+    const p3 = examObj.part3 || [];
+
+    sheet.innerHTML = `
+      <div class="pdf-doc-header">
+        <div>
+          <div class="pdf-school">TT GDNN – GDTX TRUNG MỸ TÂY</div>
+          <div class="pdf-dept">ĐỀ KIỂM TRA MÔN ĐỊA LÍ THPT (SINH TỪ MA TRẬN)</div>
+        </div>
+        <div class="pdf-meta-right">
+          <div>Mã đề: <strong>${esc(examObj.code || '101')}</strong></div>
+          <div>Thời gian: <strong>35–50 phút</strong></div>
+        </div>
+      </div>
+      <h2 class="pdf-doc-title">${esc(examObj.title)}</h2>
+      <div class="pdf-doc-sub">Họ và tên học sinh: .................................................... · Lớp: .............. · SBD: ..............</div>
+
+      ${
+        p1.length
+          ? `<h4 style="margin:10px 0 6px;font-size:13px;">PHẦN I. Câu trắc nghiệm nhiều phương án lựa chọn (${p1.length} câu)</h4>` +
+            p1
+              .map(
+                (q, i) => `
+                <div style="margin-bottom:7px;font-size:12px;line-height:1.45;">
+                  <div><strong>Câu ${i + 1}:</strong> ${esc(q.stem)}</div>
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 14px;padding-left:12px;">
+                    ${(q.options || []).map((o, oi) => `<div><strong>${letters[oi]}.</strong> ${esc(o)}</div>`).join('')}
+                  </div>
+                </div>`
+              )
+              .join('')
+          : ''
+      }
+
+      ${
+        p2.length
+          ? `<h4 style="margin:12px 0 6px;font-size:13px;">PHẦN II. Câu trắc nghiệm đúng sai (${p2.length} câu)</h4>` +
+            p2
+              .map(
+                (q, i) => `
+                <div style="margin-bottom:8px;font-size:12px;line-height:1.45;">
+                  <div><strong>Câu ${i + 1}:</strong> ${esc(q.context || q.title || '')}</div>
+                  ${(q.statements || []).map((s) => `<div style="padding-left:12px;"><strong>${s.key})</strong> ${esc(s.text)}</div>`).join('')}
+                </div>`
+              )
+              .join('')
+          : ''
+      }
+
+      ${
+        p3.length
+          ? `<h4 style="margin:12px 0 6px;font-size:13px;">PHẦN III. Câu trắc nghiệm trả lời ngắn (${p3.length} câu)</h4>` +
+            p3
+              .map(
+                (q, i) => `
+                <div style="margin-bottom:7px;font-size:12px;line-height:1.45;">
+                  <strong>Câu ${i + 1}:</strong> ${esc(q.stem)}
+                </div>`
+              )
+              .join('')
+          : ''
+      }
+
+      <hr style="margin:14px 0;border:none;border-top:1px dashed #94a3b8;" />
+      <h4 style="margin:6px 0;font-size:12px;color:#0f4c45;">ĐÁP ÁN CHUẨN (DÀNH CHO GIÁO VIÊN — MÃ ĐỀ ${esc(examObj.code || '101')})</h4>
+      <div style="font-size:11px;line-height:1.6;">
+        ${p1.length ? `<div><strong>Phần I:</strong> ${p1.map((q, i) => `${i + 1}${letters[q.answer] || 'A'}`).join(' · ')}</div>` : ''}
+        ${p2.length ? `<div><strong>Phần II:</strong> ${p2.map((q, i) => `Câu ${i + 1} (${(q.statements || []).map((s) => `${s.key}:${s.answer ? 'Đ' : 'S'}`).join(', ')})`).join(' | ')}</div>` : ''}
+        ${p3.length ? `<div><strong>Phần III:</strong> ${p3.map((q, i) => `Câu ${i + 1}: ${q.displayAnswer || (q.acceptedText && q.acceptedText[0]) || ''}`).join(' · ')}</div>` : ''}
+      </div>`;
+    modal.classList.remove('hidden');
+  }
+
+  function renderGeneratedExamStage() {
+    const stage = $('#bmGeneratedStage');
+    if (!stage) return;
+    const vars = bmState.generatedVariants || [];
+    if (!vars.length) {
+      stage.classList.add('hidden');
+      return;
+    }
+    stage.classList.remove('hidden');
+    const activeIdx = Math.min(bmState.activeVariantIdx || 0, vars.length - 1);
+    const active = vars[activeIdx];
+    const letters = ['A', 'B', 'C', 'D'];
+
+    stage.innerHTML = `
+      <div class="bm-gen-banner">
+        <div>
+          <strong>✅ Web đã sinh thành công ${vars.length} mã đề từ Ma trận!</strong>
+          <div class="small muted">${esc(bmState.lastCommandNote || '')} · Khớp chuẩn chuyên đề: <strong>${active.report.exactMatched}/${active.report.total} câu</strong> · Dùng câu cô upload: <strong>${active.report.teacherBankUsed} câu</strong></div>
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn btn-primary btn-sm" id="bmPublishAllVariantsBtn">🚀 Đăng ${vars.length > 1 ? `tất cả ${vars.length} mã đề` : 'đề này'} cho Học sinh thi</button>
+          <button type="button" class="btn btn-orange btn-sm" id="bmDownloadActiveDocxBtn">📄 Tải Word (.docx) Mã ${esc(active.code)}</button>
+          <button type="button" class="btn btn-outline btn-sm" id="bmPrintActivePdfBtn">🖨️ Xuất Đề PDF (A4)</button>
+        </div>
+      </div>
+
+      ${
+        vars.length > 1
+          ? `<div class="mode-switch" style="margin:10px 0;">
+              ${vars.map((v, i) => `<button type="button" class="mode-btn ${i === activeIdx ? 'active' : ''}" data-bm-var="${i}">Mã đề ${esc(v.code)}</button>`).join('')}
+            </div>`
+          : ''
+      }
+
+      <div class="bm-exam-preview-body">
+        <div class="bm-ep-section">
+          <h5>PHẦN I · Trắc nghiệm (${active.part1.length} câu — ${(active.part1.length * 0.25).toFixed(2).replace('.', ',')} điểm)</h5>
+          ${active.part1
+            .map(
+              (q, i) => `
+              <div class="bm-prev-item">
+                <div><strong>Câu ${i + 1}</strong> <span class="pill-soft grade-pill-11" style="font-size:0.68rem;padding:1px 6px;">${esc(q.matrixLevel || q.level || 'TH')}</span> ${esc(q.stem)}</div>
+                <div class="small muted">Đáp án: <strong style="color:#047857;">${letters[q.answer]}. ${esc((q.options || [])[q.answer] || '')}</strong> · <em>${esc(q.topic || '')}</em></div>
+              </div>`
+            )
+            .join('')}
+        </div>
+        ${
+          active.part2.length
+            ? `<div class="bm-ep-section">
+                <h5>PHẦN II · Đúng / Sai (${active.part2.length} câu — ${active.part2.length.toFixed(1).replace('.', ',')} điểm)</h5>
+                ${active.part2
+                  .map(
+                    (q, i) => `
+                    <div class="bm-prev-item">
+                      <div><strong>Câu ${i + 1}:</strong> ${esc(q.context || q.title || '')}</div>
+                      <div class="small muted">${(q.statements || []).map((s) => `${s.key}) <b>${s.answer ? 'Đúng' : 'Sai'}</b>`).join(' · ')}</div>
+                    </div>`
+                  )
+                  .join('')}
+              </div>`
+            : ''
+        }
+        ${
+          active.part3.length
+            ? `<div class="bm-ep-section">
+                <h5>PHẦN III · Trả lời ngắn (${active.part3.length} câu — ${(active.part3.length * 0.25).toFixed(2).replace('.', ',')} điểm)</h5>
+                ${active.part3
+                  .map(
+                    (q, i) => `
+                    <div class="bm-prev-item">
+                      <div><strong>Câu ${i + 1}:</strong> ${esc(q.stem)}</div>
+                      <div class="small muted">Đáp số: <strong style="color:#047857;">${esc(q.displayAnswer || (q.acceptedText && q.acceptedText[0]) || '')}</strong></div>
+                    </div>`
+                  )
+                  .join('')}
+              </div>`
+            : ''
+        }
+      </div>`;
+
+    $$('[data-bm-var]', stage).forEach((b) => {
+      b.addEventListener('click', () => {
+        bmState.activeVariantIdx = Number(b.dataset.bmVar);
+        renderGeneratedExamStage();
+      });
+    });
+    $('#bmPublishAllVariantsBtn', stage)?.addEventListener('click', () => {
+      vars.forEach((v) => {
+        Store.addCustomExam({
+          id: v.id,
+          title: v.title,
+          grade: v.grade,
+          createdAt: v.createdAt,
+          part1: v.part1,
+          part2: v.part2,
+          part3: v.part3
+        });
+      });
+      toast(`🚀 Đã đăng ${vars.length} mã đề vào Phòng thi (mục Thi thử 18–4–6) cho học sinh làm bài!`, 'success');
+      renderTeacher();
+      renderFullExamSelector();
+    });
+    $('#bmDownloadActiveDocxBtn', stage)?.addEventListener('click', async () => {
+      try {
+        await window.DocxParser.exportExamToDocx(active);
+        toast(`📄 Đã tải file Word "${active.title}.docx" kèm đáp án gạch chân!`, 'success');
+      } catch (err) {
+        toast(err.message || 'Không thể xuất file Word.', 'warn');
+      }
+    });
+    $('#bmPrintActivePdfBtn', stage)?.addEventListener('click', () => {
+      openGeneratedExamPdf(active);
+    });
+  }
+
   // ==================== GLOBAL EVENTS ====================
   function bindGlobalEvents() {
     window.__GEO_NAV_ACTION_READY = true;
@@ -12151,6 +12906,243 @@
       },
       { passive: true }
     );
+
+    // Studio Ngân hàng câu hỏi (TN / Đ-S / TLN) + Upload Ma trận + Ra lệnh Tạo đề tự động
+    $$('#bmBankKindSwitch .mode-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        bmState.bankKind = btn.dataset.bmkind;
+        bmState.previewItems = [];
+        renderBankMatrixStudio();
+      });
+    });
+
+    const runParseBankText = (paragraphs, sourceName = '') => {
+      if (!window.DocxParser) return;
+      const meta = {
+        grade: $('#bmBankGrade')?.value || '12',
+        topic: ($('#bmBankTopic')?.value || '').trim() || sourceName || 'Ngân hàng giáo viên',
+        level: $('#bmBankLevel')?.value || 'Thông hiểu',
+        batchTitle: ($('#bmBankTopic')?.value || '').trim() || sourceName || 'Bộ câu hỏi giáo viên'
+      };
+      let parsed = [];
+      if (bmState.bankKind === 'mcq') parsed = window.DocxParser.parseMcqBank(paragraphs, meta);
+      else if (bmState.bankKind === 'tf') parsed = window.DocxParser.parseTfBank(paragraphs, meta);
+      else parsed = window.DocxParser.parseSaBank(paragraphs, meta);
+
+      if (!parsed.length) {
+        toast('Chưa nhận diện được câu hỏi đúng định dạng (hãy kiểm tra lại "Câu 1:", A/B/C/D hoặc "Đáp án:").', 'warn');
+        return;
+      }
+      bmState.previewItems = parsed;
+      bmState.previewMeta = meta;
+      renderBankPreviewBox();
+      toast(`⚡ Đã đọc thành công ${parsed.length} câu hỏi! Kiểm tra bên dưới rồi bấm Lưu.`, 'success');
+    };
+
+    $('#bmBankFileInput')?.addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        const cleanName = file.name.replace(/\.(docx|txt)$/i, '');
+        if ($('#bmBankTopic') && !$('#bmBankTopic').value.trim()) $('#bmBankTopic').value = cleanName;
+        if (/\.docx$/i.test(file.name)) {
+          const paras = await window.DocxParser.readDocxFile(file);
+          runParseBankText(paras, cleanName);
+        } else {
+          const txt = await file.text();
+          runParseBankText(window.DocxParser.paragraphsFromPlainText(txt), cleanName);
+        }
+      } catch (err) {
+        toast(err.message || 'Không thể đọc file câu hỏi.', 'warn');
+      }
+      e.target.value = '';
+    });
+
+    $('#bmParseBankBtn')?.addEventListener('click', () => {
+      const txt = $('#bmBankPasteArea')?.value || '';
+      if (!txt.trim()) {
+        toast('Hãy chọn file Word/Text hoặc dán danh sách câu hỏi trước!', 'warn');
+        return;
+      }
+      runParseBankText(window.DocxParser.paragraphsFromPlainText(txt));
+    });
+
+    $('#bmLoadBankDemoBtn')?.addEventListener('click', () => {
+      const paste = $('#bmBankPasteArea');
+      if (!paste) return;
+      if (bmState.bankKind === 'mcq') {
+        paste.value =
+          'Câu 1: [NB] Việt Nam nằm ở múi giờ số mấy theo giờ quốc tế GMT?\nA. Múi giờ số 6\n*B. Múi giờ số 7\nC. Múi giờ số 8\nD. Múi giờ số 9\nLời giải: Toàn bộ lãnh thổ Việt Nam nằm trong múi giờ số 7.\n\n' +
+          'Câu 2: [TH] Ranh giới tự nhiên phân hóa khí hậu Bắc – Nam nước ta là dãy núi nào?\nA. Hoàng Liên Sơn\n*B. Bạch Mã\nC. Trường Sơn Bắc\nD. Đông Triều\n\n' +
+          'Câu 3: [VD] Nguyên nhân chủ yếu khiến miền Bắc nước ta có mùa đông lạnh là do:\n*A. Tác động của gió mùa Đông Bắc kết hợp địa hình cánh cung đón gió\nB. Ảnh hưởng của gió phơn Tây Nam khô nóng\nC. Dòng biển nóng ven bờ\nD. Vị trí nằm gần Xích đạo';
+      } else if (bmState.bankKind === 'tf') {
+        paste.value =
+          'Câu 1: [TH] Cho thông tin về thiên nhiên nhiệt đới ẩm gió mùa của Việt Nam:\na) Nhiệt độ trung bình năm trên toàn quốc đều trên 20°C (trừ vùng núi cao). (Đ)\nb) Lượng mưa trung bình năm nước ta phổ biến dưới 500 mm. (S)\nc) Gió mùa Đông Bắc tạo nên mùa đông lạnh ở miền Bắc. (Đ)\nd) Thiên nhiên nước ta đồng nhất hoàn toàn giữa các vùng. (S)\n\n' +
+          'Câu 2: [VD] Cho thông tin về dân cư Việt Nam:\na) Quy mô dân số nước ta đông, tạo nguồn lao động dồi dào. (Đ)\nb) Dân cư phân bố đồng đều giữa miền núi và đồng bằng. (S)\nc) Tỉ lệ dân thành thị đang có xu hướng tăng lên. (Đ)\nd) Quá trình đô thị hóa diễn ra rất nhanh và đã đạt trên 85%. (S)';
+      } else {
+        paste.value =
+          'Câu 1: [VD] Một tỉnh có diện tích 4 500 km² và dân số 1,35 triệu người. Tính mật độ dân số (người/km², làm tròn hàng đơn vị).\nĐáp án: 300\nLời giải: 1 350 000 / 4 500 = 300 người/km².\n\n' +
+          'Câu 2: [VD] Tổng sản lượng lúa cả nước năm 2023 đạt 43,5 triệu tấn, riêng ĐBSCL đạt 24,2 triệu tấn. Tính tỉ trọng của ĐBSCL (%, làm tròn 1 chữ số thập phân).\nĐáp án: 55,6\nLời giải: (24,2 / 43,5) × 100 = 55,6%.';
+      }
+      runParseBankText(window.DocxParser.paragraphsFromPlainText(paste.value));
+    });
+
+    $('#bmDownloadBankSampleBtn')?.addEventListener('click', async () => {
+      try {
+        await window.DocxParser.downloadSampleBankDocx(bmState.bankKind);
+        toast('📄 Đã tải file Word mẫu ngân hàng câu hỏi (.docx)!', 'success');
+      } catch (err) {
+        toast(err.message || 'Không thể tạo file mẫu.', 'warn');
+      }
+    });
+
+    $('#bmSaveBankBatchBtn')?.addEventListener('click', () => {
+      if (!bmState.previewItems.length) return;
+      const saved = Store.addBankBatch(bmState.bankKind, bmState.previewItems, bmState.previewMeta || {});
+      bmState.previewItems = [];
+      if ($('#bmBankPasteArea')) $('#bmBankPasteArea').value = '';
+      toast(`💾 Đã lưu ${saved.length} câu vào Ngân hàng câu hỏi! Đã sẵn sàng cho Học sinh & Ma trận sinh đề.`, 'success');
+      renderBankMatrixStudio();
+    });
+
+    // Upload Ma trận (.docx / .xlsx / .xls / .csv)
+    $('#bmMatrixFileInput')?.addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        const cleanTitle = file.name.replace(/\.(docx|xlsx|xls|csv|tsv|txt)$/i, '');
+        let rows = [];
+        if (/\.docx$/i.test(file.name)) {
+          const tables = await window.DocxParser.readDocxTables(file);
+          if (tables.length) {
+            rows = tables.sort((a, b) => b.length - a.length)[0];
+          } else {
+            const paras = await window.DocxParser.readDocxFile(file);
+            rows = paras.map((p) => p.text.split(/\t|\s{2,}|\|/).map((s) => s.trim()));
+          }
+        } else if (/\.(xlsx|xls)$/i.test(file.name) && typeof window.XLSX !== 'undefined') {
+          const buf = await file.arrayBuffer();
+          const wb = window.XLSX.read(buf, { type: 'array' });
+          const ws = wb.Sheets[wb.SheetNames[0]];
+          rows = window.XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+        } else {
+          const txt = await file.text();
+          rows = txt
+            .split(/\r?\n/)
+            .map((l) => l.split(/\t|,|;/).map((s) => s.trim()))
+            .filter((r) => r.some(Boolean));
+        }
+
+        const mx = window.DocxParser.parseMatrixFromRows(rows, {
+          title: ($('#bmMatrixTitleInput')?.value || '').trim() || cleanTitle,
+          grade: $('#bmMatrixGradeInput')?.value || '12'
+        });
+        if (!mx.rows.length) {
+          toast('Không tìm thấy dòng chuyên đề/số câu hợp lệ trong file Ma trận. Cô có thể tải Ma trận mẫu để xem chuẩn cột!', 'warn');
+        } else {
+          bmState.activeMatrix = mx;
+          renderMatrixEditorTable();
+          renderSavedMatricesSelectors();
+          toast(`📐 Đã đọc Ma trận "${mx.title}" (${mx.rows.length} chuyên đề · ${calcMatrixTotals(mx.rows).totalQ} câu)!`, 'success');
+        }
+      } catch (err) {
+        toast(err.message || 'Lỗi khi đọc file Ma trận.', 'warn');
+      }
+      e.target.value = '';
+    });
+
+    $('#bmDownloadMatrixDocxBtn')?.addEventListener('click', async () => {
+      try {
+        await window.DocxParser.downloadSampleMatrixDocx();
+        toast('📄 Đã tải Ma trận mẫu Word (.docx)!', 'success');
+      } catch (err) {
+        toast(err.message || 'Không thể tải Ma trận mẫu.', 'warn');
+      }
+    });
+
+    $('#bmDownloadMatrixExcelBtn')?.addEventListener('click', () => {
+      const headers = ['STT', 'Chuyên đề / Nội dung', 'Khối', 'TN NB', 'TN TH', 'TN VD', 'Đ/S NB', 'Đ/S TH', 'Đ/S VD', 'TLN NB', 'TLN TH', 'TLN VD'];
+      const rows = (bmState.activeMatrix.rows || []).map((r, i) => [
+        i + 1, r.topic, r.grade, r.mcq_nb, r.mcq_th, r.mcq_vd, r.tf_nb, r.tf_th, r.tf_vd, r.sa_nb, r.sa_th, r.sa_vd
+      ]);
+      exportExcelFile('Mau_Ma_Tran_De_Dia_Li_18_4_6.xls', 'MA TRẬN ĐỀ KIỂM TRA ĐỊA LÍ THPT CHUẨN 18–4–6', headers, rows);
+    });
+
+    $('#bmLoadPresetMatrixBtn')?.addEventListener('click', () => {
+      bmState.activeMatrix = getDefaultPresetMatrix();
+      renderMatrixEditorTable();
+      renderSavedMatricesSelectors();
+      toast('✨ Đã nạp Ma trận chuẩn Bộ GD 18–4–6 (10,0 điểm)!', 'success');
+    });
+
+    $('#bmAddMatrixRowBtn')?.addEventListener('click', () => {
+      bmState.activeMatrix.rows.push({
+        topic: 'Chuyên đề mới',
+        grade: $('#bmMatrixGradeInput')?.value || '12',
+        mcq_nb: 2, mcq_th: 1, mcq_vd: 1,
+        tf_nb: 0, tf_th: 1, tf_vd: 0,
+        sa_nb: 0, sa_th: 1, sa_vd: 0
+      });
+      renderMatrixEditorTable();
+    });
+
+    $('#bmSaveMatrixBtn')?.addEventListener('click', () => {
+      const title = ($('#bmMatrixTitleInput')?.value || '').trim() || 'Ma trận đề thi Địa lí';
+      const grade = $('#bmMatrixGradeInput')?.value || '12';
+      const toSave = Object.assign({}, JSON.parse(JSON.stringify(bmState.activeMatrix)), {
+        id: bmState.activeMatrix.id && !bmState.activeMatrix.id.startsWith('mx-default') ? bmState.activeMatrix.id : 'mx-' + Date.now(),
+        title,
+        grade,
+        createdAt: Store.getToday()
+      });
+      bmState.activeMatrix = toSave;
+      Store.saveCustomMatrix(toSave);
+      toast(`💾 Đã lưu Ma trận "${title}" (${calcMatrixTotals(toSave.rows).totalQ} câu)!`, 'success');
+      renderBankMatrixStudio();
+    });
+
+    // Bước 3: Ra lệnh cho Web tạo đề từ Ma trận
+    const executeMatrixExamGeneration = (commandOverride) => {
+      const st = Store.getState();
+      const selVal = $('#bmGenMatrixSelect')?.value || '__current__';
+      let baseMx =
+        selVal !== '__current__'
+          ? (st.customMatrices || []).find((m) => m.id === selVal) || bmState.activeMatrix
+          : bmState.activeMatrix;
+      if (!baseMx || !baseMx.rows || !baseMx.rows.length) {
+        toast('Ma trận hiện chưa có dòng chuyên đề nào! Hãy nạp hoặc thêm dòng ma trận trước.', 'warn');
+        return;
+      }
+      const cmdText = commandOverride !== undefined ? commandOverride : ($('#bmCommandInput')?.value || '');
+      const opts = parseNaturalExamCommand(cmdText, baseMx);
+      const effectiveMx = opts.overrideMatrix || baseMx;
+      const variants = [];
+      for (let i = 0; i < opts.variantCount; i++) {
+        const code = String(101 + i);
+        variants.push(assembleSingleExamFromMatrix(effectiveMx, opts, code));
+      }
+      bmState.generatedVariants = variants;
+      bmState.activeVariantIdx = 0;
+      bmState.lastCommandNote = opts.summaryNote || `Tạo ${variants.length} mã đề theo "${effectiveMx.title}"`;
+      renderGeneratedExamStage();
+      $('#bmGeneratedStage')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      toast(`⚡ Web đã tạo xong ${variants.length} mã đề theo đúng Ma trận!`, 'success');
+    };
+
+    $('#bmRunCommandBtn')?.addEventListener('click', () => executeMatrixExamGeneration());
+    $('#bmCommandInput')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        executeMatrixExamGeneration();
+      }
+    });
+    $$('[data-bm-cmd]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const cmd = btn.dataset.bmCmd || '';
+        if ($('#bmCommandInput')) $('#bmCommandInput').value = cmd;
+        executeMatrixExamGeneration(cmd);
+      });
+    });
 
     // Section X Modals & Admin buttons (Chứng nhận PNG · Báo lỗi câu hỏi · Báo cáo Phụ huynh · Ngày thi)
     $('#openCertificateFromLbBtn')?.addEventListener('click', () => openCertificateModal());

@@ -329,6 +329,10 @@ window.SchoolStore = (function () {
       assignments,
       customLessons: [],
       customExams: [],
+      customMcqBank: [],
+      customTfBank: [],
+      customSaBank: [],
+      customMatrices: [],
       examViolations: [],
       theoryLogs: seedTheoryLogs,
       examLogs: seedExamLogs,
@@ -1056,6 +1060,48 @@ window.SchoolStore = (function () {
     save();
   }
 
+  function addBankBatch(kind, items, meta = {}) {
+    const keyMap = { mcq: 'customMcqBank', tf: 'customTfBank', sa: 'customSaBank' };
+    const key = keyMap[kind];
+    if (!key || !Array.isArray(items) || !items.length) return [];
+    if (!Array.isArray(state[key])) state[key] = [];
+    const batchId = meta.batchId || `b${kind}-${Date.now()}`;
+    const stamped = items.map((q, idx) =>
+      Object.assign({}, q, {
+        id: q.id || `${batchId}-${idx + 1}`,
+        batchId,
+        batchTitle: meta.batchTitle || q.topic || 'Bộ câu hỏi giáo viên',
+        uploadedAt: getToday()
+      })
+    );
+    state[key] = [...stamped, ...state[key]];
+    save();
+    return stamped;
+  }
+
+  function deleteBankBatch(kind, batchId) {
+    const keyMap = { mcq: 'customMcqBank', tf: 'customTfBank', sa: 'customSaBank' };
+    const key = keyMap[kind];
+    if (!key) return;
+    state[key] = (state[key] || []).filter((q) => q.batchId !== batchId);
+    save();
+  }
+
+  function saveCustomMatrix(matrixObj) {
+    if (!matrixObj) return null;
+    if (!Array.isArray(state.customMatrices)) state.customMatrices = [];
+    const idx = state.customMatrices.findIndex((m) => m.id === matrixObj.id);
+    if (idx >= 0) state.customMatrices[idx] = matrixObj;
+    else state.customMatrices.unshift(matrixObj);
+    save();
+    return matrixObj;
+  }
+
+  function deleteCustomMatrix(id) {
+    state.customMatrices = (state.customMatrices || []).filter((m) => m.id !== id);
+    save();
+  }
+
   function broadcastMonitorUpdate(type = 'live_update', examKey = '') {
     try {
       if (typeof BroadcastChannel !== 'undefined') {
@@ -1304,6 +1350,10 @@ window.SchoolStore = (function () {
       })),
       customLessons: state.customLessons || [],
       customExams: state.customExams || [],
+      customMcqBank: state.customMcqBank || [],
+      customTfBank: state.customTfBank || [],
+      customSaBank: state.customSaBank || [],
+      customMatrices: state.customMatrices || [],
       customGames: state.customGames || [],
       gradebook: state.gradebook || {},
       honorPhotos: state.honorPhotos || {},
@@ -1435,12 +1485,19 @@ window.SchoolStore = (function () {
         state.customLessons = Array.from(localMap.values());
       }
 
-      // 4. Gộp Đề thi Word 18-4-6 đã tải lên
+      // 4. Gộp Đề thi Word 18-4-6 & Ngân hàng câu hỏi / Ma trận đã tải lên
       if (hasExams) {
         const localEx = new Map((state.customExams || []).map((e) => [e.id, e]));
         pub.customExams.forEach((e) => localEx.set(e.id, e));
         state.customExams = Array.from(localEx.values());
       }
+      ['customMcqBank', 'customTfBank', 'customSaBank', 'customMatrices'].forEach((k) => {
+        if (Array.isArray(pub[k]) && pub[k].length > 0) {
+          const m = new Map((state[k] || []).map((item) => [item.id, item]));
+          pub[k].forEach((item) => m.set(item.id, item));
+          state[k] = Array.from(m.values());
+        }
+      });
 
       // 5. Gộp Bài tập giáo viên giao
       if (hasAssignments) {
@@ -1899,6 +1956,10 @@ window.SchoolStore = (function () {
     deleteCustomLesson,
     addCustomExam,
     deleteCustomExam,
+    addBankBatch,
+    deleteBankBatch,
+    saveCustomMatrix,
+    deleteCustomMatrix,
     recordExamViolation,
     attachScoreToViolation,
     applyViolationPenalty,
