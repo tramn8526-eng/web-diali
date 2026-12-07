@@ -4029,14 +4029,18 @@
     }
   ];
 
-  function renderSaFormulaLibrary() {
-    const grid = $('#saFormulaGrid');
-    const detail = $('#saFormulaDetailBox');
+  function renderFormulaLibraryInto(prefix) {
+    const grid = $(`#${prefix}FormulaGrid`);
+    const detail = $(`#${prefix}FormulaDetailBox`);
     if (!grid || !detail) return;
 
-    const cat = ui.saFormulaCat || 'all';
-    const q = stripAccents(ui.saFormulaSearch || '');
-    $$('#saFormulaCatTabs .cat-mini').forEach((b) => b.classList.toggle('active', b.dataset.fcat === cat));
+    const catKey = prefix + 'FormulaCat';
+    const searchKey = prefix + 'FormulaSearch';
+    const activeKey = prefix + 'FormulaActiveId';
+
+    const cat = ui[catKey] || 'all';
+    const q = stripAccents(ui[searchKey] || '');
+    $$(`#${prefix}FormulaCatTabs .cat-mini`).forEach((b) => b.classList.toggle('active', b.dataset.fcat === cat));
 
     const items = GEO_FORMULA_LIBRARY.filter((f) => {
       if (cat !== 'all' && f.cat !== cat) return false;
@@ -4050,14 +4054,14 @@
       return;
     }
 
-    if (!ui.saFormulaActiveId || !items.some((f) => f.id === ui.saFormulaActiveId)) {
-      ui.saFormulaActiveId = items[0].id;
+    if (!ui[activeKey] || !items.some((f) => f.id === ui[activeKey])) {
+      ui[activeKey] = items[0].id;
     }
 
     grid.innerHTML = items
       .map(
         (f) => `
-        <button type="button" class="sa-formula-pill ${f.id === ui.saFormulaActiveId ? 'active' : ''}" data-fid="${esc(f.id)}">
+        <button type="button" class="sa-formula-pill ${f.id === ui[activeKey] ? 'active' : ''}" data-fid="${esc(f.id)}">
           <span class="sa-fp-ico" aria-hidden="true">${f.svg}</span>
           <span class="sa-fp-name">${esc(f.name)}</span>
           <span class="sa-fp-tag">${esc(f.unit)}</span>
@@ -4067,12 +4071,12 @@
 
     $$('[data-fid]', grid).forEach((btn) => {
       btn.addEventListener('click', () => {
-        ui.saFormulaActiveId = btn.dataset.fid;
-        renderSaFormulaLibrary();
+        ui[activeKey] = btn.dataset.fid;
+        renderFormulaLibraryInto(prefix);
       });
     });
 
-    const cur = items.find((f) => f.id === ui.saFormulaActiveId) || items[0];
+    const cur = items.find((f) => f.id === ui[activeKey]) || items[0];
     detail.innerHTML = `
       <div class="sa-fd-top">
         <div class="sa-fd-title-wrap">
@@ -4104,29 +4108,29 @@
         <div class="sa-fd-calc">
           <div class="sa-fd-calc-head">
             <strong>🧮 Tính thử ngay công thức này</strong>
-            <button type="button" class="text-btn" id="saFormulaFillSampleBtn">Điền số mẫu</button>
+            <button type="button" class="text-btn" id="${prefix}FormulaFillSampleBtn">Điền số mẫu</button>
           </div>
           <div class="sa-fd-inputs">
             ${cur.inputs
               .map(
                 (inp, idx) => `
                 <div class="control-group">
-                  <label for="saFInp${idx}">${esc(inp.label)}</label>
-                  <input type="text" inputmode="decimal" id="saFInp${idx}" class="text-input" placeholder="${esc(inp.ph)}" />
+                  <label for="${prefix}FInp${idx}">${esc(inp.label)}</label>
+                  <input type="text" inputmode="decimal" id="${prefix}FInp${idx}" class="text-input" placeholder="${esc(inp.ph)}" />
                 </div>`
               )
               .join('')}
           </div>
-          <button type="button" class="btn btn-primary btn-sm" id="saFormulaComputeBtn" style="width:100%;margin-top:8px;">▶ Tính kết quả &amp; Quy đổi 4 ô phiếu thi</button>
-          <div class="sa-fd-calc-out" id="saFormulaCalcOut">Nhập số liệu hoặc bấm <strong>Điền số mẫu</strong> để xem phép tính từng bước.</div>
+          <button type="button" class="btn btn-primary btn-sm" id="${prefix}FormulaComputeBtn" style="width:100%;margin-top:8px;">▶ Tính kết quả &amp; Quy đổi 4 ô phiếu thi</button>
+          <div class="sa-fd-calc-out" id="${prefix}FormulaCalcOut">Nhập số liệu hoặc bấm <strong>Điền số mẫu</strong> để xem phép tính từng bước.</div>
         </div>
       </div>`;
 
     const runCalc = () => {
-      const out = $('#saFormulaCalcOut');
+      const out = $(`#${prefix}FormulaCalcOut`);
       if (!out) return;
       const vals = cur.inputs.map((_, idx) => {
-        const raw = String($(`#saFInp${idx}`)?.value || '').trim().replace(/\s+/g, '').replace(',', '.');
+        const raw = String($(`#${prefix}FInp${idx}`)?.value || '').trim().replace(/\s+/g, '').replace(',', '.');
         return { raw, num: Number(raw) };
       });
       if (vals.some((x) => !x.raw || Number.isNaN(x.num))) {
@@ -4145,14 +4149,22 @@
         <div class="small muted" style="margin-top:5px;">Tô phiếu thi (tối đa 4 kí tự): làm tròn 1 chữ số TP <code>${esc(r1)}</code> · làm tròn hàng đơn vị <code>${esc(r0)}</code></div>`;
     };
 
-    $('#saFormulaComputeBtn')?.addEventListener('click', runCalc);
-    $('#saFormulaFillSampleBtn')?.addEventListener('click', () => {
+    $(`#${prefix}FormulaComputeBtn`)?.addEventListener('click', runCalc);
+    $(`#${prefix}FormulaFillSampleBtn`)?.addEventListener('click', () => {
       cur.inputs.forEach((inp, idx) => {
-        const el = $(`#saFInp${idx}`);
+        const el = $(`#${prefix}FInp${idx}`);
         if (el) el.value = inp.sample;
       });
       runCalc();
     });
+  }
+
+  function renderSaFormulaLibrary() {
+    renderFormulaLibraryInto('sa');
+  }
+
+  function renderSkillsFormulaLibrary() {
+    renderFormulaLibraryInto('sk');
   }
 
   function renderShortAnswer() {
@@ -4793,7 +4805,7 @@
     if (sub === 'atlas') renderAtlas();
     else if (sub === 'charts') renderInteractiveChart();
     else if (sub === 'tables') renderGeoDataTablesHub();
-    else if (sub === 'skills') updateGeoCalcLabels();
+    else if (sub === 'skills') renderSkillsFormulaLibrary();
     else renderThematicGallery();
   }
 
@@ -7673,6 +7685,16 @@
       if (!body || !btn) return;
       const collapsed = body.classList.toggle('hidden');
       btn.textContent = collapsed ? '▼ Mở rộng thư viện' : '▲ Thu gọn';
+    });
+    $$('#skFormulaCatTabs .cat-mini').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ui.skFormulaCat = btn.dataset.fcat;
+        renderSkillsFormulaLibrary();
+      });
+    });
+    $('#skFormulaSearch')?.addEventListener('input', (e) => {
+      ui.skFormulaSearch = e.target.value;
+      renderSkillsFormulaLibrary();
     });
     $('#geoCalcFormulaSelect')?.addEventListener('change', updateGeoCalcLabels);
     $('#geoCalcRunBtn')?.addEventListener('click', runGeoCalculator);
