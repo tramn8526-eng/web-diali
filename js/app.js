@@ -213,10 +213,12 @@
 
   function typeLabel(type) {
     const map = {
+      'de-thi': 'Đề thi thử 18–4–6',
       'trac-nghiem': 'Trắc nghiệm',
       'dung-sai': 'Đúng / Sai',
       'tra-loi-ngan': 'Trả lời ngắn',
-      'kho-hinh-anh': 'Đọc Atlat'
+      'ly-thuyet': 'Lý thuyết kèm kiểm tra',
+      'kho-hinh-anh': 'Đọc Atlat & Biểu đồ'
     };
     return map[type] || type;
   }
@@ -5059,7 +5061,9 @@
               <div>
                 <strong>${esc(as.title)}</strong>
                 <div class="muted small">
-                  ${typeLabel(as.type)} · Hạn: <strong>${formatDateVN(as.deadline)}</strong>
+                  ${typeLabel(as.type)} · Hạn: <strong>${formatDateVN(as.deadline)} ${esc(as.deadlineTime || '')}</strong>
+                  ${Number(as.maxAttempts || 0) > 0 ? ` · Tối đa <strong>${as.maxAttempts} lần</strong>` : ''}
+                  ${Number(as.passScore || 0) > 0 ? ` · Cần đạt <strong>≥ ${String(as.passScore).replace('.', ',')}đ</strong>` : ''}
                   ${overdue ? ' · <span style="color:var(--danger);font-weight:700;">Quá hạn</span>' : ''}
                 </div>
               </div>
@@ -6598,6 +6602,191 @@
     return rows;
   }
 
+  // ==================== XUẤT BÁO CÁO NHIỆM VỤ EXCEL & PDF ====================
+  function exportSingleAssignmentExcel(as) {
+    const st = Store.getState();
+    const targets = st.students.filter((s) => Store.assignmentAppliesToStudent(as, s));
+    const passSc = Number(as.passScore ?? 5);
+    const maxAtt = Number(as.maxAttempts ?? 0);
+    const attMap = as.attemptsByStudent || {};
+    const scoreMap = as.scoresByStudent || {};
+    const headers = ['STT', 'ID học sinh', 'Họ và tên', 'Lớp', 'Số lần đã làm', 'Điểm cao nhất', `Đạt mức ≥ ${passSc}đ`, 'Trạng thái'];
+    const rows = targets.map((s, idx) => {
+      const done = (as.completedBy || []).includes(s.id);
+      const att = Number(attMap[s.id] || (done ? 1 : 0));
+      const hasSc = scoreMap[s.id] !== undefined;
+      const sc = hasSc ? Number(scoreMap[s.id]).toFixed(2) : done ? String(s.bestLessonScore || s.avgScore || '—') : '—';
+      const passed = hasSc ? Number(scoreMap[s.id]) >= passSc : done;
+      return [
+        idx + 1,
+        s.accountId,
+        s.name,
+        s.className,
+        maxAtt > 0 ? `${att}/${maxAtt}` : `${att}`,
+        sc,
+        att === 0 ? 'Chưa làm' : passed ? 'Đạt' : 'Chưa đạt',
+        done ? 'Hoàn thành' : att > 0 ? 'Cần làm lại cho đạt' : 'Chưa nộp'
+      ];
+    });
+    const safeName = stripAccents(as.title || 'Nhiem_vu').replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 36);
+    exportExcelFile(
+      `Bao_cao_${safeName}_${Store.getToday()}.xls`,
+      `BÁO CÁO NHIỆM VỤ: ${as.title} (Lớp: ${as.className} · Hạn: ${formatDateVN(as.deadline)} · Đạt ≥ ${passSc}đ)`,
+      headers,
+      rows
+    );
+    toast('📥 Đã xuất báo cáo Excel cho nhiệm vụ này!', 'success');
+  }
+
+  function exportAllAssignmentsExcel() {
+    const st = Store.getState();
+    const list = st.assignments || [];
+    if (!list.length) return toast('Chưa có nhiệm vụ nào để xuất Excel.', 'warn');
+    const headers = ['STT', 'Tên nhiệm vụ', 'Lớp nhận bài', 'Dạng bài', 'Hạn chót', 'Giới hạn lượt', 'Mức điểm đạt', 'Đã hoàn thành', 'Tỉ lệ (%)'];
+    const rows = list.map((as, idx) => {
+      const targets = st.students.filter((s) => Store.assignmentAppliesToStudent(as, s));
+      const done = targets.filter((s) => (as.completedBy || []).includes(s.id)).length;
+      const pct = targets.length ? Math.round((done / targets.length) * 100) : 0;
+      return [
+        idx + 1,
+        as.title,
+        as.className,
+        typeLabel(as.type),
+        `${formatDateVN(as.deadline)} ${as.deadlineTime || '23:59'}`,
+        Number(as.maxAttempts || 0) > 0 ? `${as.maxAttempts} lần` : 'Không giới hạn',
+        `≥ ${Number(as.passScore ?? 5)}đ`,
+        `${done}/${targets.length}`,
+        `${pct}%`
+      ];
+    });
+    exportExcelFile(
+      `Tong_hop_Nhiem_vu_${Store.getToday()}.xls`,
+      `BÁO CÁO TỔNG HỢP QUẢN LÍ VÀ GIAO NHIỆM VỤ (${formatDateVN(Store.getToday())})`,
+      headers,
+      rows
+    );
+    toast('📥 Đã xuất báo cáo tổng hợp nhiệm vụ ra Excel!', 'success');
+  }
+
+  function openAssignmentPdfReport(as) {
+    const modal = $('#pdfReportModal');
+    const sheet = $('#pdfReportSheet');
+    if (!modal || !sheet) return;
+    const st = Store.getState();
+    const targets = st.students.filter((s) => Store.assignmentAppliesToStudent(as, s));
+    const passSc = Number(as.passScore ?? 5);
+    const maxAtt = Number(as.maxAttempts ?? 0);
+    const attMap = as.attemptsByStudent || {};
+    const scoreMap = as.scoresByStudent || {};
+    const done = targets.filter((s) => (as.completedBy || []).includes(s.id)).length;
+    const pct = targets.length ? Math.round((done / targets.length) * 100) : 0;
+    const todayVN = formatDateVN(Store.getToday());
+
+    sheet.innerHTML = `
+      <div class="pdf-doc-head">
+        <div>
+          <strong>TT GDNN – GDTX TRUNG MỸ TÂY</strong>
+          <div>BỘ MÔN ĐỊA LÍ THPT · GEO MASTER 2027</div>
+        </div>
+        <div style="text-align:right;">
+          <strong>PHIẾU BÁO CÁO NHIỆM VỤ HỌC TẬP</strong>
+          <div>Ngày xuất: ${todayVN}</div>
+        </div>
+      </div>
+      <h2 class="pdf-doc-title">${esc(as.title)}</h2>
+      <div class="pdf-meta-grid">
+        <div><span>Lớp áp dụng:</span> <strong>${esc(as.className)}</strong></div>
+        <div><span>Dạng nhiệm vụ:</span> <strong>${esc(typeLabel(as.type))}</strong></div>
+        <div><span>Thời hạn nộp:</span> <strong>${formatDateVN(as.deadline)} · ${esc(as.deadlineTime || '23:59')}</strong></div>
+        <div><span>Số lần làm bài:</span> <strong>${maxAtt > 0 ? `Tối đa ${maxAtt} lần` : 'Không giới hạn'}</strong></div>
+        <div><span>Mức điểm cần đạt:</span> <strong>≥ ${String(passSc).replace('.', ',')} / 10 điểm</strong></div>
+        <div><span>Tiến độ hoàn thành:</span> <strong>${done}/${targets.length} HS (${pct}%)</strong></div>
+      </div>
+      ${as.note ? `<p class="pdf-note"><strong>Ghi chú giáo viên:</strong> ${esc(as.note)}</p>` : ''}
+      <table class="pdf-table">
+        <thead>
+          <tr><th>STT</th><th>ID</th><th>Họ và tên</th><th>Lớp</th><th>Lượt làm</th><th>Điểm cao nhất</th><th>Đánh giá</th></tr>
+        </thead>
+        <tbody>
+          ${targets
+            .map((s, idx) => {
+              const isDone = (as.completedBy || []).includes(s.id);
+              const att = Number(attMap[s.id] || (isDone ? 1 : 0));
+              const hasSc = scoreMap[s.id] !== undefined;
+              const sc = hasSc ? Number(scoreMap[s.id]).toFixed(2) : isDone ? String(s.bestLessonScore || s.avgScore || '—') : '—';
+              const passed = hasSc ? Number(scoreMap[s.id]) >= passSc : isDone;
+              const stTxt = att === 0 ? 'Chưa nộp' : passed ? 'Đạt yêu cầu' : 'Chưa đạt điểm';
+              return `<tr><td>${idx + 1}</td><td>${esc(s.accountId)}</td><td>${esc(s.name)}</td><td>${esc(s.className)}</td><td>${maxAtt > 0 ? `${att}/${maxAtt}` : att}</td><td><strong>${esc(sc)}</strong></td><td>${stTxt}</td></tr>`;
+            })
+            .join('')}
+        </tbody>
+      </table>
+      <div class="pdf-sign-row">
+        <div></div>
+        <div class="pdf-sign-box">
+          <div>TP. Hồ Chí Minh, ngày ${todayVN}</div>
+          <strong>GIÁO VIÊN PHỤ TRÁCH</strong>
+          <div style="margin-top:42px;"><strong>Nguyễn Thị Ngọc Trâm</strong></div>
+        </div>
+      </div>`;
+    modal.classList.remove('hidden');
+  }
+
+  function openAllAssignmentsPdfReport() {
+    const modal = $('#pdfReportModal');
+    const sheet = $('#pdfReportSheet');
+    if (!modal || !sheet) return;
+    const st = Store.getState();
+    const list = st.assignments || [];
+    const todayVN = formatDateVN(Store.getToday());
+
+    sheet.innerHTML = `
+      <div class="pdf-doc-head">
+        <div>
+          <strong>TT GDNN – GDTX TRUNG MỸ TÂY</strong>
+          <div>BỘ MÔN ĐỊA LÍ THPT · GEO MASTER 2027</div>
+        </div>
+        <div style="text-align:right;">
+          <strong>BÁO CÁO TỔNG HỢP GIAO NHIỆM VỤ</strong>
+          <div>Ngày xuất: ${todayVN}</div>
+        </div>
+      </div>
+      <h2 class="pdf-doc-title">TỔNG HỢP TIẾN ĐỘ HOÀN THÀNH NHIỆM VỤ CÁC LỚP</h2>
+      <div class="pdf-meta-grid">
+        <div><span>Tổng nhiệm vụ đã giao:</span> <strong>${list.length} nhiệm vụ</strong></div>
+        <div><span>Tổng số lớp:</span> <strong>${Store.getUniqueClasses().length} lớp</strong></div>
+        <div><span>Tổng sĩ số học sinh:</span> <strong>${st.students.length} học sinh</strong></div>
+      </div>
+      <table class="pdf-table">
+        <thead>
+          <tr><th>STT</th><th>Tên nhiệm vụ</th><th>Lớp</th><th>Dạng bài</th><th>Hạn chót</th><th>Lượt làm</th><th>Mức đạt</th><th>Hoàn thành</th></tr>
+        </thead>
+        <tbody>
+          ${
+            list.length
+              ? list
+                  .map((as, idx) => {
+                    const targets = st.students.filter((s) => Store.assignmentAppliesToStudent(as, s));
+                    const done = targets.filter((s) => (as.completedBy || []).includes(s.id)).length;
+                    const pct = targets.length ? Math.round((done / targets.length) * 100) : 0;
+                    return `<tr><td>${idx + 1}</td><td><strong>${esc(as.title)}</strong></td><td>${esc(as.className)}</td><td>${esc(typeLabel(as.type))}</td><td>${formatDateVN(as.deadline)} ${esc(as.deadlineTime || '23:59')}</td><td>${Number(as.maxAttempts || 0) > 0 ? `${as.maxAttempts} lần` : 'Không GH'}</td><td>≥ ${Number(as.passScore ?? 5)}đ</td><td><strong>${done}/${targets.length} (${pct}%)</strong></td></tr>`;
+                  })
+                  .join('')
+              : '<tr><td colspan="8" style="text-align:center;">Chưa có nhiệm vụ nào được giao.</td></tr>'
+          }
+        </tbody>
+      </table>
+      <div class="pdf-sign-row">
+        <div></div>
+        <div class="pdf-sign-box">
+          <div>TP. Hồ Chí Minh, ngày ${todayVN}</div>
+          <strong>GIÁO VIÊN PHỤ TRÁCH</strong>
+          <div style="margin-top:42px;"><strong>Nguyễn Thị Ngọc Trâm</strong></div>
+        </div>
+      </div>`;
+    modal.classList.remove('hidden');
+  }
+
   function renderTeacher() {
     const st = Store.getState();
     const today = Store.getToday();
@@ -6703,6 +6892,56 @@
         '<option value="Tất cả">Tất cả các lớp</option>' +
         classes.map((c) => `<option value="${esc(c)}">Lớp ${esc(c)}</option>`).join('');
       if (prevAs) asClassSel.value = prevAs;
+    }
+
+    // Multi-class picker (giao bài cho 1 hoặc nhiều lớp)
+    const mcPicker = $('#asMultiClassPicker');
+    if (mcPicker) {
+      if (!Array.isArray(ui.asSelectedClasses) || !ui.asSelectedClasses.length) {
+        ui.asSelectedClasses = ['Tất cả'];
+      }
+      const allSelected = ui.asSelectedClasses.includes('Tất cả');
+      mcPicker.innerHTML = `
+        <button type="button" class="mcp-pill ${allSelected ? 'active' : ''}" data-mcp-cls="Tất cả">✓ Tất cả (${classes.length} lớp)</button>
+        ${classes
+          .map(
+            (c) =>
+              `<button type="button" class="mcp-pill ${!allSelected && ui.asSelectedClasses.includes(c) ? 'active' : ''}" data-mcp-cls="${esc(c)}">Lớp ${esc(c)}</button>`
+          )
+          .join('')}`;
+
+      const badgeEl = $('#asSelectedClassCount');
+      if (badgeEl) {
+        badgeEl.textContent = allSelected
+          ? `Tất cả (${classes.length} lớp)`
+          : `Đã chọn ${ui.asSelectedClasses.length} lớp: ${ui.asSelectedClasses.join(', ')}`;
+      }
+
+      $$('[data-mcp-cls]', mcPicker).forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const val = btn.dataset.mcpCls;
+          if (val === 'Tất cả') {
+            ui.asSelectedClasses = ['Tất cả'];
+          } else {
+            let curSel = (ui.asSelectedClasses || []).filter((x) => x !== 'Tất cả');
+            if (curSel.includes(val)) {
+              curSel = curSel.filter((x) => x !== val);
+            } else {
+              curSel.push(val);
+            }
+            ui.asSelectedClasses = curSel.length ? curSel : ['Tất cả'];
+          }
+          renderTeacher();
+        });
+      });
+    }
+
+    const asListFilter = $('#asListClassFilter');
+    if (asListFilter) {
+      const prevF = ui.asListFilter || 'ALL';
+      asListFilter.innerHTML =
+        '<option value="ALL">Tất cả lớp</option>' +
+        classes.map((c) => `<option value="${esc(c)}" ${prevF === c ? 'selected' : ''}>Lớp ${esc(c)}</option>`).join('');
     }
 
     // Uploaded Theory & Exam lists
@@ -6860,24 +7099,87 @@
       });
     });
 
-    // Sub 2: Assignments list
-    $('#teacherAssignmentsList').innerHTML = st.assignments
-      .map((as) => {
-        const targets = st.students.filter((s) => as.className === 'Tất cả' || s.className === as.className);
-        const done = targets.filter((s) => as.completedBy.includes(s.id)).length;
-        const pct = targets.length ? Math.round((done / targets.length) * 100) : 0;
-        const overdue = as.deadline < today;
-        return `
-          <div class="topic-stat-row" style="padding:11px;border:1px solid var(--border);border-radius:10px;margin-bottom:10px;">
-            <div class="topic-stat-head">
-              <strong>${esc(as.title)}</strong>
-              <span class="pill-soft ${overdue ? 'pill-danger' : ''}">${esc(as.className)} · Hạn ${formatDateVN(as.deadline)}</span>
-            </div>
-            <div class="muted small" style="margin-bottom:6px;">${typeLabel(as.type)} · Nhắc: ${esc(as.channels.join(', '))} · Đã nộp: <strong>${done}/${targets.length} (${pct}%)</strong></div>
-            <div class="progress-track"><div class="progress-fill ${pct >= 70 ? 'high' : pct >= 40 ? 'mid' : 'low'}" style="width:${pct}%"></div></div>
-          </div>`;
-      })
-      .join('');
+    // Sub 2: Assignments list (Quản lí nhiệm vụ: đa lớp, hạn giờ, số lần làm, mức điểm đạt, xuất Excel & PDF)
+    const asFilterCls = ui.asListFilter || 'ALL';
+    const filteredAssigns = (st.assignments || []).filter((as) => {
+      if (asFilterCls === 'ALL') return true;
+      if (Array.isArray(as.targetClasses) && as.targetClasses.length) {
+        return as.targetClasses.includes('Tất cả') || as.targetClasses.includes(asFilterCls);
+      }
+      return as.className === 'Tất cả' || as.className === asFilterCls;
+    });
+
+    const asListWrap = $('#teacherAssignmentsList');
+    if (!filteredAssigns.length) {
+      asListWrap.innerHTML = '<p class="muted small">Chưa có nhiệm vụ nào cho bộ lọc lớp này. Cô hãy tạo nhiệm vụ mới ở cột bên trái.</p>';
+    } else {
+      asListWrap.innerHTML = filteredAssigns
+        .map((as) => {
+          const targets = st.students.filter((s) => Store.assignmentAppliesToStudent(as, s));
+          const done = targets.filter((s) => (as.completedBy || []).includes(s.id)).length;
+          const pct = targets.length ? Math.round((done / targets.length) * 100) : 0;
+          const overdue = as.deadline < today;
+          const maxAtt = Number(as.maxAttempts ?? 0);
+          const passSc = Number(as.passScore ?? 5);
+          const attMap = as.attemptsByStudent || {};
+          const scoreMap = as.scoresByStudent || {};
+          const attemptedCnt = targets.filter((s) => Number(attMap[s.id] || 0) > 0 || (as.completedBy || []).includes(s.id)).length;
+          const passedCnt = targets.filter((s) => {
+            if (scoreMap[s.id] !== undefined) return Number(scoreMap[s.id]) >= passSc;
+            return (as.completedBy || []).includes(s.id);
+          }).length;
+          const clsLabel = Array.isArray(as.targetClasses) && as.targetClasses.length
+            ? (as.targetClasses.includes('Tất cả') ? 'Tất cả các lớp' : as.targetClasses.join(', '))
+            : as.className;
+
+          return `
+            <div class="assign-mgr-card">
+              <div class="topic-stat-head" style="margin-bottom:6px;">
+                <strong>${esc(as.title)}</strong>
+                <span class="pill-soft ${overdue ? 'pill-danger' : 'grade-pill-10'}">${overdue ? 'Quá hạn' : 'Đang mở'} · ${formatDateVN(as.deadline)} ${esc(as.deadlineTime || '23:59')}</span>
+              </div>
+              <div class="assign-meta-chips">
+                <span class="pill-soft grade-pill-11">🏫 ${esc(clsLabel)}</span>
+                <span class="pill-soft">${esc(typeLabel(as.type))}</span>
+                <span class="pill-soft" style="background:#eff6ff;color:#1d4ed8;">🔁 ${maxAtt > 0 ? `Tối đa ${maxAtt} lần` : 'Không giới hạn lượt'}</span>
+                <span class="pill-soft" style="background:#fffbeb;color:#b45309;">🎯 Đạt ≥ ${String(passSc).replace('.', ',')}đ</span>
+              </div>
+              ${as.note ? `<div class="muted small" style="margin:5px 0;">📝 ${esc(as.note)}</div>` : ''}
+              <div class="muted small" style="margin:6px 0;">
+                Hoàn thành đạt yêu cầu: <strong>${done}/${targets.length} HS (${pct}%)</strong> · Đã tham gia: <strong>${attemptedCnt} HS</strong> · Đạt ≥ ${String(passSc).replace('.', ',')}đ: <strong>${passedCnt} HS</strong>
+              </div>
+              <div class="progress-track" style="margin-bottom:9px;"><div class="progress-fill ${pct >= 70 ? 'high' : pct >= 40 ? 'mid' : 'low'}" style="width:${pct}%"></div></div>
+              <div class="assign-card-actions">
+                <button type="button" class="btn btn-outline btn-sm" data-as-excel="${esc(as.id)}">📥 Xuất Excel</button>
+                <button type="button" class="btn btn-orange btn-sm" data-as-pdf="${esc(as.id)}">📄 Xuất PDF</button>
+                <button type="button" class="btn btn-outline btn-sm" style="color:#dc2626;border-color:#fecaca;" data-as-del="${esc(as.id)}">🗑️ Xóa</button>
+              </div>
+            </div>`;
+        })
+        .join('');
+
+      $$('[data-as-excel]', asListWrap).forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const found = (st.assignments || []).find((x) => x.id === btn.dataset.asExcel);
+          if (found) exportSingleAssignmentExcel(found);
+        });
+      });
+      $$('[data-as-pdf]', asListWrap).forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const found = (st.assignments || []).find((x) => x.id === btn.dataset.asPdf);
+          if (found) openAssignmentPdfReport(found);
+        });
+      });
+      $$('[data-as-del]', asListWrap).forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (Store.deleteAssignment(btn.dataset.asDel)) {
+            toast('🗑️ Đã xóa nhiệm vụ khỏi danh sách.', 'warn');
+            renderHeader();
+            renderTeacher();
+          }
+        });
+      });
+    }
 
     // Sub 3: Missing table
     const mWrap = $('#teacherMissingTableWrap');
@@ -9142,17 +9444,51 @@
       if ($('#asRemindZalo').checked) channels.push('Zalo OA');
       if ($('#asRemindEmail').checked) channels.push('Email');
       if ($('#asRemindSms').checked) channels.push('SMS');
+      const selectedClasses = Array.isArray(ui.asSelectedClasses) && ui.asSelectedClasses.length
+        ? [...ui.asSelectedClasses]
+        : ['Tất cả'];
       Store.createAssignment({
         title: $('#asTitle').value,
-        className: $('#asClass').value,
+        targetClasses: selectedClasses,
+        className: selectedClasses.includes('Tất cả') ? 'Tất cả' : selectedClasses.join(', '),
         type: $('#asType').value,
         deadline: $('#asDeadline').value,
+        deadlineTime: $('#asDeadlineTime')?.value || '23:59',
+        maxAttempts: Number($('#asMaxAttempts')?.value ?? 2),
+        passScore: Number($('#asPassScore')?.value ?? 6.5),
+        note: $('#asNote')?.value || '',
         channels: channels.length ? channels : ['Web']
       });
       $('#asTitle').value = '';
+      if ($('#asNote')) $('#asNote').value = '';
       renderHeader();
       renderTeacher();
-      toast('🚀 Đã giao bài tập mới và bật nhắc nhở tự động!', 'success');
+      toast(`🚀 Đã giao nhiệm vụ cho ${selectedClasses.includes('Tất cả') ? 'tất cả các lớp' : selectedClasses.join(', ')}!`, 'success');
+    });
+
+    $$('#asPassScorePresets [data-pass-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = btn.dataset.passPreset;
+        if ($('#asPassScore')) $('#asPassScore').value = val;
+        $$('#asPassScorePresets [data-pass-preset]').forEach((b) => b.classList.toggle('active', b === btn));
+      });
+    });
+
+    $('#asListClassFilter')?.addEventListener('change', (e) => {
+      ui.asListFilter = e.target.value;
+      renderTeacher();
+    });
+
+    $('#exportAllAssignmentsExcelBtn')?.addEventListener('click', exportAllAssignmentsExcel);
+    $('#exportAllAssignmentsPdfBtn')?.addEventListener('click', openAllAssignmentsPdfReport);
+    $('#closePdfReportModal')?.addEventListener('click', () => $('#pdfReportModal')?.classList.add('hidden'));
+    $('#pdfReportModal')?.addEventListener('click', (e) => {
+      if (e.target.id === 'pdfReportModal') $('#pdfReportModal').classList.add('hidden');
+    });
+    $('#pdfPrintSaveBtn')?.addEventListener('click', () => {
+      document.body.classList.add('is-printing-pdf-report');
+      window.print();
+      setTimeout(() => document.body.classList.remove('is-printing-pdf-report'), 500);
     });
 
     $('#sendAllRemindersBtn').addEventListener('click', () => {

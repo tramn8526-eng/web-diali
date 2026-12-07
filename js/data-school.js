@@ -600,27 +600,39 @@ window.SchoolStore = (function () {
     }
     let completedOnTime = false;
     state.assignments.forEach((as) => {
-      const matchClass = as.className === 'Tất cả' || as.className === st.className;
-      if (matchClass && as.type === assignmentType && !as.completedBy.includes(st.id)) {
-        as.completedBy.push(st.id);
-        if (as.deadline >= today) {
-          let onTimeXp = 10;
-          if (window.GeoV2Core) {
-            const ot = window.GeoV2Core.grantXpEvent(state, {
-              studentId: st.id,
-              eventKey: `ontime:${st.id}:${as.id}`,
-              sourceType: 'on_time',
-              amount: 10,
-              bypassCap: false,
-              dateOverride: today
-            });
-            onTimeXp = ot.granted;
+      const matchClass = assignmentAppliesToStudent(as, st);
+      if (matchClass && (as.type === assignmentType || (isMock && as.type === 'de-thi'))) {
+        if (!as.attemptsByStudent || typeof as.attemptsByStudent !== 'object') as.attemptsByStudent = {};
+        if (!as.scoresByStudent || typeof as.scoresByStudent !== 'object') as.scoresByStudent = {};
+        const prevAtt = Number(as.attemptsByStudent[st.id] || 0);
+        const maxAtt = Number(as.maxAttempts || 0);
+        if (maxAtt > 0 && prevAtt >= maxAtt) return;
+        as.attemptsByStudent[st.id] = prevAtt + 1;
+        as.scoresByStudent[st.id] = Math.max(Number(as.scoresByStudent[st.id] || 0), Number(scoreOn10 || 0));
+
+        const targetScore = Number(as.passScore || 0);
+        const reachedPass = targetScore <= 0 || Number(scoreOn10 || 0) >= targetScore;
+        if (reachedPass && !as.completedBy.includes(st.id)) {
+          as.completedBy.push(st.id);
+          if (as.deadline >= today) {
+            let onTimeXp = 10;
+            if (window.GeoV2Core) {
+              const ot = window.GeoV2Core.grantXpEvent(state, {
+                studentId: st.id,
+                eventKey: `ontime:${st.id}:${as.id}`,
+                sourceType: 'on_time',
+                amount: 10,
+                bypassCap: false,
+                dateOverride: today
+              });
+              onTimeXp = ot.granted;
+            }
+            st.attendancePoints += onTimeXp;
+            st.weeklyPoints += onTimeXp;
+            st.monthlyPoints += onTimeXp;
+            earned += onTimeXp;
+            completedOnTime = true;
           }
-          st.attendancePoints += onTimeXp;
-          st.weeklyPoints += onTimeXp;
-          st.monthlyPoints += onTimeXp;
-          earned += onTimeXp;
-          completedOnTime = true;
         }
       }
     });
@@ -898,9 +910,18 @@ window.SchoolStore = (function () {
     return true;
   }
 
+  function assignmentAppliesToStudent(as, student) {
+    if (!as || !student) return false;
+    if (Array.isArray(as.targetClasses) && as.targetClasses.length) {
+      if (as.targetClasses.includes('Tất cả')) return true;
+      return as.targetClasses.includes(student.className);
+    }
+    return as.className === 'Tất cả' || as.className === student.className;
+  }
+
   function getPendingAssignmentsFor(student) {
     return state.assignments.filter((as) => {
-      const applies = as.className === 'Tất cả' || as.className === student.className;
+      const applies = assignmentAppliesToStudent(as, student);
       return applies && !as.completedBy.includes(student.id);
     });
   }
@@ -1139,26 +1160,54 @@ window.SchoolStore = (function () {
     save();
   }
 
-  function createAssignment({ title, className, type, deadline, channels }) {
+  function createAssignment({ title, className, targetClasses, type, deadline, deadlineTime = '23:59', maxAttempts = 1, passScore = 5, note = '', channels }) {
+    const clsList = Array.isArray(targetClasses) && targetClasses.length
+      ? targetClasses
+      : [className || 'Tất cả'];
+    const displayCls = clsList.includes('Tất cả') ? 'Tất cả' : clsList.join(', ');
+    const cleanAttempts = Math.max(0, Math.round(Number(maxAttempts) || 0));
+    const cleanPass = Math.max(0, Math.min(10, Number(Number(passScore || 0).toFixed(1))));
     const as = {
       id: 'as-' + Date.now(),
       title: title.trim(),
-      className,
+      className: displayCls,
+      targetClasses: clsList,
       type,
       deadline,
-      channels,
-      completedBy: []
+      deadlineTime: deadlineTime || '23:59',
+      maxAttempts: cleanAttempts,
+      passScore: cleanPass,
+      note: String(note || '').trim(),
+      channels: Array.isArray(channels) && channels.length ? channels : ['Web'],
+      createdAt: getToday(),
+      completedBy: [],
+      attemptsByStudent: {},
+      scoresByStudent: {}
     };
     state.assignments.unshift(as);
     state.notificationsRead = false;
     state.customNotifications.unshift({
       id: 'n-' + Date.now(),
-      title: `Bài tập mới (${className}): ${as.title}`,
-      meta: `Hạn chót: ${deadline} · Kênh nhắc: ${channels.join(', ')}`,
+      title: `Nhiệm vụ mới (${displayCls}): ${as.title}`,
+      meta: `Hạn: ${deadline} ${as.deadlineTime} · ${cleanAttempts ? `Tối đa ${cleanAttempts} lần` : 'Không giới hạn lượt'} · Cần đạt ≥ ${cleanPass}đ`,
       level: 'urgent'
     });
+    if (window.GeoV2Core && window.GeoV2Core.appendAuditLog) {
+      window.GeoV2Core.appendAuditLog(state, 'Giáo viên', 'CREATE_ASSIGNMENT', `Giao "${as.title}" cho ${displayCls} (Hạn ${deadline}, tối đa ${cleanAttempts || '∞'} lần, đạt ≥ ${cleanPass}đ)`);
+    }
     save();
     return as;
+  }
+
+  function deleteAssignment(id) {
+    const idx = (state.assignments || []).findIndex((a) => a.id === id);
+    if (idx < 0) return false;
+    const removed = state.assignments.splice(idx, 1)[0];
+    if (window.GeoV2Core && window.GeoV2Core.appendAuditLog) {
+      window.GeoV2Core.appendAuditLog(state, 'Giáo viên', 'DELETE_ASSIGNMENT', `Xóa nhiệm vụ "${removed.title}"`);
+    }
+    save();
+    return true;
   }
 
   function resetDemo() {
@@ -1785,6 +1834,7 @@ window.SchoolStore = (function () {
     getDailyActivity,
     markDailyActivity,
     getPendingAssignmentsFor,
+    assignmentAppliesToStudent,
     addStudentWithCreds,
     bulkUpsertStudents,
     deleteStudent,
@@ -1801,6 +1851,7 @@ window.SchoolStore = (function () {
     dismissViolation,
     deleteViolation,
     createAssignment,
+    deleteAssignment,
     resetDemo,
     importState,
     buildPublishedPayload,

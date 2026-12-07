@@ -11784,3 +11784,223 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+/* ==================== QUẢN LÍ & GIAO NHIỆM VỤ ĐA LỚP + XUẤT EXCEL & PDF ==================== */
+.multi-class-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 10px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1.5px solid #e2e8f0;
+}
+
+.mcp-pill {
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.mcp-pill:hover {
+  border-color: #047868;
+  color: #047868;
+}
+
+.mcp-pill.active {
+  background: linear-gradient(135deg, #067363, #0b8a77);
+  border-color: #067363;
+  color: #ffffff;
+  box-shadow: 0 3px 8px rgba(6, 115, 99, 0.22);
+}
+
+.pass-score-presets {
+  display: inline-flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.assign-export-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.assign-mgr-card {
+  padding: 14px 15px;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 14px;
+  background: #ffffff;
+  margin-bottom: 12px;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.assign-mgr-card:hover {
+  border-color: #99f6e4;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+}
+
+.assign-meta-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.assign-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+/* Modal & Khổ giấy A4 Báo cáo PDF */
+.pdf-report-modal {
+  max-width: 900px !important;
+  width: 96vw !important;
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.pdf-preview-scroll {
+  overflow-y: auto;
+  background: #e2e8f0;
+  padding: 18px;
+  border-radius: 12px;
+}
+
+.pdf-a4-sheet {
+  background: #ffffff;
+  color: #0f172a;
+  max-width: 794px;
+  margin: 0 auto;
+  padding: 32px 36px;
+  border-radius: 6px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14);
+  font-size: 0.9rem;
+}
+
+.pdf-doc-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 12px;
+  border-bottom: 2px solid #047868;
+  font-size: 0.82rem;
+  color: #334155;
+  margin-bottom: 18px;
+}
+
+.pdf-doc-head strong {
+  color: #047868;
+  font-size: 0.9rem;
+}
+
+.pdf-doc-title {
+  text-align: center;
+  margin: 0 0 14px;
+  font-size: 1.22rem;
+  font-weight: 800;
+  color: #0f172a;
+  text-transform: uppercase;
+}
+
+.pdf-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 16px;
+  padding: 12px 14px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  margin-bottom: 14px;
+  font-size: 0.84rem;
+}
+
+.pdf-meta-grid span {
+  color: #64748b;
+}
+
+.pdf-note {
+  margin: 0 0 12px;
+  font-size: 0.84rem;
+  color: #334155;
+}
+
+.pdf-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+  margin-bottom: 22px;
+}
+
+.pdf-table th,
+.pdf-table td {
+  border: 1px solid #cbd5e1;
+  padding: 7px 8px;
+  text-align: left;
+}
+
+.pdf-table th {
+  background: #ecfdf5;
+  color: #065f46;
+  font-weight: 800;
+}
+
+.pdf-sign-row {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 18px;
+}
+
+.pdf-sign-box {
+  text-align: center;
+  font-size: 0.86rem;
+}
+
+@media print {
+  body.is-printing-pdf-report > *:not(#pdfReportModal) {
+    display: none !important;
+  }
+
+  body.is-printing-pdf-report #pdfReportModal {
+    position: static !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    display: block !important;
+  }
+
+  body.is-printing-pdf-report .pdf-report-modal {
+    box-shadow: none !important;
+    border: none !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    max-height: none !important;
+    padding: 0 !important;
+  }
+
+  body.is-printing-pdf-report .pdf-modal-toolbar {
+    display: none !important;
+  }
+
+  body.is-printing-pdf-report .pdf-preview-scroll {
+    background: #ffffff !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  body.is-printing-pdf-report .pdf-a4-sheet {
+    box-shadow: none !important;
+    max-width: 100% !important;
+    padding: 12px !important;
+  }
+}
