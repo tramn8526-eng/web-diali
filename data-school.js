@@ -437,8 +437,8 @@ window.SchoolStore = (function () {
     }
     state.role = 'student';
     state.currentStudentId = matchedById.id;
-    // Tự động đăng nhập giữ chuỗi hôm nay ngay khi học sinh đăng nhập vào web
-    const streakRes = checkInToday();
+    // Chuẩn V2.0 (T09): Đăng nhập KHÔNG tự cộng chuyên cần ảo — chỉ tính chuyên cần khi hoàn thành ≥ 1 nhiệm vụ hợp lệ trong ngày
+    const streakRes = { already: false, requiresTask: true, earned: 0, student: matchedById };
     save();
     return {
       ok: true,
@@ -453,26 +453,63 @@ window.SchoolStore = (function () {
     return r.ok ? { student: r.student, streakRes: r.streakRes } : null;
   }
 
-  function checkInToday() {
+  function checkInToday(qualifyingSource = '') {
     const st = getCurrentStudent();
-    const today = getToday();
-    if (st.attendanceDates.includes(today)) {
-      return { already: true, student: st };
+    if (!st) return { already: false, earned: 0, requiresTask: true };
+    if (!qualifyingSource) {
+      return {
+        already: st.attendanceDates.includes(getToday()),
+        earned: 0,
+        requiresTask: true,
+        student: st
+      };
     }
-    st.attendanceDates.push(today);
+    const today = (window.GeoV2Core && window.GeoV2Core.getVietnamDate()) || getToday();
+    if (st.attendanceDates.includes(today)) {
+      return { already: true, earned: 0, student: st };
+    }
     if (!st.attendanceTimes || typeof st.attendanceTimes !== 'object') st.attendanceTimes = {};
     const nowT = new Date();
     st.attendanceTimes[today] = [nowT.getHours(), nowT.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
+
+    let earned = 5;
+    if (window.GeoV2Core) {
+      const attRes = window.GeoV2Core.recordQualifyingAttendance(state, st.id, qualifyingSource, today);
+      earned = attRes.xpGranted || 0;
+    } else {
+      st.attendanceDates.push(today);
+    }
+
     const streak = calcStreak(st.attendanceDates);
-    let earned = 1;
     let bonus7 = false;
-    if (streak > 0 && streak % 7 === 0) {
-      earned += 5;
+    if (streak >= 7 && !st.badges.includes('streak7')) {
+      st.badges.push('streak7');
       bonus7 = true;
-      if (!st.badges.includes('streak7')) st.badges.push('streak7');
+      if (window.GeoV2Core) {
+        const b7 = window.GeoV2Core.grantXpEvent(state, {
+          studentId: st.id,
+          eventKey: `streak7:${st.id}:2026-2027`,
+          sourceType: 'streak_7',
+          amount: 50,
+          bypassCap: true,
+          dateOverride: today
+        });
+        earned += b7.granted;
+      }
     }
     if (streak >= 30 && !st.badges.includes('streak30')) {
       st.badges.push('streak30');
+      if (window.GeoV2Core) {
+        const b30 = window.GeoV2Core.grantXpEvent(state, {
+          studentId: st.id,
+          eventKey: `streak30:${st.id}:2026-2027`,
+          sourceType: 'streak_30',
+          amount: 200,
+          bypassCap: true,
+          dateOverride: today
+        });
+        earned += b30.granted;
+      }
     }
     st.attendancePoints += earned;
     st.weeklyPoints += earned;
@@ -493,9 +530,59 @@ window.SchoolStore = (function () {
 
   function recordPracticeResult(scoreOn10, elapsedSec, assignmentType, meta = {}) {
     const st = getCurrentStudent();
-    const earned = Math.max(2, Math.round(scoreOn10));
-    st.weeklyPoints += earned;
-    st.monthlyPoints += earned;
+    const today = (window.GeoV2Core && window.GeoV2Core.getVietnamDate()) || getToday();
+    const examKey = meta.examKey || assignmentType || 'trac-nghiem';
+    const isMock = Boolean(meta.isFullMock || String(examKey).startsWith('custom-exam-') || examKey === 'mock-18-4-6');
+
+    // Chuẩn V2.0 (Mục 07 · T09/T10): Điểm danh hợp lệ khi hoàn thành nhiệm vụ + Sổ giao dịch XP chống cộng trùng (trần 100 XP/ngày)
+    let earned = 0;
+    let taskXp = 0;
+    if (window.GeoV2Core) {
+      const attRes = checkInToday(`task:${examKey}`);
+      earned += attRes.earned || 0;
+      const baseRes = window.GeoV2Core.grantXpEvent(state, {
+        studentId: st.id,
+        eventKey: `${isMock ? 'mock' : 'practice'}:${st.id}:${examKey}`,
+        sourceType: isMock ? 'mock_exam' : 'practice',
+        amount: isMock ? 30 : 20,
+        bypassCap: false,
+        dateOverride: today,
+        meta: { examKey, scoreOn10 }
+      });
+      taskXp += baseRes.granted;
+
+      if (scoreOn10 >= 10) {
+        const hs = window.GeoV2Core.grantXpEvent(state, {
+          studentId: st.id,
+          eventKey: `score10:${st.id}:${examKey}`,
+          sourceType: 'score_10',
+          amount: 20,
+          bypassCap: false,
+          dateOverride: today
+        });
+        taskXp += hs.granted;
+      } else if (scoreOn10 >= 8) {
+        const hs = window.GeoV2Core.grantXpEvent(state, {
+          studentId: st.id,
+          eventKey: `score8:${st.id}:${examKey}`,
+          sourceType: 'score_8_plus',
+          amount: 10,
+          bypassCap: false,
+          dateOverride: today
+        });
+        taskXp += hs.granted;
+      }
+      earned += taskXp;
+      if (Array.isArray(meta.wrongItems) && meta.wrongItems.length) {
+        window.GeoV2Core.recordMistakes(state, st.id, meta.wrongItems, today);
+      }
+    } else {
+      taskXp = Math.max(2, Math.round(scoreOn10));
+      earned = taskXp;
+    }
+
+    st.weeklyPoints += taskXp;
+    st.monthlyPoints += taskXp;
     st.completedCount += 1;
     st.avgScore = Number(((st.avgScore * 3 + scoreOn10) / 4).toFixed(1));
     if (scoreOn10 > st.bestLessonScore || (scoreOn10 === st.bestLessonScore && elapsedSec < st.bestLessonTimeSec)) {
@@ -503,15 +590,27 @@ window.SchoolStore = (function () {
       st.bestLessonTimeSec = Math.max(10, Math.round(elapsedSec));
     }
     let completedOnTime = false;
-    const today = getToday();
     state.assignments.forEach((as) => {
       const matchClass = as.className === 'Tất cả' || as.className === st.className;
       if (matchClass && as.type === assignmentType && !as.completedBy.includes(st.id)) {
         as.completedBy.push(st.id);
         if (as.deadline >= today) {
-          st.attendancePoints += 2;
-          st.weeklyPoints += 2;
-          st.monthlyPoints += 2;
+          let onTimeXp = 10;
+          if (window.GeoV2Core) {
+            const ot = window.GeoV2Core.grantXpEvent(state, {
+              studentId: st.id,
+              eventKey: `ontime:${st.id}:${as.id}`,
+              sourceType: 'on_time',
+              amount: 10,
+              bypassCap: false,
+              dateOverride: today
+            });
+            onTimeXp = ot.granted;
+          }
+          st.attendancePoints += onTimeXp;
+          st.weeklyPoints += onTimeXp;
+          st.monthlyPoints += onTimeXp;
+          earned += onTimeXp;
           completedOnTime = true;
         }
       }
@@ -525,7 +624,7 @@ window.SchoolStore = (function () {
     const startMs = Date.now() - Math.max(5, Math.round(elapsedSec || 0)) * 1000;
     const startDt = new Date(startMs);
     const startTimeStr = [startDt.getHours(), startDt.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
-    state.examLogs.unshift({
+    const logEntry = {
       id: 'exlog-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
       studentId: st.id,
       accountId: st.accountId,
@@ -538,11 +637,89 @@ window.SchoolStore = (function () {
       startTime: startTimeStr,
       time: timeStr,
       violationCount: Number(meta.violationCount || 0)
-    });
+    };
+    state.examLogs.unshift(logEntry);
     if (state.examLogs.length > 600) state.examLogs = state.examLogs.slice(0, 600);
+
+    // Tự động lưu kết quả đề kiểm tra thành 1 file kết quả riêng để Giáo viên đồng bộ vào Sổ điểm
+    if (!Array.isArray(state.examResultFiles)) state.examResultFiles = [];
+    const safeSlug = String(logEntry.examTitle || logEntry.examKey)
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[đĐ]/g, 'd')
+      .replace(/[^a-zA-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 48);
+    let resFile = state.examResultFiles.find((f) => f.examKey === logEntry.examKey || (f.examTitle && f.examTitle === logEntry.examTitle));
+    if (!resFile) {
+      resFile = {
+        id: 'exfile-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+        examKey: logEntry.examKey,
+        examTitle: logEntry.examTitle,
+        fileName: `KQ_${safeSlug || 'De_kiem_tra'}.xls`,
+        updatedAt: today + ' ' + timeStr,
+        records: {}
+      };
+      state.examResultFiles.unshift(resFile);
+    }
+    const stuKey = String(st.accountId || st.id);
+    resFile.updatedAt = today + ' ' + timeStr;
+    resFile.examTitle = logEntry.examTitle;
+    if (!resFile.records || typeof resFile.records !== 'object') resFile.records = {};
+    resFile.records[stuKey] = {
+      studentId: st.id,
+      accountId: st.accountId,
+      name: st.name,
+      className: st.className,
+      score: Number(scoreOn10),
+      date: today,
+      time: timeStr,
+      elapsedSec: logEntry.elapsedSec
+    };
+
     markDailyActivity('practicedQuiz');
     save();
     return { earned, completedOnTime };
+  }
+
+  function recordTheoryCompletionWithCheck(lessonId, lessonTitle) {
+    const st = getCurrentStudent();
+    if (!st || !lessonId) return { ok: false, xpGranted: 0, attendanceXp: 0, duplicate: false };
+    const today = (window.GeoV2Core && window.GeoV2Core.getVietnamDate()) || getToday();
+    const attRes = checkInToday(`theory:${lessonId}`);
+    let theoryXp = 0;
+    let duplicate = false;
+    let capped = false;
+    if (window.GeoV2Core) {
+      const res = window.GeoV2Core.grantXpEvent(state, {
+        studentId: st.id,
+        eventKey: `theory_check:${st.id}:${lessonId}`,
+        sourceType: 'theory_check',
+        amount: 10,
+        bypassCap: false,
+        dateOverride: today,
+        meta: { lessonId, lessonTitle: lessonTitle || '' }
+      });
+      theoryXp = res.granted;
+      duplicate = res.duplicate;
+      capped = Boolean(res.capped);
+    } else {
+      theoryXp = 10;
+    }
+    if (theoryXp > 0) {
+      st.weeklyPoints += theoryXp;
+      st.monthlyPoints += theoryXp;
+    }
+    markDailyActivity('studiedTheory');
+    save();
+    return {
+      ok: true,
+      xpGranted: theoryXp,
+      attendanceXp: attRes.earned || 0,
+      duplicate,
+      capped,
+      totalEarned: theoryXp + (attRes.earned || 0)
+    };
   }
 
   function recordTheoryVisit(lesson) {
@@ -1009,6 +1186,8 @@ window.SchoolStore = (function () {
       })),
       customLessons: state.customLessons || [],
       customExams: state.customExams || [],
+      customGames: state.customGames || [],
+      gradebook: state.gradebook || {},
       assignments: state.assignments || []
     };
   }
@@ -1132,6 +1311,19 @@ window.SchoolStore = (function () {
         state.assignments = Array.from(localAs.values());
       }
 
+      // 6. Gộp Kho Game học tập & Sổ điểm
+      if (Array.isArray(pub.customGames) && pub.customGames.length > 0) {
+        const localGm = new Map((getGames() || []).map((g) => [g.id, g]));
+        pub.customGames.forEach((g) => localGm.set(g.id, g));
+        state.customGames = Array.from(localGm.values());
+      }
+      if (pub.gradebook && typeof pub.gradebook === 'object') {
+        if (!state.gradebook || typeof state.gradebook !== 'object') state.gradebook = {};
+        Object.entries(pub.gradebook).forEach(([k, row]) => {
+          state.gradebook[k] = Object.assign({}, state.gradebook[k] || {}, row || {});
+        });
+      }
+
       state.lastSyncedAt = pub.publishedAt || new Date().toISOString();
       state.lastSyncedFrom = loadedFrom;
       save();
@@ -1196,8 +1388,318 @@ window.SchoolStore = (function () {
     return mergePublishedPayload(pub, loadedFrom);
   }
 
+  function upsertLiveExamSession(payload) {
+    if (!payload || !payload.examKey) return null;
+    const st = getCurrentStudent();
+    if (!st) return null;
+    if (!Array.isArray(state.liveSessions)) state.liveSessions = [];
+    const now = Date.now();
+    const idx = state.liveSessions.findIndex(
+      (s) => (s.studentId === st.id || (st.accountId && s.accountId === st.accountId)) && s.examKey === payload.examKey
+    );
+    const existing = idx >= 0 ? state.liveSessions[idx] : null;
+    const rec = {
+      id: existing ? existing.id : 'live-' + st.id + '-' + payload.examKey,
+      studentId: st.id,
+      accountId: st.accountId,
+      studentName: st.name,
+      className: st.className || '12A15',
+      examKey: payload.examKey,
+      examTitle: payload.examTitle || (existing ? existing.examTitle : 'Đề thi Địa lí'),
+      startedAt: payload.startedAt || (existing ? existing.startedAt : now),
+      lastActiveAt: now,
+      answeredCount: Math.max(0, Number(payload.answeredCount) || 0),
+      totalCount: Math.max(1, Number(payload.totalCount) || 28),
+      liveScore: Number(Number(payload.liveScore || 0).toFixed(2)),
+      violationCount: Math.max(0, Number(payload.violationCount) || 0),
+      leftTabSince: payload.leftTabSince !== undefined ? payload.leftTabSince : (existing ? existing.leftTabSince : null),
+      status: payload.status || 'in_progress'
+    };
+    if (idx >= 0) state.liveSessions[idx] = rec;
+    else state.liveSessions.unshift(rec);
+    // Giữ các phiên hoạt động trong vòng 4 giờ gần nhất
+    const cutoff = now - 4 * 3600 * 1000;
+    state.liveSessions = state.liveSessions.filter((s) => (s.lastActiveAt || 0) >= cutoff);
+    save();
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const ch = new BroadcastChannel('diali_live_monitor');
+        ch.postMessage({ type: 'live_update', examKey: rec.examKey, ts: now });
+        ch.close();
+      }
+    } catch (e) {}
+    return rec;
+  }
+
+  function clearLiveExamSession(studentId, examKey) {
+    if (!Array.isArray(state.liveSessions)) return;
+    const st = studentId ? null : getCurrentStudent();
+    const sid = studentId || (st ? st.id : '');
+    if (!sid) return;
+    state.liveSessions = state.liveSessions.filter((s) => !(s.studentId === sid && (!examKey || s.examKey === examKey)));
+    save();
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const ch = new BroadcastChannel('diali_live_monitor');
+        ch.postMessage({ type: 'live_update', examKey: examKey || '', ts: Date.now() });
+        ch.close();
+      }
+    } catch (e) {}
+  }
+
+  function reloadFromStorage() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return false;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        if (Array.isArray(parsed.liveSessions)) state.liveSessions = parsed.liveSessions;
+        if (Array.isArray(parsed.examLogs)) state.examLogs = parsed.examLogs;
+        if (Array.isArray(parsed.examViolations)) state.examViolations = parsed.examViolations;
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  // ==================== SỔ ĐIỂM & FILE KẾT QUẢ ĐỀ KIỂM TRA ====================
+  const GRADEBOOK_COLS = [
+    { key: 'tx1', label: 'TX 1', weight: 1 },
+    { key: 'tx2', label: 'TX 2', weight: 1 },
+    { key: 'tx3', label: 'TX 3', weight: 1 },
+    { key: 'tx4', label: 'TX 4', weight: 1 },
+    { key: 'tx5', label: 'TX 5', weight: 1 },
+    { key: 'gk', label: 'GIỮA KÌ', weight: 2 },
+    { key: 'ck', label: 'CUỐI KÌ', weight: 3 }
+  ];
+
+  function getGradebookRow(student) {
+    if (!state.gradebook || typeof state.gradebook !== 'object') state.gradebook = {};
+    const key = String((student && (student.accountId || student.id)) || '');
+    const row = state.gradebook[key] || {};
+    return {
+      tx1: row.tx1 ?? '',
+      tx2: row.tx2 ?? '',
+      tx3: row.tx3 ?? '',
+      tx4: row.tx4 ?? '',
+      tx5: row.tx5 ?? '',
+      gk: row.gk ?? '',
+      ck: row.ck ?? ''
+    };
+  }
+
+  function setGradebookCell(studentKey, colKey, rawValue) {
+    if (!studentKey || !GRADEBOOK_COLS.some((c) => c.key === colKey)) return false;
+    if (!state.gradebook || typeof state.gradebook !== 'object') state.gradebook = {};
+    const k = String(studentKey);
+    if (!state.gradebook[k]) state.gradebook[k] = {};
+    const cleaned = String(rawValue ?? '').trim().replace(',', '.');
+    if (cleaned === '') {
+      state.gradebook[k][colKey] = '';
+    } else {
+      const num = Number(cleaned);
+      if (Number.isNaN(num)) return false;
+      const clamped = Math.max(0, Math.min(10, Number(num.toFixed(2))));
+      state.gradebook[k][colKey] = clamped;
+    }
+    save();
+    return true;
+  }
+
+  function getExamResultFiles() {
+    const byKey = new Map();
+    const stuById = new Map((state.students || []).map((s) => [s.id, s]));
+    const stuByAcc = new Map((state.students || []).map((s) => [String(s.accountId), s]));
+
+    const makeFileName = (title) => {
+      const slug = String(title || 'De_kiem_tra')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[đĐ]/g, 'd')
+        .replace(/[^a-zA-Z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 48);
+      return `KQ_${slug || 'De_kiem_tra'}.xls`;
+    };
+
+    // 1. Nạp từ state.examResultFiles đã tự lưu khi học sinh nộp bài
+    (state.examResultFiles || []).forEach((f) => {
+      if (!f || !f.examKey) return;
+      byKey.set(f.examKey, {
+        id: f.id || 'exfile-' + f.examKey,
+        examKey: f.examKey,
+        examTitle: f.examTitle || f.examKey,
+        fileName: f.fileName || makeFileName(f.examTitle || f.examKey),
+        updatedAt: f.updatedAt || '',
+        records: Object.assign({}, f.records || {})
+      });
+    });
+
+    // 2. Bổ sung các lượt nộp có sẵn từ state.examLogs (đề đã làm trước đó cũng có ngay file kết quả)
+    (state.examLogs || []).forEach((lg) => {
+      const key = lg.examKey || lg.type || 'trac-nghiem';
+      const title = lg.examTitle || 'Bài kiểm tra Địa lí';
+      if (!byKey.has(key)) {
+        byKey.set(key, {
+          id: 'exfile-' + key,
+          examKey: key,
+          examTitle: title,
+          fileName: makeFileName(title),
+          updatedAt: [lg.date || '', lg.time || ''].filter(Boolean).join(' '),
+          records: {}
+        });
+      }
+      const file = byKey.get(key);
+      const stu = stuById.get(lg.studentId) || stuByAcc.get(String(lg.accountId));
+      const stuKey = String((stu && stu.accountId) || lg.accountId || lg.studentId || '');
+      if (!stuKey) return;
+      if (!file.records[stuKey]) {
+        file.records[stuKey] = {
+          studentId: (stu && stu.id) || lg.studentId,
+          accountId: (stu && stu.accountId) || lg.accountId || stuKey,
+          name: (stu && stu.name) || 'Học sinh',
+          className: (stu && stu.className) || '',
+          score: Number(lg.score) || 0,
+          date: lg.date || '',
+          time: lg.time || '',
+          elapsedSec: Number(lg.elapsedSec || 0)
+        };
+      }
+    });
+
+    // 3. Đảm bảo các đề customExams của cô luôn hiện sẵn trong danh sách chọn file
+    (state.customExams || []).forEach((ex) => {
+      const key = 'custom-exam-' + ex.id;
+      if (!byKey.has(key)) {
+        byKey.set(key, {
+          id: 'exfile-' + key,
+          examKey: key,
+          examTitle: ex.title,
+          fileName: makeFileName(ex.title),
+          updatedAt: ex.createdAt || '',
+          records: {}
+        });
+      }
+    });
+
+    return Array.from(byKey.values()).map((f) => ({
+      ...f,
+      count: Object.keys(f.records || {}).length
+    }));
+  }
+
+  function syncExamFileToGradebook(examKey, colKey, classFilter = 'all') {
+    if (!GRADEBOOK_COLS.some((c) => c.key === colKey)) return { syncedCount: 0, examTitle: '', colLabel: '' };
+    const files = getExamResultFiles();
+    const file = files.find((f) => f.examKey === examKey);
+    if (!file) return { syncedCount: 0, examTitle: '', colLabel: '' };
+    if (!state.gradebook || typeof state.gradebook !== 'object') state.gradebook = {};
+
+    const colObj = GRADEBOOK_COLS.find((c) => c.key === colKey);
+    const updatedKeys = [];
+    const students = (state.students || []).filter((s) => classFilter === 'all' || s.className === classFilter);
+    students.forEach((s) => {
+      const accKey = String(s.accountId || s.id);
+      const rec = file.records[accKey] || file.records[s.id] || Object.values(file.records).find((r) => r.studentId === s.id);
+      if (rec && rec.score !== undefined && rec.score !== null) {
+        if (!state.gradebook[accKey]) state.gradebook[accKey] = {};
+        state.gradebook[accKey][colKey] = Number(Number(rec.score).toFixed(2));
+        updatedKeys.push(accKey);
+      }
+    });
+    if (window.GeoV2Core) {
+      window.GeoV2Core.appendAuditLog(state, {
+        actor: 'Cô Trâm (GV)',
+        action: 'Đồng bộ điểm vào Sổ điểm',
+        target: `${colObj ? colObj.label : colKey} (${classFilter === 'all' ? 'Tất cả lớp' : classFilter})`,
+        detail: `Đồng bộ ${updatedKeys.length} HS từ file "${file.examTitle}"`
+      });
+    }
+    save();
+    return {
+      syncedCount: updatedKeys.length,
+      updatedKeys,
+      examTitle: file.examTitle,
+      colLabel: colObj ? colObj.label : colKey
+    };
+  }
+
+  // ==================== KHO GAME HỌC TẬP (GIÁO VIÊN UPLOAD HTML5 / LINK) ====================
+  const BUILTIN_GAMES = [
+    {
+      id: 'game-builtin-atlas-speed',
+      title: 'Vua Bản Đồ 2025 — Đoán nhanh Tỉnh/TP & 6 Vùng KT–XH',
+      grade: '12',
+      topic: 'Hành chính & Vùng KT–XH',
+      sourceType: 'builtin',
+      builtinKey: 'atlas_speed',
+      icon: '🗺️',
+      theme: 'ocean',
+      description: 'Thử thách phản xạ 60 giây nhận diện vùng kinh tế và đặc trưng địa lí Việt Nam sau sáp nhập 2025.',
+      plays: 18,
+      createdAt: 'Tích hợp sẵn'
+    },
+    {
+      id: 'game-builtin-geo-blitz',
+      title: 'Đường Lên Đỉnh Địa Lí 12 — Siêu Tốc 10 Câu',
+      grade: '12',
+      topic: 'Dân số · Nông nghiệp · Công nghiệp',
+      sourceType: 'builtin',
+      builtinKey: 'geo_blitz',
+      icon: '⚡',
+      theme: 'neon',
+      description: 'Chinh phục chuỗi Combo ×2, ×3 với bộ câu hỏi trắc nghiệm nhanh giúp ôn tập cực cuốn trên lớp.',
+      plays: 24,
+      createdAt: 'Tích hợp sẵn'
+    }
+  ];
+
+  function getGames() {
+    if (!Array.isArray(state.customGames)) {
+      state.customGames = BUILTIN_GAMES.map((g) => ({ ...g }));
+    }
+    return state.customGames;
+  }
+
+  function addCustomGame(gameObj) {
+    const list = getGames();
+    const rec = {
+      id: 'game-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+      title: String(gameObj.title || 'Game học tập Địa lí').trim(),
+      grade: String(gameObj.grade || '12'),
+      topic: String(gameObj.topic || 'Địa lí THPT').trim(),
+      sourceType: gameObj.sourceType === 'html' ? 'html' : 'url',
+      htmlContent: gameObj.htmlContent || '',
+      fileName: gameObj.fileName || '',
+      url: String(gameObj.url || '').trim(),
+      icon: gameObj.icon || '🎮',
+      theme: gameObj.theme || 'neon',
+      description: String(gameObj.description || 'Trò chơi học tập Địa lí tương tác do giáo viên tải lên.').trim(),
+      plays: 0,
+      createdAt: getToday()
+    };
+    list.unshift(rec);
+    state.customGames = list;
+    save();
+    return rec;
+  }
+
+  function deleteCustomGame(gameId) {
+    state.customGames = getGames().filter((g) => g.id !== gameId);
+    save();
+  }
+
+  function incrementGamePlays(gameId) {
+    const found = getGames().find((g) => g.id === gameId);
+    if (found) {
+      found.plays = (found.plays || 0) + 1;
+      save();
+    }
+  }
+
   return {
     BADGE_CATALOG,
+    GRADEBOOK_COLS,
     getState: () => state,
     save,
     getToday,
@@ -1213,10 +1715,22 @@ window.SchoolStore = (function () {
     checkInToday,
     awardBadge,
     recordPracticeResult,
+    recordTheoryCompletionWithCheck,
     recordTheoryVisit,
     updateTheoryEngagement,
     getLessonReportRows,
     getExamReportRows,
+    getGradebookRow,
+    setGradebookCell,
+    getExamResultFiles,
+    syncExamFileToGradebook,
+    getGames,
+    addCustomGame,
+    deleteCustomGame,
+    incrementGamePlays,
+    upsertLiveExamSession,
+    clearLiveExamSession,
+    reloadFromStorage,
     getDailyActivity,
     markDailyActivity,
     getPendingAssignmentsFor,
