@@ -3659,7 +3659,7 @@
     }
     Store.clearLiveExamSession(null, activeExamKey);
     try {
-      if (window.GeoLiveCloud && window.GeoLiveCloud.isConfigured() && curStu && Store.getState().role !== 'teacher') {
+      if (window.GeoLiveCloud && (window.GeoLiveCloud.isActive ? window.GeoLiveCloud.isActive() : window.GeoLiveCloud.isConfigured()) && curStu && Store.getState().role !== 'teacher') {
         window.GeoLiveCloud.pushSession({
           studentId: curStu.id,
           accountId: curStu.accountId,
@@ -10856,10 +10856,110 @@
     simMode: false,
     examKey: 'all',
     classFilter: 'all',
+    searchQuery: '',
+    statusFilter: 'all', // 'all' | 'working' | 'away' | 'violation'
+    soundEnabled: true,
+    lastSeenVioTotal: 0,
+    lastWorkingRows: [],
+    lastSubmittedRows: [],
     timerId: null,
     simAnchorTs: 0,
     simCache: null
   };
+
+  function playProctorAlertBeep() {
+    if (!lmState.soundEnabled) return;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      [0, 0.16].forEach((offset, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.value = i === 0 ? 880 : 1120;
+        gain.gain.setValueAtTime(0.001, ctx.currentTime + offset);
+        gain.gain.exponentialRampToValueAtTime(0.11, ctx.currentTime + offset + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + offset + 0.13);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(ctx.currentTime + offset);
+        osc.stop(ctx.currentTime + offset + 0.14);
+      });
+    } catch (_) {}
+  }
+
+  function exportLiveMonitorExcel() {
+    const working = lmState.lastWorkingRows || [];
+    const submitted = lmState.lastSubmittedRows || [];
+    if (!working.length && !submitted.length) {
+      toast('Chưa có học sinh nào trong phòng thi để xuất Excel!', 'warn');
+      return;
+    }
+    const rows = [];
+    working.forEach((r) => {
+      const pct = Math.min(100, Math.round(((r.answeredCount || 0) / Math.max(1, r.totalCount || 28)) * 100));
+      rows.push({
+        accountId: r.accountId || '',
+        name: r.studentName || '',
+        cls: r.className || '',
+        status: r.awaySec > 0 ? `Đang rời trang (${r.awaySec}s)` : r.fullscreenActive ? 'Đang thi Toàn màn hình' : 'Đang làm bài',
+        progress: `${r.answeredCount || 0}/${r.totalCount || 28} (${pct}%)`,
+        score: formatScoreTwo(r.liveScore),
+        time: formatElapsedShort(r.elapsedSec),
+        vio: r.violationCount || 0,
+        device: r.deviceInfo || 'Chưa rõ',
+        exam: r.examTitle || ''
+      });
+    });
+    submitted.forEach((r) => {
+      rows.push({
+        accountId: r.accountId || '',
+        name: r.studentName || '',
+        cls: r.className || '',
+        status: 'Đã nộp bài',
+        progress: '100%',
+        score: formatScoreTwo(r.score),
+        time: formatElapsedShort(r.elapsedSec),
+        vio: r.violationCount || 0,
+        device: r.deviceInfo || 'Chưa rõ',
+        exam: r.examTitle || ''
+      });
+    });
+    const htmlRows = rows
+      .map(
+        (r, i) => `
+      <tr>
+        <td style="text-align:center;">${i + 1}</td>
+        <td>'${esc(r.accountId)}</td>
+        <td>${esc(r.name)}</td>
+        <td style="text-align:center;">${esc(r.cls)}</td>
+        <td>${esc(r.status)}</td>
+        <td style="text-align:center;">${esc(r.progress)}</td>
+        <td style="text-align:center;font-weight:bold;">${esc(r.score)}</td>
+        <td style="text-align:center;">${esc(r.time)}</td>
+        <td style="text-align:center;color:${r.vio > 0 ? '#dc2626' : '#047857'};font-weight:bold;">${r.vio}</td>
+        <td>${esc(r.device)}</td>
+        <td>${esc(r.exam)}</td>
+      </tr>`
+      )
+      .join('');
+    const excelDoc = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>table{border-collapse:collapse;font-family:Arial,sans-serif;font-size:12pt;}th,td{border:1px solid #94a3b8;padding:6px 8px;}th{background:#047868;color:#fff;}</style></head><body>
+      <h3>BÁO CÁO GIÁM SÁT PHÒNG THI TRỰC TIẾP — GEO MASTER 2027</h3>
+      <p>Thời điểm xuất: ${new Date().toLocaleString('vi-VN')} · Lớp lọc: ${esc(lmState.classFilter === 'all' ? 'Tất cả lớp' : lmState.classFilter)} · Đang làm: ${working.length} · Đã nộp: ${submitted.length}</p>
+      <table><thead><tr><th>STT</th><th>Mã ID</th><th>Họ và tên</th><th>Lớp</th><th>Trạng thái</th><th>Tiến độ</th><th>Điểm</th><th>Thời gian</th><th>Số lần vi phạm</th><th>Thiết bị / HĐH</th><th>Đề thi</th></tr></thead><tbody>${htmlRows}</tbody></table>
+    </body></html>`;
+    const blob = new Blob(['\ufeff' + excelDoc], { type: 'application/vnd.ms-excel;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Giam_sat_phong_thi_${Store.getToday()}.xls`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    toast(`📥 Đã xuất báo cáo Excel phòng thi (${rows.length} học sinh)!`, 'success');
+  }
 
   function formatElapsedShort(sec) {
     const s = Math.max(0, Math.round(Number(sec) || 0));
@@ -11072,8 +11172,59 @@
             </div>`
           : ''
       }
-      ${item.isSim ? '<p class="muted small" style="margin:10px 0 0;">* Đang hiển thị ở chế độ Xem thử mô phỏng phòng thi.</p>' : ''}
+      ${
+        !item.isSim
+          ? `<div class="lm-detail-actions">
+              ${
+                !isSubmitted
+                  ? `<button type="button" class="btn btn-outline btn-sm" id="lmCmdWarnBtn">📢 Gửi nhắc nhở tới ĐT HS</button>
+                     <button type="button" class="btn btn-sm lm-btn-force-lock" id="lmCmdForceSubmitBtn">🔒 Buộc nộp bài ngay</button>`
+                  : ''
+              }
+              ${
+                (item.violationCount || 0) > 0 || vios.length
+                  ? '<button type="button" class="btn btn-outline btn-sm" id="lmCmdGotoVioBtn">⚖️ Xử lí trừ điểm vi phạm</button>'
+                  : ''
+              }
+            </div>`
+          : '<p class="muted small" style="margin:10px 0 0;">* Đang hiển thị ở chế độ Xem thử mô phỏng phòng thi.</p>'
+      }
     `;
+
+    $('#lmCmdWarnBtn', bodyEl)?.addEventListener('click', async () => {
+      const note = window.prompt(
+        `Nhập lời nhắc nhở gửi ngay tới màn hình của ${item.studentName}:`,
+        '⚠️ Cô Trâm nhắc nhở: Em tập trung làm bài, tuyệt đối không thoát màn hình thi!'
+      );
+      if (note === null) return;
+      const cleanNote = note.trim() || '⚠️ Cô Trâm nhắc nhở: Em tập trung làm bài!';
+      if (window.GeoLiveCloud && window.GeoLiveCloud.sendTeacherCommand) {
+        await window.GeoLiveCloud.sendTeacherCommand(item.studentId, item.examKey || 'builtin-mock-1846', 'warn', cleanNote);
+      }
+      toast(`📢 Đã gửi nhắc nhở trực tiếp tới ${item.studentName}!`, 'success');
+    });
+
+    $('#lmCmdForceSubmitBtn', bodyEl)?.addEventListener('click', async () => {
+      if (!window.confirm(`Cô chắc chắn muốn BUỘC NỘP BÀI & KHÓA PHIÊN THI ngay lập tức của học sinh ${item.studentName} (${item.className})?`)) {
+        return;
+      }
+      if (window.GeoLiveCloud && window.GeoLiveCloud.sendTeacherCommand) {
+        await window.GeoLiveCloud.sendTeacherCommand(
+          item.studentId,
+          item.examKey || 'builtin-mock-1846',
+          'force_submit',
+          'Giáo viên đã khóa phiên thi và thu bài từ bảng Giám sát.'
+        );
+      }
+      toast(`🔒 Đã phát lệnh buộc nộp bài tới thiết bị của ${item.studentName}!`, 'warn');
+    });
+
+    $('#lmCmdGotoVioBtn', bodyEl)?.addEventListener('click', () => {
+      closeLiveMonitorModal();
+      ui.teacherSub = 'violations';
+      navigate('giao-vien');
+    });
+
     drawer.classList.remove('hidden');
   }
 
@@ -11098,19 +11249,22 @@
       simBtn.classList.toggle('is-active', lmState.simMode);
       simBtn.textContent = lmState.simMode ? '📡 Dữ liệu thực' : '👁️ Xem thử';
     }
-    const cloudReady = Boolean(window.GeoLiveCloud && window.GeoLiveCloud.isConfigured());
+    const modeMeta = window.GeoLiveCloud && window.GeoLiveCloud.getModeMeta
+      ? window.GeoLiveCloud.getModeMeta()
+      : { mode: 'offline', live: false, persistent: false, badge: '☁️ Kết nối ĐT HS', hint: 'Dữ liệu cục bộ trên trình duyệt này' };
+    const cloudActive = Boolean(modeMeta.live);
     const cloudBtn = $('#lmCloudConfigBtn');
     if (cloudBtn) {
-      cloudBtn.classList.toggle('is-cloud-live', cloudReady);
-      cloudBtn.textContent = cloudReady ? '🟢 Cloud LIVE' : '☁️ Kết nối ĐT HS';
+      cloudBtn.classList.toggle('is-cloud-live', cloudActive);
+      cloudBtn.textContent = modeMeta.badge;
     }
     const offlineNotice = $('#lmOfflineNoticeBar');
     if (offlineNotice) {
-      if (!cloudReady && !lmState.simMode) {
+      if (!cloudActive && !lmState.simMode) {
         offlineNotice.classList.remove('hidden');
         offlineNotice.innerHTML = `
-          <span>⚠️ <strong>Đang ở chế độ Cục bộ (Offline):</strong> Máy tính cô hiện chỉ thấy bài làm mở trên cùng trình duyệt này. Để giám sát <strong>trực tiếp điện thoại học sinh</strong> gửi về theo thời gian thực như phòng thi thật, cô hãy kết nối Cloud miễn phí (2 phút).</span>
-          <button type="button" class="btn btn-primary btn-sm" id="lmNoticeOpenCloudBtn">☁️ Kết nối Cloud miễn phí ngay</button>`;
+          <span>⚠️ <strong>Đang ở chế độ Cục bộ (Offline):</strong> Máy tính cô hiện chỉ thấy bài làm mở trên cùng trình duyệt này. Khi đẩy thư mục <code>api/</code> lên <strong>Vercel</strong> sẽ tự chạy Live API, hoặc cô bấm kết nối <strong>Supabase Cloud miễn phí</strong> để theo dõi bền vững 100+ điện thoại học sinh.</span>
+          <button type="button" class="btn btn-primary btn-sm" id="lmNoticeOpenCloudBtn">☁️ Kết nối Cloud miễn phí</button>`;
         $('#lmNoticeOpenCloudBtn', offlineNotice)?.addEventListener('click', openLmCloudDrawer);
       } else {
         offlineNotice.classList.add('hidden');
@@ -11120,18 +11274,22 @@
     if (modeHint) {
       modeHint.textContent = lmState.simMode
         ? 'Chế độ xem thử mô phỏng (không ảnh hưởng dữ liệu thật)'
-        : cloudReady
-          ? '🟢 Đang đồng bộ trực tiếp từ điện thoại học sinh qua Supabase Cloud (mỗi 2,5 giây)'
-          : 'Dữ liệu cục bộ trên trình duyệt này (bấm ☁️ Kết nối ĐT HS để nhận dữ liệu từ điện thoại)';
+        : modeMeta.hint;
+    }
+    const soundBtn = $('#lmSoundToggleBtn');
+    if (soundBtn) {
+      soundBtn.classList.toggle('is-on', lmState.soundEnabled);
+      soundBtn.textContent = lmState.soundEnabled ? '🔔 Chuông báo' : '🔕 Đã tắt chuông';
     }
 
-    // Nếu đã kết nối Cloud -> kéo dữ liệu mới nhất từ điện thoại học sinh (không chặn UI)
-    if (cloudReady && !lmState.simMode) {
+    // Nếu đã kết nối Cloud hoặc Vercel Live API -> kéo dữ liệu mới nhất từ điện thoại học sinh
+    if (cloudActive && !lmState.simMode) {
       window.GeoLiveCloud.fetchAllSessions().then((rows) => {
         if (rows && rows.length && lmState.open) {
-          // Đồng bộ các vi phạm từ điện thoại HS vào bảng Vi phạm thi
           let changedVio = false;
+          let totalVioNow = 0;
           rows.forEach((cr) => {
+            totalVioNow += Number(cr.violation_count || 0);
             if (Number(cr.violation_count || 0) > 0 && Array.isArray(cr.violation_events) && cr.violation_events.length) {
               const sid = cr.student_id;
               const sessId = 'cloud-' + cr.session_key;
@@ -11170,6 +11328,10 @@
               }
             }
           });
+          if (totalVioNow > lmState.lastSeenVioTotal && lmState.lastSeenVioTotal > 0) {
+            playProctorAlertBeep();
+          }
+          lmState.lastSeenVioTotal = totalVioNow;
           if (changedVio) Store.save();
         }
       });
@@ -11193,8 +11355,8 @@
       const nowTs = Date.now();
       const studentsMap = new Map((st.students || []).map((s) => [s.id, s]));
 
-      // Gộp phiên trực tiếp từ Cloud (điện thoại học sinh) + phiên cục bộ
-      const cloudRows = window.GeoLiveCloud && window.GeoLiveCloud.isConfigured() ? window.GeoLiveCloud.getCachedRows() : [];
+      // Gộp phiên trực tiếp từ Cloud / Vercel Live API (điện thoại học sinh) + phiên cục bộ
+      const cloudRows = cloudActive && window.GeoLiveCloud ? window.GeoLiveCloud.getCachedRows() : [];
       const mergedWorkingMap = new Map();
       const mergedSubmittedMap = new Map();
 
@@ -11209,6 +11371,7 @@
               accountId: cr.account_id || '',
               studentName: cr.student_name || 'Học sinh',
               className: cr.class_name || '12A15',
+              examKey: cr.exam_key || '',
               examTitle: cr.exam_title || activeTitle,
               elapsedSec: Number(cr.elapsed_sec || 60),
               score: Number(cr.live_score || 0),
@@ -11226,6 +11389,7 @@
             accountId: cr.account_id || '',
             studentName: cr.student_name || 'Học sinh',
             className: cr.class_name || '12A15',
+            examKey: cr.exam_key || '',
             examTitle: cr.exam_title || activeTitle,
             elapsedSec: Math.max(1, Math.floor((nowTs - startedAt) / 1000)),
             answeredCount: Number(cr.answered_count || 0),
@@ -11249,12 +11413,15 @@
       rawLive.forEach((s) => {
         const key = s.studentId || s.accountId;
         if (!key || mergedWorkingMap.has(key)) return;
-        const stu = studentsMap.get(s.studentId);
+        const stu = studentsMap.get(s.studentId) || (st.students || []).find((x) => s.accountId && String(x.accountId) === String(s.accountId));
+        const resolvedName = s.studentName || (stu ? stu.name : '');
+        if (!resolvedName || resolvedName === 'Học sinh') return;
         mergedWorkingMap.set(key, {
           studentId: s.studentId,
           accountId: s.accountId || (stu ? stu.accountId : ''),
-          studentName: s.studentName || (stu ? stu.name : 'Học sinh'),
+          studentName: resolvedName,
           className: s.className || (stu ? stu.className : '12A15'),
+          examKey: s.examKey || '',
           examTitle: s.examTitle || activeTitle,
           elapsedSec: Math.max(1, Math.floor((nowTs - (s.startedAt || nowTs)) / 1000)),
           answeredCount: s.answeredCount || 0,
@@ -11281,16 +11448,21 @@
       rawLogs.forEach((lg) => {
         const key = lg.studentId || lg.accountId;
         if (!key || mergedSubmittedMap.has(key)) return;
-        const stu = studentsMap.get(lg.studentId) || (st.students || []).find((x) => String(x.accountId) === String(lg.accountId));
+        const stu = studentsMap.get(lg.studentId) || (st.students || []).find((x) => lg.accountId && String(x.accountId) === String(lg.accountId));
+        const resolvedName = (stu ? stu.name : '') || lg.studentName || '';
+        // Loại bỏ hoàn toàn log rác mồ côi cũ (không có tên học sinh thật)
+        if (!resolvedName || resolvedName === 'Học sinh') return;
         mergedSubmittedMap.set(key, {
           studentId: lg.studentId,
           accountId: lg.accountId || (stu ? stu.accountId : ''),
-          studentName: stu ? stu.name : 'Học sinh',
-          className: stu ? stu.className : '12A15',
+          studentName: resolvedName,
+          className: (stu ? stu.className : '') || lg.className || '12A15',
+          examKey: lg.examKey || '',
           examTitle: lg.examTitle || activeTitle,
           elapsedSec: Number(lg.elapsedSec || 60),
           score: Number(lg.score || 0),
           violationCount: Number(lg.violationCount || 0),
+          deviceInfo: lg.deviceInfo || '',
           time: lg.time || '',
           date: lg.date || '',
           isSim: false
@@ -11304,13 +11476,39 @@
       submittedRows = submittedRows.filter((r) => r.className === lmState.classFilter);
     }
 
-    // Ưu tiên đẩy học sinh vi phạm hoặc đang rời trang lên đầu để giám thị thấy ngay!
-    workingRows.sort((a, b) => (b.violationCount - a.violationCount) || (b.awaySec - a.awaySec) || (b.liveScore - a.liveScore));
+    // Lưu snapshot trước khi lọc tìm kiếm/trạng thái để KPI & Xuất Excel luôn đầy đủ
+    lmState.lastWorkingRows = workingRows.slice();
+    lmState.lastSubmittedRows = submittedRows.slice();
 
     const totalEntered = workingRows.length + submittedRows.length;
+    const totalVioStudents = workingRows.filter((r) => (r.violationCount || 0) > 0).length + submittedRows.filter((r) => (r.violationCount || 0) > 0).length;
     if ($('#lmCountEntered')) $('#lmCountEntered').textContent = String(totalEntered);
     if ($('#lmCountWorking')) $('#lmCountWorking').textContent = String(workingRows.length);
     if ($('#lmCountSubmitted')) $('#lmCountSubmitted').textContent = String(submittedRows.length);
+    if ($('#lmVioFilterCnt')) $('#lmVioFilterCnt').textContent = String(totalVioStudents);
+
+    // Áp dụng tìm kiếm nhanh & lọc trạng thái
+    const qNorm = stripAccents(String(lmState.searchQuery || '').trim().toLowerCase());
+    if (qNorm) {
+      const matchRow = (r) =>
+        stripAccents(String(r.studentName || '').toLowerCase()).includes(qNorm) ||
+        String(r.accountId || '').toLowerCase().includes(qNorm) ||
+        String(r.className || '').toLowerCase().includes(qNorm);
+      workingRows = workingRows.filter(matchRow);
+      submittedRows = submittedRows.filter(matchRow);
+    }
+    if (lmState.statusFilter === 'working') {
+      workingRows = workingRows.filter((r) => !(r.awaySec > 0));
+    } else if (lmState.statusFilter === 'away') {
+      workingRows = workingRows.filter((r) => r.awaySec > 0);
+    } else if (lmState.statusFilter === 'violation') {
+      workingRows = workingRows.filter((r) => (r.violationCount || 0) > 0);
+      submittedRows = submittedRows.filter((r) => (r.violationCount || 0) > 0);
+    }
+
+    // Ưu tiên đẩy học sinh vi phạm hoặc đang rời trang lên đầu để giám thị thấy ngay!
+    workingRows.sort((a, b) => (b.violationCount - a.violationCount) || (b.awaySec - a.awaySec) || (b.liveScore - a.liveScore));
+
     if ($('#lmWorkingHeadingCnt')) $('#lmWorkingHeadingCnt').textContent = String(workingRows.length);
     if ($('#lmSubmittedHeadingCnt')) $('#lmSubmittedHeadingCnt').textContent = String(submittedRows.length);
 
@@ -13769,8 +13967,75 @@
       lmState.classFilter = e.target.value;
       renderLiveMonitorBoard();
     });
+    $('#lmSearchInput')?.addEventListener('input', (e) => {
+      lmState.searchQuery = e.target.value || '';
+      renderLiveMonitorBoard();
+    });
+    $$('#lmStatusFilterPills [data-lm-sf]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        lmState.statusFilter = btn.dataset.lmSf || 'all';
+        $$('#lmStatusFilterPills [data-lm-sf]').forEach((b) => b.classList.toggle('active', b === btn));
+        renderLiveMonitorBoard();
+      });
+    });
+    $('#lmSoundToggleBtn')?.addEventListener('click', () => {
+      lmState.soundEnabled = !lmState.soundEnabled;
+      renderLiveMonitorBoard();
+      toast(lmState.soundEnabled ? '🔔 Đã bật chuông báo vi phạm phòng thi.' : '🔕 Đã tắt chuông báo vi phạm.', 'info');
+    });
+    $('#lmExportExcelBtn')?.addEventListener('click', exportLiveMonitorExcel);
+    $('#lmClearSessionsBtn')?.addEventListener('click', async () => {
+      if (!window.confirm('Cô muốn xóa toàn bộ các phiên ĐANG LÀM BÀI cũ trên bảng Giám sát để mở ca thi mới?\n(Điểm các bài đã nộp vẫn được giữ nguyên trong Sổ điểm.)')) {
+        return;
+      }
+      Store.clearAllLiveSessions();
+      if (window.GeoLiveCloud && window.GeoLiveCloud.clearAllSessions) {
+        await window.GeoLiveCloud.clearAllSessions();
+      }
+      lmState.lastSeenVioTotal = 0;
+      renderLiveMonitorBoard();
+      toast('🧹 Đã dọn sạch phiên cũ! Phòng thi sẵn sàng cho ca thi mới.', 'success');
+    });
 
-    const handleCrossTabMonitorSync = () => {
+    // Nhận lệnh Giám thị trực tiếp trên thiết bị Học sinh (Nhắc nhở / Buộc nộp bài)
+    const handleIncomingTeacherCommand = (cmdPayload) => {
+      if (!cmdPayload || !cmdPayload.command) return;
+      const stNow = Store.getState();
+      if (stNow.role === 'teacher') return;
+      const curStu = Store.getCurrentStudent();
+      if (!curStu) return;
+      const targetStuId = cmdPayload.studentId || String(cmdPayload.sessionKey || '').split('::')[0];
+      if (targetStuId && targetStuId !== curStu.id) return;
+      if (ui.mcqMode !== 'exam' || ui.mcqSubmitted || !ui.mcqList.length) return;
+
+      if (cmdPayload.command === 'warn') {
+        playProctorAlertBeep();
+        toast(`📢 ${cmdPayload.note || 'Cô Trâm nhắc nhở: Em tập trung làm bài, không rời màn hình thi!'}`, 'warn');
+        const slot = $('#examViolationBannerSlot');
+        if (slot) {
+          slot.insertAdjacentHTML(
+            'afterbegin',
+            `<div class="violation-alert-banner" style="background:#fffbeb;border-color:#f59e0b;color:#78350f;margin-bottom:8px;">
+              <strong>📢 NHẮC NHỞ TRỰC TIẾP TỪ GIÁO VIÊN:</strong>
+              <p style="margin:4px 0 0;">${esc(cmdPayload.note || 'Em tập trung làm bài, không rời màn hình thi!')}</p>
+            </div>`
+          );
+        }
+      } else if (cmdPayload.command === 'force_submit') {
+        toast(`🔒 ${cmdPayload.note || 'Giáo viên đã khóa phiên thi và thu bài của em!'}`, 'error');
+        submitMcqExam(true);
+      }
+    };
+
+    if (window.GeoLiveCloud && window.GeoLiveCloud.onTeacherCommand) {
+      window.GeoLiveCloud.onTeacherCommand(handleIncomingTeacherCommand);
+    }
+
+    const handleCrossTabMonitorSync = (ev) => {
+      if (ev && ev.data && ev.data.type === 'teacher_command') {
+        handleIncomingTeacherCommand(ev.data);
+        return;
+      }
       if (lmState.open) {
         populateLiveMonitorFilters();
         renderLiveMonitorBoard();

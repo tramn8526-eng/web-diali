@@ -312,14 +312,7 @@ window.SchoolStore = (function () {
       { studentId: 'hs-9', lessonId: 'g10-b1', lessonTitle: 'Thạch quyển, Khí quyển và Thủy quyển', grade: '10', date: todayStr, time: '15:05', views: 2 }
     ];
 
-    const seedExamLogs = [
-      { id: 'exlog-1', studentId: 'hs-1', examTitle: 'Đề thi thử TN THPT chuẩn 18–4–6 (35 phút)', type: 'trac-nghiem', score: 9.25, elapsedSec: 1620, date: todayStr, time: '08:45', violationCount: 0 },
-      { id: 'exlog-2', studentId: 'hs-2', examTitle: 'Đề thi thử TN THPT chuẩn 18–4–6 (35 phút)', type: 'trac-nghiem', score: 9.75, elapsedSec: 1480, date: todayStr, time: '08:30', violationCount: 0 },
-      { id: 'exlog-3', studentId: 'hs-3', examTitle: 'Luyện Đúng / Sai: Khí hậu & Kinh tế VN', type: 'dung-sai', score: 9.0, elapsedSec: 420, date: yestStr, time: '20:10', violationCount: 0 },
-      { id: 'exlog-4', studentId: 'hs-4', examTitle: 'Đề thi thử Địa 12 (35 phút)', type: 'trac-nghiem', score: 8.75, elapsedSec: 1740, date: todayStr, time: '09:50', violationCount: 0 },
-      { id: 'exlog-5', studentId: 'hs-6', examTitle: 'Trắc nghiệm Địa lí 11 (35 phút)', type: 'trac-nghiem', score: 8.25, elapsedSec: 1560, date: yestStr, time: '16:15', violationCount: 0 },
-      { id: 'exlog-6', studentId: 'hs-9', examTitle: 'Trắc nghiệm Địa lí 10 (35 phút)', type: 'trac-nghiem', score: 8.5, elapsedSec: 1410, date: todayStr, time: '15:40', violationCount: 0 }
-    ];
+    const seedExamLogs = [];
 
     return {
       role: 'student',
@@ -386,6 +379,8 @@ window.SchoolStore = (function () {
             : l
         );
       merged.customExams = (merged.customExams || []).filter((e) => String(e.title || '').trim() !== 'test_de_18_4_6');
+      const legacySeedLogIds = new Set(['exlog-1', 'exlog-2', 'exlog-3', 'exlog-4', 'exlog-5', 'exlog-6']);
+      merged.examLogs = (merged.examLogs || []).filter((lg) => lg && !legacySeedLogIds.has(lg.id));
       if (!merged.students.some((s) => s.id === merged.currentStudentId) && merged.students.length) {
         merged.currentStudentId = merged.students[0].id;
       }
@@ -668,6 +663,8 @@ window.SchoolStore = (function () {
       id: 'exlog-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
       studentId: st.id,
       accountId: st.accountId,
+      studentName: st.name,
+      className: st.className,
       examKey: meta.examKey || assignmentType || 'trac-nghiem',
       examTitle: meta.examTitle || (assignmentType === 'dung-sai' ? 'Bài kiểm tra Đúng / Sai' : assignmentType === 'tra-loi-ngan' ? 'Bài kiểm tra Trả lời ngắn' : 'Bài kiểm tra Trắc nghiệm'),
       type: assignmentType || 'trac-nghiem',
@@ -1782,7 +1779,7 @@ window.SchoolStore = (function () {
     state.liveSessions = state.liveSessions.filter((s) => (s.lastActiveAt || 0) >= cutoff);
     save();
     try {
-      if (window.GeoLiveCloud && window.GeoLiveCloud.isConfigured()) {
+      if (window.GeoLiveCloud && (window.GeoLiveCloud.isActive ? window.GeoLiveCloud.isActive() : window.GeoLiveCloud.isConfigured())) {
         window.GeoLiveCloud.pushSession(
           Object.assign({}, rec, {
             elapsedSec: Math.max(0, Math.floor((now - (rec.startedAt || now)) / 1000)),
@@ -1812,6 +1809,18 @@ window.SchoolStore = (function () {
       if (typeof BroadcastChannel !== 'undefined') {
         const ch = new BroadcastChannel('diali_live_monitor');
         ch.postMessage({ type: 'live_update', examKey: examKey || '', ts: Date.now() });
+        ch.close();
+      }
+    } catch (e) {}
+  }
+
+  function clearAllLiveSessions() {
+    state.liveSessions = [];
+    save();
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const ch = new BroadcastChannel('diali_live_monitor');
+        ch.postMessage({ type: 'live_update', examKey: '', ts: Date.now() });
         ch.close();
       }
     } catch (e) {}
@@ -2108,6 +2117,7 @@ window.SchoolStore = (function () {
     incrementGamePlays,
     upsertLiveExamSession,
     clearLiveExamSession,
+    clearAllLiveSessions,
     reloadFromStorage,
     getDailyActivity,
     markDailyActivity,
