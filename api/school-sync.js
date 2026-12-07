@@ -1,0 +1,150 @@
+/**
+ * GEO MASTER 2027 — Vercel Serverless Automatic School Data Sync API (/api/school-sync)
+ * -------------------------------------------------------------------------------------
+ * Tự động đồng bộ NGAY LẬP TỨC từ giao diện Giáo viên sang toàn bộ tài khoản Học sinh:
+ *  - Bài tập & Đề thi giao (kể cả Ma trận, lịch mở/đóng, chế độ giám sát, mở/khóa đáp án)
+ *  - Đề thi Word & Bài Lý thuyết đã tải lên + danh sách đề mẫu/bài tập đã xóa
+ *  - Ngân hàng câu hỏi & Ma trận đề
+ * Ưu tiên lưu trữ bền vững theo thứ tự:
+ *  1. Supabase (SUPABASE_URL + SUPABASE_ANON_KEY/SUPABASE_SERVICE_ROLE_KEY -> bảng geo_school_sync)
+ *  2. Upstash Redis / Vercel KV (KV_REST_API_URL + KV_REST_API_TOKEN)
+ *  3. Bộ nhớ nóng vùng sin1 (tự chạy ngay khi đẩy thư mục api/ lên Vercel)
+ */
+
+const SYNC_TABLE = 'geo_school_sync';
+const SYNC_KEY = 'geo_master_school_main';
+const REDIS_KEY = 'geo_master_school_sync_v1';
+
+if (!globalThis.__GEO_SCHOOL_SYNC__) {
+  globalThis.__GEO_SCHOOL_SYNC__ = { updatedAt: '', payload: null };
+}
+
+function getBackendMode() {
+  const sbUrl = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+  const sbKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || '').trim();
+  if (sbUrl && sbKey) return { type: 'supabase', sbUrl, sbKey };
+
+  const kvUrl = (process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
+  const kvToken = (process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
+  if (kvUrl && kvToken) return { type: 'redis', kvUrl, kvToken };
+
+  return { type: 'memory' };
+}
+
+async function redisCmd(cfg, commandArr) {
+  const resp = await fetch(cfg.kvUrl, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${cfg.kvToken}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(commandArr)
+  });
+  if (!resp.ok) throw new Error(`Redis HTTP ${resp.status}`);
+  const data = await resp.json();
+  return data.result;
+}
+
+async function readSnapshot(cfg) {
+  if (cfg.type === 'supabase') {
+    const resp = await fetch(
+      `${cfg.sbUrl}/rest/v1/${SYNC_TABLE}?sync_key=eq.${encodeURIComponent(SYNC_KEY)}&limit=1`,
+      { headers: { apikey: cfg.sbKey, Authorization: `Bearer ${cfg.sbKey}` } }
+    );
+    if (!resp.ok) return { updatedAt: '', payload: null };
+    const arr = await resp.json();
+    const row = Array.isArray(arr) && arr[0] ? arr[0] : null;
+    if (!row) return { updatedAt: '', payload: null };
+    return { updatedAt: row.updated_at || '', payload: row.payload || null };
+  }
+  if (cfg.type === 'redis') {
+    const raw = await redisCmd(cfg, ['GET', REDIS_KEY]);
+    if (!raw) return { updatedAt: '', payload: null };
+    try {
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      return { updatedAt: parsed.updatedAt || '', payload: parsed.payload || null };
+    } catch (_) {
+      return { updatedAt: '', payload: null };
+    }
+  }
+  return globalThis.__GEO_SCHOOL_SYNC__;
+}
+
+async function writeSnapshot(cfg, payload) {
+  const updatedAt = new Date().toISOString();
+  const cleanPayload = Object.assign({}, payload, { publishedAt: updatedAt });
+
+  if (cfg.type === 'supabase') {
+    const resp = await fetch(`${cfg.sbUrl}/rest/v1/${SYNC_TABLE}?on_conflict=sync_key`, {
+      method: 'POST',
+      headers: {
+        apikey: cfg.sbKey,
+        Authorization: `Bearer ${cfg.sbKey}`,
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates,return=minimal'
+      },
+      body: JSON.stringify({
+        sync_key: SYNC_KEY,
+        payload: cleanPayload,
+        updated_at: updatedAt
+      })
+    });
+    if (!resp.ok) throw new Error(`Supabase school_sync HTTP ${resp.status}`);
+    return { updatedAt };
+  }
+  if (cfg.type === 'redis') {
+    await redisCmd(cfg, ['SET', REDIS_KEY, JSON.stringify({ updatedAt, payload: cleanPayload })]);
+    return { updatedAt };
+  }
+  globalThis.__GEO_SCHOOL_SYNC__ = { updatedAt, payload: cleanPayload };
+  return { updatedAt };
+}
+
+module.exports = async function handler(req, res) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
+
+  const cfg = getBackendMode();
+
+  try {
+    if (req.method === 'GET') {
+      const snap = await readSnapshot(cfg);
+      const since = String((req.query && req.query.since) || '').trim();
+      if (since && snap.updatedAt && snap.updatedAt <= since) {
+        res.status(200).json({ ok: true, backend: cfg.type, unchanged: true, updatedAt: snap.updatedAt });
+        return;
+      }
+      res.status(200).json({
+        ok: true,
+        backend: cfg.type,
+        unchanged: false,
+        updatedAt: snap.updatedAt || '',
+        payload: snap.payload || null
+      });
+      return;
+    }
+
+    if (req.method === 'POST') {
+      const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
+      const payload = body.payload || body;
+      if (!payload || typeof payload !== 'object') {
+        res.status(400).json({ ok: false, error: 'invalid_payload' });
+        return;
+      }
+      const saved = await writeSnapshot(cfg, payload);
+      res.status(200).json({ ok: true, backend: cfg.type, updatedAt: saved.updatedAt });
+      return;
+    }
+
+    res.status(405).json({ ok: false, error: 'method_not_allowed' });
+  } catch (err) {
+    res.status(500).json({ ok: false, backend: cfg.type, error: String(err && err.message ? err.message : err) });
+  }
+};
