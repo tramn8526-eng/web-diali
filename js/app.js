@@ -801,8 +801,8 @@
     return { today: todayMissions, week: weekMissions, month: monthMissions };
   }
 
-  function renderHomeMissionBoard() {
-    const board = $('#homeMissionBoard');
+  function renderHomeMissionBoard(targetEl) {
+    const board = targetEl || $('#homeMissionBoard');
     if (!board) return;
     const st = Store.getState();
 
@@ -980,7 +980,8 @@
     $$('[data-mission-tab]', board).forEach((btn) => {
       btn.addEventListener('click', () => {
         ui.missionTab = btn.dataset.missionTab;
-        renderHomeMissionBoard();
+        renderHomeMissionBoard($('#homeMissionBoard'));
+        renderHomeMissionBoard($('#thiDuaMissionBoard'));
       });
     });
 
@@ -991,6 +992,7 @@
           handleCheckIn();
         } else if (actType === 'goto-grade-theory') {
           ui.theoryGrade = btn.dataset.missionGrade || cur.grade || '12';
+          ui.theoryViewMode = 'all';
           navigate('ly-thuyet');
         } else if (actType === 'goto' && btn.dataset.missionRoute) {
           navigate(btn.dataset.missionRoute);
@@ -5343,23 +5345,10 @@
 
   function renderThiDuaShowcase(cur) {
     const st = Store.getState();
-    // 1. Thử thách học tập trong trang Thi đua (đồng bộ cùng bảng nhiệm vụ)
+    // 1. Thử thách học tập trong trang Thi đua (render trực tiếp kèm đầy đủ sự kiện nút bấm)
     const tdBoard = $('#thiDuaMissionBoard');
-    const homeBoard = $('#homeMissionBoard');
     if (tdBoard) {
-      if (homeBoard && !homeBoard.innerHTML.trim()) renderHomeMissionBoard();
-      if (homeBoard) {
-        tdBoard.innerHTML = homeBoard.innerHTML;
-        $$('[data-m-tab]', tdBoard).forEach((btn) => {
-          btn.addEventListener('click', () => {
-            ui.missionTab = btn.dataset.mTab;
-            renderHomeMissionBoard();
-            renderThiDuaShowcase(cur);
-          });
-        });
-        const tdCheckin = $('[id="missionCheckinBtn"]', tdBoard);
-        if (tdCheckin) tdCheckin.addEventListener('click', handleCheckIn);
-      }
+      renderHomeMissionBoard(tdBoard);
     }
 
     // 2. Bục Vinh danh Top 3 Học sinh xuất sắc tuần
@@ -7551,7 +7540,8 @@
     } else if (ui.route === 'trac-nghiem') {
       renderTeacherExamsBanner();
       populateMcqTopics();
-      renderMcqWorkspace();
+      if (!ui.mcqList.length) startMcqSession(false);
+      else renderMcqWorkspace();
       renderMcqAnalytics();
     } else if (ui.route === 'dung-sai') {
       ui.tfStartTime = Date.now();
