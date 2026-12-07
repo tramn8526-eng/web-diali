@@ -3733,7 +3733,430 @@
     return (q.acceptedText || []).some((acc) => stripAccents(acc).replace(/\s+/g, ' ') === normInput);
   }
 
+  // ==================== THƯ VIỆN CÔNG THỨC ĐỊA LÍ ĐẦY ĐỦ (PHẦN III - TRẢ LỜI NGẮN) ====================
+  const GEO_FORMULA_LIBRARY = [
+    {
+      id: 'co-cau',
+      name: 'Tính cơ cấu',
+      cat: 'kinh-te',
+      catLabel: 'Kinh tế – Dân cư',
+      svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="5" x2="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>',
+      formula: 'Tỉ trọng (%) = (Giá trị bộ phận / Tổng giá trị) × 100',
+      unit: '%',
+      unitTrap: 'Giá trị bộ phận và Tổng giá trị phải CÙNG đơn vị. Tổng tỉ trọng các thành phần luôn bằng 100%.',
+      example: 'Ví dụ minh họa (giả định): Sản lượng ngành A đạt 240 triệu tấn trên tổng 600 triệu tấn → (240 / 600) × 100 = 40,0%.',
+      inputs: [
+        { label: 'Giá trị bộ phận', ph: 'VD: 240', sample: '240' },
+        { label: 'Tổng giá trị', ph: 'VD: 600', sample: '600' }
+      ],
+      compute: ([a, b]) => {
+        if (b === 0) return { err: 'Tổng giá trị phải khác 0.' };
+        const v = (a / b) * 100;
+        return { val: v, unit: '%', steps: `(${a} ÷ ${b}) × 100 = ${v.toFixed(2).replace('.', ',')}%` };
+      }
+    },
+    {
+      id: 'toc-do-tang-truong',
+      name: 'Tốc độ tăng trưởng',
+      cat: 'kinh-te',
+      catLabel: 'Kinh tế – Dân cư',
+      svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>',
+      formula: 'Tốc độ tăng trưởng (%) = (Giá trị năm sau / Giá trị năm gốc) × 100',
+      unit: '% (năm gốc = 100%)',
+      unitTrap: 'Phân biệt "Tốc độ tăng trưởng" (lấy năm gốc = 100%) với "Tăng thêm bao nhiêu %" (= TĐTT − 100%).',
+      example: 'Ví dụ minh họa (giả định): Năm gốc 2015 là 50, năm 2023 là 85 → TĐTT = (85 / 50) × 100 = 170% (tức tăng thêm 70%).',
+      inputs: [
+        { label: 'Giá trị năm sau', ph: 'VD: 85', sample: '85' },
+        { label: 'Giá trị năm gốc', ph: 'VD: 50', sample: '50' }
+      ],
+      compute: ([a, b]) => {
+        if (b === 0) return { err: 'Giá trị năm gốc phải khác 0.' };
+        const v = (a / b) * 100;
+        const diff = v - 100;
+        return {
+          val: v,
+          unit: '%',
+          steps: `(${a} ÷ ${b}) × 100 = ${v.toFixed(2).replace('.', ',')}% (${diff >= 0 ? 'tăng thêm' : 'giảm'} ${Math.abs(diff).toFixed(1).replace('.', ',')}%)`
+        };
+      }
+    },
+    {
+      id: 'mat-do-dan-so',
+      name: 'Mật độ dân số',
+      cat: 'kinh-te',
+      catLabel: 'Kinh tế – Dân cư',
+      svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+      formula: 'Mật độ dân số = Dân số (người) / Diện tích (km²)',
+      unit: 'người/km²',
+      unitTrap: 'Nếu đề cho dân số theo "nghìn người" → nhân 1.000; theo "triệu người" → nhân 1.000.000 trước khi chia diện tích (km²).',
+      example: 'Ví dụ minh họa (giả định): Dân số 1.500 nghìn người (= 1.500.000 người), diện tích 5.000 km² → 1.500.000 / 5.000 = 300 người/km².',
+      inputs: [
+        { label: 'Dân số (người)', ph: 'VD: 1500000', sample: '1500000' },
+        { label: 'Diện tích (km²)', ph: 'VD: 5000', sample: '5000' }
+      ],
+      compute: ([a, b]) => {
+        if (b === 0) return { err: 'Diện tích phải khác 0.' };
+        const v = a / b;
+        return { val: v, unit: 'người/km²', steps: `${a} ÷ ${b} = ${v.toFixed(2).replace('.', ',')} người/km²` };
+      }
+    },
+    {
+      id: 'nang-suat-cay-trong',
+      name: 'Năng suất cây trồng',
+      cat: 'nong-lam',
+      catLabel: 'Nông – Lâm nghiệp',
+      svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8Z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2Z"/></svg>',
+      formula: 'Năng suất (tạ/ha) = (Sản lượng [tấn] × 10) / Diện tích (ha)',
+      unit: 'tạ/ha',
+      unitTrap: 'Bẫy đổi đơn vị hay gặp nhất: 1 tấn = 10 tạ; 1 nghìn tấn / 1 nghìn ha → chỉ cần nhân 10; 1 triệu tấn / 1 nghìn ha → nhân 10.000.',
+      example: 'Ví dụ minh họa (giả định): Sản lượng lúa 42.000 tấn, diện tích 7.000 ha → (42.000 × 10) / 7.000 = 60 tạ/ha.',
+      inputs: [
+        { label: 'Sản lượng (tấn)', ph: 'VD: 42000', sample: '42000' },
+        { label: 'Diện tích gieo trồng (ha)', ph: 'VD: 7000', sample: '7000' }
+      ],
+      compute: ([a, b]) => {
+        if (b === 0) return { err: 'Diện tích phải khác 0.' };
+        const v = (a * 10) / b;
+        return { val: v, unit: 'tạ/ha', steps: `(${a} × 10) ÷ ${b} = ${v.toFixed(2).replace('.', ',')} tạ/ha` };
+      }
+    },
+    {
+      id: 'can-can-xnk',
+      name: 'Cán cân xuất nhập khẩu',
+      cat: 'kinh-te',
+      catLabel: 'Kinh tế – Dân cư',
+      svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 21c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1 .6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M19.38 20A11.6 11.6 0 0 0 21 14l-9-4-9 4c0 2.9.94 5.34 2.81 7.76"/><path d="M19 13V7a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v6"/><path d="M12 10V2"/></svg>',
+      formula: 'Cán cân XNK = Giá trị Xuất khẩu − Giá trị Nhập khẩu',
+      unit: 'tỉ USD / triệu USD',
+      unitTrap: 'Nếu đề cho Tổng XNK và Xuất khẩu thì: Nhập khẩu = Tổng XNK − Xuất khẩu. Kết quả > 0 là Xuất siêu, < 0 là Nhập siêu (nhớ ghi dấu âm nếu đề hỏi cán cân).',
+      example: 'Ví dụ minh họa (giả định): Xuất khẩu 355 tỉ USD, Nhập khẩu 327 tỉ USD → Cán cân = 355 − 327 = +28 tỉ USD (xuất siêu).',
+      inputs: [
+        { label: 'Kim ngạch Xuất khẩu', ph: 'VD: 355', sample: '355' },
+        { label: 'Kim ngạch Nhập khẩu', ph: 'VD: 327', sample: '327' }
+      ],
+      compute: ([a, b]) => {
+        const v = a - b;
+        const st = v > 0 ? 'Xuất siêu' : v < 0 ? 'Nhập siêu' : 'Cân bằng';
+        return { val: v, unit: `(${st})`, steps: `${a} − ${b} = ${v.toFixed(2).replace('.', ',')} (${st})` };
+      }
+    },
+    {
+      id: 'gdp-binh-quan',
+      name: 'GDP bình quân đầu người',
+      cat: 'kinh-te',
+      catLabel: 'Kinh tế – Dân cư',
+      svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="10" x2="8.01" y2="10"/><line x1="12" y1="10" x2="12.01" y2="10"/><line x1="16" y1="10" x2="16.01" y2="10"/><line x1="8" y1="14" x2="8.01" y2="14"/><line x1="12" y1="14" x2="12.01" y2="14"/><line x1="16" y1="14" x2="16.01" y2="14"/><line x1="8" y1="18" x2="12" y2="18"/><line x1="16" y1="18" x2="16.01" y2="18"/></svg>',
+      formula: 'GDP/người (USD/người) = (Tổng GDP [tỉ USD] × 1.000) / Dân số (triệu người)',
+      unit: 'USD/người',
+      unitTrap: 'Rất dễ nhầm số 0! 1 tỉ USD / 1 triệu người = 1.000 USD/người; 1 tỉ USD / 1 nghìn người = 1.000.000 USD/người.',
+      example: 'Ví dụ minh họa (giả định): GDP = 430 tỉ USD, dân số = 100 triệu người → (430 × 1.000) / 100 = 4.300 USD/người.',
+      inputs: [
+        { label: 'Tổng GDP (tỉ USD)', ph: 'VD: 430', sample: '430' },
+        { label: 'Dân số (triệu người)', ph: 'VD: 100', sample: '100' }
+      ],
+      compute: ([a, b]) => {
+        if (b === 0) return { err: 'Dân số phải khác 0.' };
+        const v = (a * 1000) / b;
+        return { val: v, unit: 'USD/người', steps: `(${a} × 1.000) ÷ ${b} = ${v.toFixed(2).replace('.', ',')} USD/người` };
+      }
+    },
+    {
+      id: 'bien-do-nhiet',
+      name: 'Biên độ nhiệt',
+      cat: 'tu-nhien',
+      catLabel: 'Tự nhiên – Khí hậu',
+      svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/></svg>',
+      formula: 'Biên độ nhiệt năm (°C) = Nhiệt độ tháng cao nhất − Nhiệt độ tháng thấp nhất',
+      unit: '°C',
+      unitTrap: 'Chỉ lấy ĐÚNG 1 tháng cao nhất trừ 1 tháng thấp nhất trong bảng 12 tháng (không lấy tháng 7 trừ tháng 1 một cách máy móc vì Nam Bộ nóng nhất thường vào tháng 4).',
+      example: 'Ví dụ minh họa (giả định): Tháng cao nhất 29,5°C, tháng thấp nhất 16,5°C → Biên độ nhiệt = 29,5 − 16,5 = 13,0°C.',
+      inputs: [
+        { label: 'Nhiệt độ tháng cao nhất (°C)', ph: 'VD: 29,5', sample: '29.5' },
+        { label: 'Nhiệt độ tháng thấp nhất (°C)', ph: 'VD: 16,5', sample: '16.5' }
+      ],
+      compute: ([a, b]) => {
+        const v = a - b;
+        return { val: v, unit: '°C', steps: `${a} − ${b} = ${v.toFixed(2).replace('.', ',')} °C` };
+      }
+    },
+    {
+      id: 'can-bang-am',
+      name: 'Cân bằng ẩm',
+      cat: 'tu-nhien',
+      catLabel: 'Tự nhiên – Khí hậu',
+      svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M8 19v2"/><path d="M12 17v4"/><path d="M16 19v2"/></svg>',
+      formula: 'Cân bằng ẩm (mm) = Lượng mưa (mm) − Lượng bốc hơi (mm)',
+      unit: 'mm',
+      unitTrap: 'Cân bằng ẩm > 0 → khí hậu ẩm; < 0 → khí hậu khô hạn. Nếu đề cho bảng lượng mưa 12 tháng, phải cộng tổng 12 tháng trước khi trừ lượng bốc hơi năm.',
+      example: 'Ví dụ minh họa (giả định): Lượng mưa năm 1.850 mm, lượng bốc hơi 980 mm → Cân bằng ẩm = 1.850 − 980 = +870 mm.',
+      inputs: [
+        { label: 'Lượng mưa (mm)', ph: 'VD: 1850', sample: '1850' },
+        { label: 'Lượng bốc hơi (mm)', ph: 'VD: 980', sample: '980' }
+      ],
+      compute: ([a, b]) => {
+        const v = a - b;
+        return { val: v, unit: 'mm', steps: `${a} − ${b} = ${v.toFixed(1).replace('.', ',')} mm` };
+      }
+    },
+    {
+      id: 'cu-li-van-chuyen',
+      name: 'Cự li vận chuyển',
+      cat: 'giao-thong',
+      catLabel: 'Giao thông – So sánh',
+      svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></svg>',
+      formula: 'Cự li vận chuyển TB (km) = Khối lượng luân chuyển / Khối lượng vận chuyển',
+      unit: 'km',
+      unitTrap: 'Kiểm tra hệ số "triệu" và "nghìn": (triệu tấn.km / nghìn tấn) → nhân 1.000; (tỉ tấn.km / triệu tấn) → nhân 1.000.',
+      example: 'Ví dụ minh họa (giả định): Luân chuyển 120.000 triệu tấn.km, vận chuyển 800 triệu tấn → 120.000 / 800 = 150 km.',
+      inputs: [
+        { label: 'Khối lượng luân chuyển (tấn.km / người.km)', ph: 'VD: 120000', sample: '120000' },
+        { label: 'Khối lượng vận chuyển (tấn / người)', ph: 'VD: 800', sample: '800' }
+      ],
+      compute: ([a, b]) => {
+        if (b === 0) return { err: 'Khối lượng vận chuyển phải khác 0.' };
+        const v = a / b;
+        return { val: v, unit: 'km', steps: `${a} ÷ ${b} = ${v.toFixed(2).replace('.', ',')} km` };
+      }
+    },
+    {
+      id: 'so-sanh-so-lieu',
+      name: 'So sánh số liệu',
+      cat: 'giao-thong',
+      catLabel: 'Giao thông – So sánh',
+      svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/><line x1="2" y1="20" x2="22" y2="20"/></svg>',
+      formula: 'Tăng thêm = B − A  |  Gấp (lần) = B / A  |  Tăng (%) = ((B − A) / A) × 100',
+      unit: 'đơn vị gốc / lần / %',
+      unitTrap: 'Đọc thật kỹ từ khóa đề hỏi: "tăng thêm bao nhiêu" (lấy hiệu B − A), "gấp bao nhiêu lần" (lấy thương B / A), hay "tăng thêm bao nhiêu %" (lấy (B − A)/A × 100).',
+      example: 'Ví dụ minh họa (giả định): Giá trị tăng từ A = 40 lên B = 100 → tăng thêm 60; gấp 2,5 lần; tăng thêm 150%.',
+      inputs: [
+        { label: 'Giá trị ban đầu (A)', ph: 'VD: 40', sample: '40' },
+        { label: 'Giá trị sau / cần so sánh (B)', ph: 'VD: 100', sample: '100' }
+      ],
+      compute: ([a, b]) => {
+        if (a === 0) return { err: 'Giá trị ban đầu (A) phải khác 0 để tính số lần & %.' };
+        const diff = b - a;
+        const times = b / a;
+        const pct = ((b - a) / a) * 100;
+        return {
+          val: times,
+          unit: 'lần',
+          steps: `Chênh lệch (B − A): ${diff.toFixed(2).replace('.', ',')} · Gấp (B ÷ A): ${times.toFixed(2).replace('.', ',')} lần · Thay đổi (%): ${pct.toFixed(1).replace('.', ',')}%`
+        };
+      }
+    },
+    {
+      id: 'gia-tang-tu-nhien',
+      name: 'Gia tăng dân số tự nhiên',
+      cat: 'kinh-te',
+      catLabel: 'Kinh tế – Dân cư',
+      svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>',
+      formula: 'Tg (%) = (Tỉ suất sinh thô [‰] − Tỉ suất tử thô [‰]) / 10',
+      unit: '%',
+      unitTrap: 'Đề luôn cho tỉ suất sinh (S) và tỉ suất tử (T) theo đơn vị phần nghìn (‰), nhưng hỏi tỉ suất gia tăng tự nhiên theo phần trăm (%) → NHỚ CHIA CHO 10!',
+      example: 'Ví dụ minh họa (giả định): Sinh 15,2‰, Tử 6,1‰ → Tg = (15,2 − 6,1) / 10 = 0,91%.',
+      inputs: [
+        { label: 'Tỉ suất sinh thô (‰)', ph: 'VD: 15,2', sample: '15.2' },
+        { label: 'Tỉ suất tử thô (‰)', ph: 'VD: 6,1', sample: '6.1' }
+      ],
+      compute: ([a, b]) => {
+        const v = (a - b) / 10;
+        return { val: v, unit: '%', steps: `(${a} − ${b}) ÷ 10 = ${v.toFixed(2).replace('.', ',')}%` };
+      }
+    },
+    {
+      id: 'binh-quan-luong-thuc',
+      name: 'Bình quân lương thực / người',
+      cat: 'nong-lam',
+      catLabel: 'Nông – Lâm nghiệp',
+      svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22V8"/><path d="M5 12H2a10 10 0 0 0 20 0h-3"/><path d="M8 5.2A4 4 0 0 1 12 2a4 4 0 0 1 4 3.2"/><path d="M8 9.2A4 4 0 0 1 12 6a4 4 0 0 1 4 3.2"/></svg>',
+      formula: 'Bình quân LT (kg/người) = (Sản lượng [tấn] × 1.000) / Dân số (người)',
+      unit: 'kg/người',
+      unitTrap: '1 tấn = 1.000 kg. Nếu Sản lượng (triệu tấn) và Dân số (triệu người) → triệt tiêu "triệu", chỉ cần lấy (Sản lượng × 1.000) / Dân số.',
+      example: 'Ví dụ minh họa (giả định): Sản lượng 45 triệu tấn, dân số 100 triệu người → (45 × 1.000) / 100 = 450 kg/người.',
+      inputs: [
+        { label: 'Sản lượng lương thực (triệu tấn)', ph: 'VD: 45', sample: '45' },
+        { label: 'Dân số (triệu người)', ph: 'VD: 100', sample: '100' }
+      ],
+      compute: ([a, b]) => {
+        if (b === 0) return { err: 'Dân số phải khác 0.' };
+        const v = (a * 1000) / b;
+        return { val: v, unit: 'kg/người', steps: `(${a} × 1.000) ÷ ${b} = ${v.toFixed(1).replace('.', ',')} kg/người` };
+      }
+    },
+    {
+      id: 'do-che-phu-rung',
+      name: 'Độ che phủ rừng',
+      cat: 'nong-lam',
+      catLabel: 'Nông – Lâm nghiệp',
+      svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m17 14 3 3.3a1 1 0 0 1-.7 1.7H4.7a1 1 0 0 1-.7-1.7L7 14h-.3a1 1 0 0 1-.7-1.7L9 9h-.2A1 1 0 0 1 8 7.3L12 3l4 4.3a1 1 0 0 1-.8 1.7H15l3 3.3a1 1 0 0 1-.7 1.7H17Z"/><path d="M12 22v-3"/></svg>',
+      formula: 'Độ che phủ rừng (%) = (Tổng diện tích rừng / Tổng diện tích đất tự nhiên) × 100',
+      unit: '%',
+      unitTrap: '1 km² = 100 ha. Nếu đề cho diện tích rừng (nghìn ha) và diện tích tự nhiên (km²) → đổi km² sang ha (× 100) hoặc đổi ha sang km² (÷ 100) để cùng đơn vị.',
+      example: 'Ví dụ minh họa (giả định): Diện tích rừng 14,7 triệu ha trên tổng 33,1 triệu ha → (14,7 / 33,1) × 100 ≈ 44,4%.',
+      inputs: [
+        { label: 'Diện tích rừng (cùng đơn vị)', ph: 'VD: 14,7', sample: '14.7' },
+        { label: 'Tổng diện tích tự nhiên', ph: 'VD: 33,1', sample: '33.1' }
+      ],
+      compute: ([a, b]) => {
+        if (b === 0) return { err: 'Tổng diện tích phải khác 0.' };
+        const v = (a / b) * 100;
+        return { val: v, unit: '%', steps: `(${a} ÷ ${b}) × 100 = ${v.toFixed(2).replace('.', ',')}%` };
+      }
+    },
+    {
+      id: 'nhiet-do-dai-cao',
+      name: 'Nhiệt độ theo đai cao',
+      cat: 'tu-nhien',
+      catLabel: 'Tự nhiên – Khí hậu',
+      svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 3 4 8 5-5 5 15H2L8 3z"/></svg>',
+      formula: 'Lên cao 100m giảm 0,6°C (sườn ẩm)  |  Xuống 100m tăng 1,0°C (sườn phơn khô)',
+      unit: '°C',
+      unitTrap: 'Tính chênh lệch độ cao Δh = h_đỉnh − h_chân. Sườn đón gió ẩm: T_đỉnh = T_chân − (Δh / 100) × 0,6. Sườn khuất gió: T_chân_sau = T_đỉnh + (Δh / 100) × 1,0.',
+      example: 'Ví dụ minh họa (giả định): Chân núi (0m) nhiệt độ 26°C, đỉnh núi cao 2.000m (sườn ẩm) → T_đỉnh = 26 − (2.000/100)×0,6 = 14°C.',
+      inputs: [
+        { label: 'Nhiệt độ chân núi (°C)', ph: 'VD: 26', sample: '26' },
+        { label: 'Độ cao chênh lệch Δh (m)', ph: 'VD: 2000', sample: '2000' }
+      ],
+      compute: ([t0, dh]) => {
+        const tPeak = t0 - (dh / 100) * 0.6;
+        const tLee = tPeak + (dh / 100) * 1.0;
+        return {
+          val: tPeak,
+          unit: '°C (tại đỉnh)',
+          steps: `Tại đỉnh (sườn ẩm −0,6°C/100m): ${t0} − (${dh}÷100)×0,6 = ${tPeak.toFixed(1).replace('.', ',')}°C · Chân sườn khuất gió (+1,0°C/100m): ${tLee.toFixed(1).replace('.', ',')}°C`
+        };
+      }
+    }
+  ];
+
+  function renderSaFormulaLibrary() {
+    const grid = $('#saFormulaGrid');
+    const detail = $('#saFormulaDetailBox');
+    if (!grid || !detail) return;
+
+    const cat = ui.saFormulaCat || 'all';
+    const q = stripAccents(ui.saFormulaSearch || '');
+    $$('#saFormulaCatTabs .cat-mini').forEach((b) => b.classList.toggle('active', b.dataset.fcat === cat));
+
+    const items = GEO_FORMULA_LIBRARY.filter((f) => {
+      if (cat !== 'all' && f.cat !== cat) return false;
+      if (!q) return true;
+      return stripAccents(f.name + ' ' + f.formula + ' ' + f.catLabel + ' ' + f.unitTrap).includes(q);
+    });
+
+    if (!items.length) {
+      grid.innerHTML = '<div class="muted small" style="grid-column:1/-1;padding:10px 2px;">Không tìm thấy công thức khớp từ khóa.</div>';
+      detail.innerHTML = '';
+      return;
+    }
+
+    if (!ui.saFormulaActiveId || !items.some((f) => f.id === ui.saFormulaActiveId)) {
+      ui.saFormulaActiveId = items[0].id;
+    }
+
+    grid.innerHTML = items
+      .map(
+        (f) => `
+        <button type="button" class="sa-formula-pill ${f.id === ui.saFormulaActiveId ? 'active' : ''}" data-fid="${esc(f.id)}">
+          <span class="sa-fp-ico" aria-hidden="true">${f.svg}</span>
+          <span class="sa-fp-name">${esc(f.name)}</span>
+          <span class="sa-fp-tag">${esc(f.unit)}</span>
+        </button>`
+      )
+      .join('');
+
+    $$('[data-fid]', grid).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ui.saFormulaActiveId = btn.dataset.fid;
+        renderSaFormulaLibrary();
+      });
+    });
+
+    const cur = items.find((f) => f.id === ui.saFormulaActiveId) || items[0];
+    detail.innerHTML = `
+      <div class="sa-fd-top">
+        <div class="sa-fd-title-wrap">
+          <span class="sa-fp-ico is-lg" aria-hidden="true">${cur.svg}</span>
+          <div>
+            <span class="pill-soft grade-pill-10" style="margin-bottom:4px;">${esc(cur.catLabel)} · Đơn vị: ${esc(cur.unit)}</span>
+            <h3>${esc(cur.name)}</h3>
+          </div>
+        </div>
+      </div>
+
+      <div class="sa-fd-formula-box">
+        <span class="sa-fd-flabel">CÔNG THỨC CHUẨN</span>
+        <div class="sa-fd-fexpr">${esc(cur.formula)}</div>
+      </div>
+
+      <div class="sa-fd-cols">
+        <div class="sa-fd-info">
+          <div class="sa-fd-tip">
+            <strong>⚠️ Lưu ý đổi đơn vị &amp; tránh bẫy đề:</strong>
+            <p>${esc(cur.unitTrap)}</p>
+          </div>
+          <div class="sa-fd-example">
+            <strong>💡 ${esc(cur.example.split(':')[0])}:</strong>
+            <p>${esc(cur.example.split(':').slice(1).join(':').trim())}</p>
+          </div>
+        </div>
+
+        <div class="sa-fd-calc">
+          <div class="sa-fd-calc-head">
+            <strong>🧮 Tính thử ngay công thức này</strong>
+            <button type="button" class="text-btn" id="saFormulaFillSampleBtn">Điền số mẫu</button>
+          </div>
+          <div class="sa-fd-inputs">
+            ${cur.inputs
+              .map(
+                (inp, idx) => `
+                <div class="control-group">
+                  <label for="saFInp${idx}">${esc(inp.label)}</label>
+                  <input type="text" inputmode="decimal" id="saFInp${idx}" class="text-input" placeholder="${esc(inp.ph)}" />
+                </div>`
+              )
+              .join('')}
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="saFormulaComputeBtn" style="width:100%;margin-top:8px;">▶ Tính kết quả &amp; Quy đổi 4 ô phiếu thi</button>
+          <div class="sa-fd-calc-out" id="saFormulaCalcOut">Nhập số liệu hoặc bấm <strong>Điền số mẫu</strong> để xem phép tính từng bước.</div>
+        </div>
+      </div>`;
+
+    const runCalc = () => {
+      const out = $('#saFormulaCalcOut');
+      if (!out) return;
+      const vals = cur.inputs.map((_, idx) => {
+        const raw = String($(`#saFInp${idx}`)?.value || '').trim().replace(/\s+/g, '').replace(',', '.');
+        return { raw, num: Number(raw) };
+      });
+      if (vals.some((x) => !x.raw || Number.isNaN(x.num))) {
+        out.innerHTML = '<span style="color:#dc2626;font-weight:700;">⚠️ Vui lòng nhập đầy đủ giá trị số hợp lệ (chấp nhận cả dấu phẩy và dấu chấm).</span>';
+        return;
+      }
+      const res = cur.compute(vals.map((x) => x.num));
+      if (res.err) {
+        out.innerHTML = `<span style="color:#dc2626;font-weight:700;">⚠️ ${esc(res.err)}</span>`;
+        return;
+      }
+      const r1 = String(Number(res.val.toFixed(1))).replace('.', ',');
+      const r0 = String(Math.round(res.val));
+      out.innerHTML = `
+        <div><strong>Phép tính:</strong> ${esc(res.steps)}</div>
+        <div class="small muted" style="margin-top:5px;">Tô phiếu thi (tối đa 4 kí tự): làm tròn 1 chữ số TP <code>${esc(r1)}</code> · làm tròn hàng đơn vị <code>${esc(r0)}</code></div>`;
+    };
+
+    $('#saFormulaComputeBtn')?.addEventListener('click', runCalc);
+    $('#saFormulaFillSampleBtn')?.addEventListener('click', () => {
+      cur.inputs.forEach((inp, idx) => {
+        const el = $(`#saFInp${idx}`);
+        if (el) el.value = inp.sample;
+      });
+      runCalc();
+    });
+  }
+
   function renderShortAnswer() {
+    renderSaFormulaLibrary();
     $$('#saCategoryTabs .tab-pill').forEach((b) => b.classList.toggle('active', b.dataset.cat === ui.saCategory));
     const saGrade = ui.saGrade || 'all';
     $$('#saGradeTabs .cat-mini').forEach((b) => b.classList.toggle('active', b.dataset.sagrade === saGrade));
@@ -7227,12 +7650,29 @@
       });
     });
 
-    // V2.0: Lọc khối 10/11/12 cho Trả lời ngắn & Geo Calculator
+    // V2.0: Lọc khối 10/11/12 & Thư viện công thức Địa lí cho Trả lời ngắn
     $$('#saGradeTabs .cat-mini').forEach((btn) => {
       btn.addEventListener('click', () => {
         ui.saGrade = btn.dataset.sagrade;
         renderShortAnswer();
       });
+    });
+    $$('#saFormulaCatTabs .cat-mini').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ui.saFormulaCat = btn.dataset.fcat;
+        renderSaFormulaLibrary();
+      });
+    });
+    $('#saFormulaSearch')?.addEventListener('input', (e) => {
+      ui.saFormulaSearch = e.target.value;
+      renderSaFormulaLibrary();
+    });
+    $('#saFormulaToggleBtn')?.addEventListener('click', () => {
+      const body = $('#saFormulaLibBody');
+      const btn = $('#saFormulaToggleBtn');
+      if (!body || !btn) return;
+      const collapsed = body.classList.toggle('hidden');
+      btn.textContent = collapsed ? '▼ Mở rộng thư viện' : '▲ Thu gọn';
     });
     $('#geoCalcFormulaSelect')?.addEventListener('change', updateGeoCalcLabels);
     $('#geoCalcRunBtn')?.addEventListener('click', runGeoCalculator);

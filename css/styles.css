@@ -10387,3 +10387,268 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+/* ==================== THƯ VIỆN CÔNG THỨC ĐỊA LÍ ĐẦY ĐỦ (TRẢ LỜI NGẮN) ==================== */
+.sa-formula-lib-card {
+  margin-bottom: 18px;
+  padding: 20px 22px !important;
+  border: 1.5px solid #dbe7e3 !important;
+  background: #ffffff;
+}
+
+.sa-flib-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.sa-flib-eyebrow {
+  display: inline-block;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #047868;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  padding: 3px 10px;
+  border-radius: 999px;
+  margin-bottom: 6px;
+}
+
+.sa-flib-head h2 {
+  margin: 0 0 4px;
+  font-size: 1.18rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.sa-flib-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sa-flib-search {
+  width: 245px;
+  height: 36px;
+  font-size: 0.85rem;
+}
+
+.sa-flib-cats {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.sa-formula-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  margin-bottom: 16px;
+}
+
+.sa-formula-pill {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 16px;
+  border-radius: 14px;
+  border: 1.5px solid #e2e8f0;
+  background: #ffffff;
+  color: #0f172a;
+  font-family: inherit;
+  font-size: 0.94rem;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease, transform 0.12s ease;
+}
+
+.sa-formula-pill:hover {
+  border-color: #14b8a6;
+  background: #f4fbf9;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(4, 120, 104, 0.08);
+}
+
+.sa-formula-pill.active {
+  border-color: #047868;
+  background: linear-gradient(135deg, #ecfdf5, #f0fdfa);
+  box-shadow: 0 0 0 3px rgba(4, 120, 104, 0.12);
+}
+
+.sa-fp-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  color: #047868;
+  flex-shrink: 0;
+}
+
+.sa-fp-ico svg {
+  width: 21px;
+  height: 21px;
+}
+
+.sa-fp-ico.is-lg {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: #ecfdf5;
+  border: 1.5px solid #a7f3d0;
+}
+
+.sa-fp-ico.is-lg svg {
+  width: 24px;
+  height: 24px;
+}
+
+.sa-fp-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.sa-fp-tag {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #0f766e;
+  background: #f0fdfa;
+  border: 1px solid #ccfbf1;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.sa-formula-detail {
+  background: #f8fafc;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 16px;
+  padding: 16px 18px;
+}
+
+.sa-fd-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.sa-fd-title-wrap h3 {
+  margin: 0;
+  font-size: 1.08rem;
+  color: #0f172a;
+}
+
+.sa-fd-formula-box {
+  background: linear-gradient(135deg, #067363, #0b8a77);
+  color: #ffffff;
+  border-radius: 13px;
+  padding: 13px 16px;
+  margin-bottom: 14px;
+}
+
+.sa-fd-flabel {
+  display: inline-block;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  opacity: 0.88;
+  margin-bottom: 4px;
+}
+
+.sa-fd-fexpr {
+  font-size: 1.02rem;
+  font-weight: 800;
+  line-height: 1.45;
+  letter-spacing: 0.01em;
+}
+
+.sa-fd-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 14px;
+}
+
+.sa-fd-info {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sa-fd-tip {
+  background: #fffbeb;
+  border: 1.5px solid #fde68a;
+  border-radius: 12px;
+  padding: 11px 13px;
+  font-size: 0.86rem;
+  color: #78350f;
+}
+
+.sa-fd-tip p,
+.sa-fd-example p {
+  margin: 4px 0 0;
+  line-height: 1.5;
+}
+
+.sa-fd-example {
+  background: #ffffff;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 11px 13px;
+  font-size: 0.86rem;
+  color: #1e293b;
+}
+
+.sa-fd-calc {
+  background: #ffffff;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+
+.sa-fd-calc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 0.88rem;
+}
+
+.sa-fd-inputs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.sa-fd-calc-out {
+  margin-top: 10px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: #f0fdfa;
+  border: 1px solid #99f6e4;
+  font-size: 0.84rem;
+  color: #0f172a;
+  line-height: 1.45;
+}
+
+@media (max-width: 820px) {
+  .sa-formula-grid,
+  .sa-fd-cols,
+  .sa-fd-inputs {
+    grid-template-columns: 1fr;
+  }
+
+  .sa-flib-search {
+    width: 100%;
+  }
+}
