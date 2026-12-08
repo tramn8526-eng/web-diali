@@ -9737,6 +9737,39 @@
     });
   }
 
+  function gradebookRankLabel(avg) {
+    if (avg === null || avg === undefined || Number.isNaN(Number(avg))) return '';
+    const v = Number(avg);
+    if (v >= 8.0) return 'Tốt';
+    if (v >= 6.5) return 'Khá';
+    if (v >= 5.0) return 'Đạt';
+    return 'Chưa đạt';
+  }
+
+  function computeGradebookClassStats(students) {
+    let scored = 0;
+    let tot = 0;
+    let kha = 0;
+    let dat = 0;
+    let chuadat = 0;
+    let sumAvg = 0;
+    (students || []).forEach((s) => {
+      const avg = calcGradebookAvg(Store.getGradebookRow(s));
+      if (avg !== null) {
+        scored++;
+        sumAvg += avg;
+        if (avg >= 8.0) tot++;
+        else if (avg >= 6.5) kha++;
+        else if (avg >= 5.0) dat++;
+        else chuadat++;
+      }
+    });
+    const passCount = tot + kha + dat;
+    const passPct = scored ? ((passCount / scored) * 100).toFixed(1) : '0.0';
+    const classAvg = scored ? (sumAvg / scored).toFixed(2) : '—';
+    return { total: (students || []).length, scored, tot, kha, dat, chuadat, passCount, passPct, classAvg };
+  }
+
   function exportGradebookExcel() {
     const st = Store.getState();
     const cls = ui.gbClass || 'all';
@@ -9744,27 +9777,66 @@
     if (!students.length) return toast('Lớp hiện tại chưa có học sinh để tải sổ điểm.', 'warn');
 
     const cols = Store.GRADEBOOK_COLS;
+    const txCols = cols.filter((c) => c.key.startsWith('tx'));
     const today = Store.getToday();
-    const title = cls === 'all' ? 'SỔ ĐIỂM MÔN ĐỊA LÍ THPT — TẤT CẢ CÁC LỚP' : `SỔ ĐIỂM MÔN ĐỊA LÍ — LỚP ${cls}`;
-    const filename = `So_Diem_${cls === 'all' ? 'Tat_ca_lop' : 'Lop_' + cls}_${today}.xls`;
+    const [yyyy, mm, dd] = today.split('-');
+    const stats = computeGradebookClassStats(students);
+    const isAll = cls === 'all';
+    const totalTableCols = (isAll ? 3 : 2) + cols.length + 2; // STT, Họ tên, [Lớp], 7 cột điểm, ĐTB, Ghi chú
+    const leftSpan = Math.floor(totalTableCols / 2);
+    const rightSpan = totalTableCols - leftSpan;
+    const title = isAll ? 'SỔ GHI ĐIỂM MÔN ĐỊA LÍ THPT — TẤT CẢ CÁC LỚP' : `SỔ GHI ĐIỂM MÔN ĐỊA LÍ — LỚP ${cls}`;
+    const filename = `So_Diem_DiaLi_${isAll ? 'Tat_ca_lop' : 'Lop_' + cls}_${today}.xls`;
 
     const html = `
-      <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">
-      <head><meta charset="UTF-8"/></head>
+      <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+      <head>
+        <meta charset="UTF-8"/>
+        <!--[if gte mso 9]><xml>
+          <x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet>
+            <x:Name>${isAll ? 'So_Diem_Tong_Hop' : 'Lop_' + esc(cls)}</x:Name>
+            <x:WorksheetOptions>
+              <x:FitToPage/>
+              <x:Print><x:FitWidth>1</x:FitWidth><x:FitHeight>0</x:FitHeight><x:ValidPrinterInfo/></x:Print>
+            </x:WorksheetOptions>
+          </x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook>
+        </xml><![endif]-->
+        <style>
+          body { font-family: "Times New Roman", Times, serif; font-size: 12pt; color: #000000; }
+          table.gb-xls { border-collapse: collapse; width: 100%; font-family: "Times New Roman", Times, serif; font-size: 11.5pt; }
+          table.gb-xls th, table.gb-xls td { border: 1px solid #334155; padding: 5px 6px; vertical-align: middle; }
+          .no-b td { border: none !important; padding: 2px 4px !important; }
+        </style>
+      </head>
       <body>
-        <h3 style="font-family:Arial,sans-serif;color:#14532d;">${esc(title)}</h3>
-        <p style="font-family:Arial,sans-serif;font-size:12px;">GV: Nguyễn Thị Ngọc Trâm · Ngày xuất: ${formatDateVN(today)} · Sĩ số: ${students.length} học sinh</p>
-        <table border="1" style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:12px;">
+        <table class="no-b" style="width:100%;font-family:'Times New Roman',serif;">
+          <tr>
+            <td colspan="${totalTableCols}" style="text-align:center;font-size:15pt;font-weight:bold;color:#0f172a;">
+              ${esc(title)}
+            </td>
+          </tr>
+          <tr>
+            <td colspan="${totalTableCols}" style="text-align:center;font-size:11pt;font-style:italic;">
+              Năm học: 2026 – 2027 · Giáo viên giảng dạy: Nguyễn Thị Ngọc Trâm · Sĩ số: ${stats.total} HS (Đã có điểm: ${stats.scored} HS)
+            </td>
+          </tr>
+          <tr><td colspan="${totalTableCols}" style="height:8px;"></td></tr>
+        </table>
+
+        <table class="gb-xls">
           <thead>
-            <tr style="background:#1e6b48;color:#ffffff;font-weight:bold;text-align:center;">
-              <th rowspan="2" style="padding:6px;">STT</th>
-              <th rowspan="2" style="padding:6px;">HỌ VÀ TÊN</th>
-              <th rowspan="2" style="padding:6px;">LỚP</th>
-              <th colspan="${cols.length}" style="padding:6px;background:#ea580c;">ĐIỂM SỐ</th>
-              <th rowspan="2" style="padding:6px;background:#0f766e;">ĐTB</th>
+            <tr style="background:#e2e8f0;color:#0f172a;font-weight:bold;text-align:center;">
+              <th rowspan="2" style="width:40px;">STT</th>
+              <th rowspan="2" style="width:230px;text-align:left;padding-left:10px;">HỌ VÀ TÊN</th>
+              ${isAll ? '<th rowspan="2" style="width:62px;">Lớp</th>' : ''}
+              <th colspan="${txCols.length}">ĐIỂM ĐÁNH GIÁ THƯỜNG XUYÊN (HS 1)</th>
+              <th rowspan="2" style="width:58px;">GIỮA KÌ<br/>(HS 2)</th>
+              <th rowspan="2" style="width:58px;">CUỐI KÌ<br/>(HS 3)</th>
+              <th rowspan="2" style="width:58px;background:#dbeafe;">ĐTB<br/>MÔN</th>
+              <th rowspan="2" style="width:105px;">GHI CHÚ</th>
             </tr>
-            <tr style="background:#ffedd5;color:#7c2d12;font-weight:bold;text-align:center;">
-              ${cols.map((c) => `<th style="padding:6px;">${esc(c.label)}</th>`).join('')}
+            <tr style="background:#f1f5f9;color:#0f172a;font-weight:bold;text-align:center;">
+              ${txCols.map((c) => `<th style="width:48px;">${esc(c.label)}</th>`).join('')}
             </tr>
           </thead>
           <tbody>
@@ -9772,22 +9844,74 @@
               .map((s, idx) => {
                 const row = Store.getGradebookRow(s);
                 const avg = calcGradebookAvg(row);
+                const avgColor = avg === null ? '#000000' : avg >= 8 ? '#047857' : avg < 5 ? '#dc2626' : '#0f172a';
                 return `
                   <tr>
                     <td style="text-align:center;mso-number-format:'\\@';">${esc(s.stt || String(idx + 1).padStart(2, '0'))}</td>
-                    <td style="padding:4px 8px;">${esc(s.name)}</td>
-                    <td style="text-align:center;">${esc(s.className)}</td>
+                    <td style="padding:4px 10px;text-align:left;white-space:nowrap;">${esc(s.name)}</td>
+                    ${isAll ? `<td style="text-align:center;">${esc(s.className)}</td>` : ''}
                     ${cols
                       .map((c) => {
                         const v = row[c.key];
-                        return `<td style="text-align:center;">${v !== '' && v !== null && v !== undefined ? esc(String(v)) : ''}</td>`;
+                        const hasV = v !== '' && v !== null && v !== undefined;
+                        const cColor = hasV && Number(v) < 5 ? '#dc2626' : '#000000';
+                        return `<td style="text-align:center;color:${cColor};">${hasV ? esc(String(v)) : ''}</td>`;
                       })
                       .join('')}
-                    <td style="text-align:center;font-weight:bold;">${avg !== null ? avg.toFixed(1) : ''}</td>
+                    <td style="text-align:center;font-weight:bold;color:${avgColor};background:#f8fafc;">${avg !== null ? avg.toFixed(1) : ''}</td>
+                    <td></td>
                   </tr>`;
               })
               .join('')}
           </tbody>
+        </table>
+
+        <br/>
+        <table class="gb-xls" style="font-size:11pt;">
+          <tr style="background:#f8fafc;font-weight:bold;text-align:center;">
+            <td>Sĩ số</td>
+            <td>Đã có điểm</td>
+            <td>Tốt (≥ 8,0)</td>
+            <td>Khá (6,5 – 7,9)</td>
+            <td>Đạt (5,0 – 6,4)</td>
+            <td>Chưa đạt (&lt; 5,0)</td>
+            <td>Tỉ lệ đạt (≥ 5,0)</td>
+            <td>ĐTB cả lớp</td>
+          </tr>
+          <tr style="text-align:center;">
+            <td><strong>${stats.total}</strong></td>
+            <td><strong>${stats.scored}</strong></td>
+            <td>${stats.tot}</td>
+            <td>${stats.kha}</td>
+            <td>${stats.dat}</td>
+            <td style="color:${stats.chuadat > 0 ? '#dc2626' : '#000'};">${stats.chuadat}</td>
+            <td><strong>${stats.passPct}%</strong></td>
+            <td><strong>${stats.classAvg}</strong></td>
+          </tr>
+        </table>
+
+        <br/>
+        <table class="no-b" style="width:100%;font-family:'Times New Roman',serif;font-size:11.5pt;">
+          <tr>
+            <td colspan="${leftSpan}"></td>
+            <td colspan="${rightSpan}" style="text-align:center;font-style:italic;white-space:nowrap;">
+              TP. Hồ Chí Minh, ngày ${esc(dd || '__')} tháng ${esc(mm || '__')} năm ${esc(yyyy || '2026')}
+            </td>
+          </tr>
+          <tr>
+            <td colspan="${leftSpan}" style="text-align:center;vertical-align:top;white-space:nowrap;">
+              <strong>XÁC NHẬN CỦA TỔ TRƯỞNG CHUYÊN MÔN</strong><br/>
+              <em>(Ký và ghi rõ họ tên)</em>
+              <br/><br/><br/><br/>
+              ........................................................
+            </td>
+            <td colspan="${rightSpan}" style="text-align:center;vertical-align:top;white-space:nowrap;">
+              <strong>GIÁO VIÊN BỘ MÔN</strong><br/>
+              <em>(Ký và ghi rõ họ tên)</em>
+              <br/><br/><br/><br/>
+              <strong>Nguyễn Thị Ngọc Trâm</strong>
+            </td>
+          </tr>
         </table>
       </body></html>`;
 
@@ -9798,7 +9922,106 @@
     a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
-    toast(`⬇️ Đã tải Sổ điểm: ${filename}`, 'success');
+    toast(`📥 Đã tải Sổ điểm Excel chuẩn in ấn: ${filename}`, 'success');
+  }
+
+  function openGradebookPdfReport() {
+    const st = Store.getState();
+    const cls = ui.gbClass || 'all';
+    const students = (st.students || []).filter((s) => cls === 'all' || s.className === cls);
+    if (!students.length) return toast('Lớp hiện tại chưa có học sinh để xuất Sổ điểm PDF.', 'warn');
+
+    const modal = $('#pdfReportModal');
+    const sheet = $('#pdfReportSheet');
+    if (!modal || !sheet) return;
+
+    const cols = Store.GRADEBOOK_COLS;
+    const txCols = cols.filter((c) => c.key.startsWith('tx'));
+    const today = Store.getToday();
+    const [yyyy, mm, dd] = today.split('-');
+    const stats = computeGradebookClassStats(students);
+    const isAll = cls === 'all';
+    const title = isAll ? 'SỔ GHI ĐIỂM MÔN ĐỊA LÍ THPT — TẤT CẢ CÁC LỚP' : `SỔ GHI ĐIỂM MÔN ĐỊA LÍ — LỚP ${cls}`;
+
+    sheet.innerHTML = `
+      <div class="gb-pdf-official">
+        <div class="gb-pdf-title-block" style="margin-top:0;">
+          <h2>${esc(title)}</h2>
+          <p>Năm học: <strong>2026 – 2027</strong> · Giáo viên giảng dạy: <strong>Nguyễn Thị Ngọc Trâm</strong> · Sĩ số: <strong>${stats.total} học sinh</strong></p>
+        </div>
+
+        <div class="gb-pdf-kpi-strip">
+          <div><span>Sĩ số lớp</span><strong>${stats.total} HS</strong></div>
+          <div><span>Đã có điểm</span><strong>${stats.scored} HS</strong></div>
+          <div><span>Tốt (≥ 8,0)</span><strong style="color:#047857;">${stats.tot}</strong></div>
+          <div><span>Khá (6,5–7,9)</span><strong style="color:#1d4ed8;">${stats.kha}</strong></div>
+          <div><span>Đạt (5,0–6,4)</span><strong>${stats.dat}</strong></div>
+          <div><span>Chưa đạt (&lt; 5,0)</span><strong style="color:#dc2626;">${stats.chuadat}</strong></div>
+          <div><span>Tỉ lệ đạt</span><strong style="color:#047857;">${stats.passPct}%</strong></div>
+          <div><span>ĐTB lớp</span><strong>${stats.classAvg}</strong></div>
+        </div>
+
+        <table class="gb-pdf-table">
+          <thead>
+            <tr>
+              <th rowspan="2" style="width:36px;">STT</th>
+              <th rowspan="2" class="text-left" style="min-width:195px;padding-left:10px;">HỌ VÀ TÊN</th>
+              ${isAll ? '<th rowspan="2" style="width:52px;">Lớp</th>' : ''}
+              <th colspan="${txCols.length}">ĐIỂM THƯỜNG XUYÊN (HS 1)</th>
+              <th rowspan="2" style="width:46px;">GK<br/><small>(HS2)</small></th>
+              <th rowspan="2" style="width:46px;">CK<br/><small>(HS3)</small></th>
+              <th rowspan="2" style="width:48px;">ĐTB</th>
+              <th rowspan="2" style="width:88px;">Ghi chú</th>
+            </tr>
+            <tr>
+              ${txCols.map((c) => `<th style="width:42px;">${esc(c.label)}</th>`).join('')}
+            </tr>
+          </thead>
+          <tbody>
+            ${students
+              .map((s, idx) => {
+                const row = Store.getGradebookRow(s);
+                const avg = calcGradebookAvg(row);
+                const avgCls = avg === null ? '' : avg >= 8 ? 'is-good' : avg < 5 ? 'is-low' : '';
+                return `
+                  <tr>
+                    <td>${esc(s.stt || String(idx + 1).padStart(2, '0'))}</td>
+                    <td class="text-left" style="padding-left:10px;white-space:nowrap;"><strong>${esc(s.name)}</strong></td>
+                    ${isAll ? `<td>${esc(s.className)}</td>` : ''}
+                    ${cols
+                      .map((c) => {
+                        const v = row[c.key];
+                        const hasV = v !== '' && v !== null && v !== undefined;
+                        return `<td class="${hasV && Number(v) < 5 ? 'is-low' : ''}">${hasV ? esc(String(v)) : ''}</td>`;
+                      })
+                      .join('')}
+                    <td class="gb-pdf-avg ${avgCls}">${avg !== null ? avg.toFixed(1) : ''}</td>
+                    <td></td>
+                  </tr>`;
+              })
+              .join('')}
+          </tbody>
+        </table>
+
+        <div class="gb-pdf-sign-grid">
+          <div class="gb-pdf-sign-col">
+            <div class="gb-pdf-date-line" aria-hidden="true">&nbsp;</div>
+            <strong>XÁC NHẬN CỦA TỔ TRƯỞNG CHUYÊN MÔN</strong>
+            <div class="gb-pdf-sign-sub">(Ký và ghi rõ họ tên)</div>
+            <div class="gb-pdf-sign-space"></div>
+            <div class="gb-pdf-sign-name">................................................</div>
+          </div>
+          <div class="gb-pdf-sign-col">
+            <div class="gb-pdf-date-line">TP. Hồ Chí Minh, ngày ${esc(dd || '__')} tháng ${esc(mm || '__')} năm ${esc(yyyy || '2026')}</div>
+            <strong>GIÁO VIÊN BỘ MÔN</strong>
+            <div class="gb-pdf-sign-sub">(Ký và ghi rõ họ tên)</div>
+            <div class="gb-pdf-sign-space"></div>
+            <div class="gb-pdf-sign-name"><strong>Nguyễn Thị Ngọc Trâm</strong></div>
+          </div>
+        </div>
+      </div>`;
+
+    modal.classList.remove('hidden');
   }
 
   function exportSingleExamResultFile(explicitExamKey) {
@@ -14749,6 +14972,7 @@
     $('#gbDownloadExamFileBtn')?.addEventListener('click', () => exportSingleExamResultFile());
     $('#gbDownloadExamPdfBtn')?.addEventListener('click', () => openSingleExamResultPdf());
     $('#gbDownloadExcelBtn')?.addEventListener('click', exportGradebookExcel);
+    $('#gbDownloadPdfBtn')?.addEventListener('click', openGradebookPdfReport);
 
     // ==================== SỰ KIỆN KHO GAME HỌC TẬP ====================
     ui.gameUploadSource = 'html';
