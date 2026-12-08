@@ -15019,3 +15019,77 @@ body.mm-fs-open {
     white-space: normal;
   }
 }
+
+/* Segmented controls trong Bước 3 Giao bài (Làm lại bài 0/1/2/Không giới hạn & Xem điểm CÓ/KHÔNG) */
+.as-perm-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.as-perm-label {
+  font-size: 0.84rem;
+  color: #0f172a;
+}
+.as-seg-group {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.as-seg-group.as-seg-2col {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 300px;
+}
+.as-seg-opt {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.as-seg-opt input[type='radio'] {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.as-seg-opt > span {
+  width: 100%;
+  text-align: center;
+  padding: 7px 8px;
+  border-radius: 10px;
+  border: 1.5px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 0.8rem;
+  font-weight: 700;
+  transition: all 0.14s ease;
+  line-height: 1.25;
+}
+.as-seg-opt > span small {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 600;
+  opacity: 0.8;
+}
+.as-seg-opt input[type='radio']:checked + span {
+  background: #0f766e;
+  border-color: #0f766e;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(15, 118, 110, 0.22);
+}
+.as-seg-opt.is-no input[type='radio']:checked + span {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(220, 38, 38, 0.2);
+}
+.as-seg-opt.is-yes input[type='radio']:checked + span {
+  background: #059669;
+  border-color: #059669;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(5, 150, 105, 0.22);
+}
+@media (max-width: 560px) {
+  .as-seg-group {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
