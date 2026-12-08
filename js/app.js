@@ -4274,7 +4274,7 @@
     }
     Store.clearLiveExamSession(null, activeExamKey);
     try {
-      if (window.GeoLiveCloud && (window.GeoLiveCloud.isActive ? window.GeoLiveCloud.isActive() : window.GeoLiveCloud.isConfigured()) && curStu && Store.getState().role !== 'teacher') {
+      if (window.GeoLiveCloud && window.GeoLiveCloud.pushSession && curStu && Store.getState().role !== 'teacher') {
         window.GeoLiveCloud.pushSession({
           studentId: curStu.id,
           accountId: curStu.accountId,
@@ -4715,8 +4715,8 @@
 
     const subTop = $('#submitExamBtn');
     const subBot = $('#submitExamBtnBottom');
-    if (subTop) subTop.addEventListener('click', submitMcqExam);
-    if (subBot) subBot.addEventListener('click', submitMcqExam);
+    if (subTop) subTop.addEventListener('click', () => submitMcqExam(false));
+    if (subBot) subBot.addEventListener('click', () => submitMcqExam(false));
     $('#mcqReportResultBtn')?.addEventListener('click', () => {
       openActivityReportModal({
         kind: 'exam',
@@ -8092,20 +8092,27 @@
   }
 
   // ==================== XUẤT BÁO CÁO NHIỆM VỤ EXCEL & PDF ====================
-  function exportSingleAssignmentExcel(as) {
+  function exportSingleAssignmentExcel(as, filterClass = 'all') {
     const st = Store.getState();
-    const targets = st.students.filter((s) => Store.assignmentAppliesToStudent(as, s));
+    const cls = filterClass && filterClass !== 'all' ? filterClass : 'all';
+    const targets = st.students.filter(
+      (s) => Store.assignmentAppliesToStudent(as, s) && (cls === 'all' || s.className === cls)
+    );
     const passSc = Number(as.passScore ?? 5);
     const maxAtt = Number(as.maxAttempts ?? 0);
     const attMap = as.attemptsByStudent || {};
     const scoreMap = as.scoresByStudent || {};
-    const headers = ['STT', 'ID học sinh', 'Họ và tên', 'Lớp', 'Số lần đã làm', 'Điểm cao nhất', `Đạt mức ≥ ${passSc}đ`, 'Trạng thái'];
+    const subMap = as.submissionsByStudent || {};
+    const headers = ['STT', 'ID học sinh', 'Họ và tên', 'Lớp', 'Số lần làm', 'Điểm số', 'Vi phạm', `Đạt ≥ ${passSc}đ`, 'Trạng thái'];
     const rows = targets.map((s, idx) => {
       const done = (as.completedBy || []).includes(s.id);
-      const att = Number(attMap[s.id] || (done ? 1 : 0));
-      const hasSc = scoreMap[s.id] !== undefined;
-      const sc = hasSc ? Number(scoreMap[s.id]).toFixed(2) : done ? String(s.bestLessonScore || s.avgScore || '—') : '—';
-      const passed = hasSc ? Number(scoreMap[s.id]) >= passSc : done;
+      const sub = subMap[s.id];
+      const att = Number(attMap[s.id] || (sub || done ? 1 : 0));
+      const hasSc = scoreMap[s.id] !== undefined || (sub && sub.score !== undefined);
+      const numSc = scoreMap[s.id] !== undefined ? Number(scoreMap[s.id]) : sub ? Number(sub.score) : null;
+      const sc = hasSc && numSc !== null ? numSc.toFixed(2) : done ? String(s.bestLessonScore || s.avgScore || '—') : 'Chưa nộp';
+      const passed = hasSc && numSc !== null ? numSc >= passSc : done;
+      const vio = sub ? Number(sub.violationCount || 0) : 0;
       return [
         idx + 1,
         s.accountId,
@@ -8113,18 +8120,21 @@
         s.className,
         maxAtt > 0 ? `${att}/${maxAtt}` : `${att}`,
         sc,
+        vio,
         att === 0 ? 'Chưa làm' : passed ? 'Đạt' : 'Chưa đạt',
-        done ? 'Hoàn thành' : att > 0 ? 'Cần làm lại cho đạt' : 'Chưa nộp'
+        done || sub ? 'Đã nộp' : att > 0 ? 'Cần làm lại' : 'Chưa nộp'
       ];
     });
-    const safeName = stripAccents(as.title || 'Nhiem_vu').replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 36);
+    const safeName = stripAccents(as.title || 'Nhiem_vu').replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 34);
+    const clsSlug = cls === 'all' ? 'Tat_ca_lop' : `Lop_${cls}`;
+    const clsTitle = cls === 'all' ? as.className : `Lớp ${cls}`;
     exportExcelFile(
-      `Bao_cao_${safeName}_${Store.getToday()}.xls`,
-      `BÁO CÁO NHIỆM VỤ: ${as.title} (Lớp: ${as.className} · Hạn: ${formatDateVN(as.deadline)} · Đạt ≥ ${passSc}đ)`,
+      `Diem_${safeName}_${clsSlug}_${Store.getToday()}.xls`,
+      `BẢNG ĐIỂM BÀI KIỂM TRA: ${as.title} — ${clsTitle} (Hạn: ${formatDateVN(as.deadline)} · Đạt ≥ ${passSc}đ)`,
       headers,
       rows
     );
-    toast('📥 Đã xuất báo cáo Excel cho nhiệm vụ này!', 'success');
+    toast(`📥 Đã tải Excel điểm "${as.title}" (${clsTitle})!`, 'success');
   }
 
   function exportAllAssignmentsExcel() {
@@ -8157,19 +8167,30 @@
     toast('📥 Đã xuất báo cáo tổng hợp nhiệm vụ ra Excel!', 'success');
   }
 
-  function openAssignmentPdfReport(as) {
+  function openAssignmentPdfReport(as, filterClass = 'all') {
     const modal = $('#pdfReportModal');
     const sheet = $('#pdfReportSheet');
     if (!modal || !sheet) return;
     const st = Store.getState();
-    const targets = st.students.filter((s) => Store.assignmentAppliesToStudent(as, s));
+    const cls = filterClass && filterClass !== 'all' ? filterClass : 'all';
+    const targets = st.students.filter(
+      (s) => Store.assignmentAppliesToStudent(as, s) && (cls === 'all' || s.className === cls)
+    );
     const passSc = Number(as.passScore ?? 5);
     const maxAtt = Number(as.maxAttempts ?? 0);
     const attMap = as.attemptsByStudent || {};
     const scoreMap = as.scoresByStudent || {};
-    const done = targets.filter((s) => (as.completedBy || []).includes(s.id)).length;
+    const subMap = as.submissionsByStudent || {};
+    const submittedScores = targets
+      .map((s) => (scoreMap[s.id] !== undefined ? Number(scoreMap[s.id]) : subMap[s.id] ? Number(subMap[s.id].score) : null))
+      .filter((v) => v !== null && !Number.isNaN(v));
+    const avgScoreStr = submittedScores.length
+      ? (submittedScores.reduce((a, b) => a + b, 0) / submittedScores.length).toFixed(2)
+      : '—';
+    const done = targets.filter((s) => (as.completedBy || []).includes(s.id) || Boolean(subMap[s.id])).length;
     const pct = targets.length ? Math.round((done / targets.length) * 100) : 0;
     const todayVN = formatDateVN(Store.getToday());
+    const clsTitle = cls === 'all' ? as.className : `Lớp ${cls}`;
 
     sheet.innerHTML = `
       <div class="pdf-doc-head">
@@ -8178,34 +8199,37 @@
           <div>BỘ MÔN ĐỊA LÍ THPT · GEO MASTER 2027</div>
         </div>
         <div style="text-align:right;">
-          <strong>PHIẾU BÁO CÁO NHIỆM VỤ HỌC TẬP</strong>
+          <strong>BẢNG ĐIỂM BÀI KIỂM TRA</strong>
           <div>Ngày xuất: ${todayVN}</div>
         </div>
       </div>
-      <h2 class="pdf-doc-title">${esc(as.title)}</h2>
+      <h2 class="pdf-doc-title">${esc(as.title)} — ${esc(clsTitle)}</h2>
       <div class="pdf-meta-grid">
-        <div><span>Lớp áp dụng:</span> <strong>${esc(as.className)}</strong></div>
-        <div><span>Dạng nhiệm vụ:</span> <strong>${esc(typeLabel(as.type))}</strong></div>
+        <div><span>Lớp áp dụng:</span> <strong>${esc(clsTitle)}</strong></div>
+        <div><span>Sĩ số / Đã nộp:</span> <strong>${done}/${targets.length} HS (${pct}%)</strong></div>
+        <div><span>Điểm trung bình:</span> <strong>${avgScoreStr} / 10</strong></div>
         <div><span>Thời hạn nộp:</span> <strong>${formatDateVN(as.deadline)} · ${esc(as.deadlineTime || '23:59')}</strong></div>
         <div><span>Số lần làm bài:</span> <strong>${maxAtt > 0 ? `Tối đa ${maxAtt} lần` : 'Không giới hạn'}</strong></div>
-        <div><span>Mức điểm cần đạt:</span> <strong>≥ ${String(passSc).replace('.', ',')} / 10 điểm</strong></div>
-        <div><span>Tiến độ hoàn thành:</span> <strong>${done}/${targets.length} HS (${pct}%)</strong></div>
+        <div><span>Mức điểm đạt:</span> <strong>≥ ${String(passSc).replace('.', ',')} / 10 điểm</strong></div>
       </div>
       ${as.note ? `<p class="pdf-note"><strong>Ghi chú giáo viên:</strong> ${esc(as.note)}</p>` : ''}
       <table class="pdf-table">
         <thead>
-          <tr><th>STT</th><th>ID</th><th>Họ và tên</th><th>Lớp</th><th>Lượt làm</th><th>Điểm cao nhất</th><th>Đánh giá</th></tr>
+          <tr><th>STT</th><th>ID</th><th>Họ và tên</th><th>Lớp</th><th>Lượt làm</th><th>Điểm số</th><th>Vi phạm</th><th>Đánh giá</th></tr>
         </thead>
         <tbody>
           ${targets
             .map((s, idx) => {
               const isDone = (as.completedBy || []).includes(s.id);
-              const att = Number(attMap[s.id] || (isDone ? 1 : 0));
-              const hasSc = scoreMap[s.id] !== undefined;
-              const sc = hasSc ? Number(scoreMap[s.id]).toFixed(2) : isDone ? String(s.bestLessonScore || s.avgScore || '—') : '—';
-              const passed = hasSc ? Number(scoreMap[s.id]) >= passSc : isDone;
-              const stTxt = att === 0 ? 'Chưa nộp' : passed ? 'Đạt yêu cầu' : 'Chưa đạt điểm';
-              return `<tr><td>${idx + 1}</td><td>${esc(s.accountId)}</td><td>${esc(s.name)}</td><td>${esc(s.className)}</td><td>${maxAtt > 0 ? `${att}/${maxAtt}` : att}</td><td><strong>${esc(sc)}</strong></td><td>${stTxt}</td></tr>`;
+              const sub = subMap[s.id];
+              const att = Number(attMap[s.id] || (sub || isDone ? 1 : 0));
+              const hasSc = scoreMap[s.id] !== undefined || (sub && sub.score !== undefined);
+              const numSc = scoreMap[s.id] !== undefined ? Number(scoreMap[s.id]) : sub ? Number(sub.score) : null;
+              const sc = hasSc && numSc !== null ? numSc.toFixed(2) : isDone ? String(s.bestLessonScore || s.avgScore || '—') : 'Chưa nộp';
+              const passed = hasSc && numSc !== null ? numSc >= passSc : isDone;
+              const vio = sub ? Number(sub.violationCount || 0) : 0;
+              const stTxt = att === 0 ? 'Chưa nộp' : passed ? 'Đạt yêu cầu' : 'Chưa đạt';
+              return `<tr><td>${idx + 1}</td><td>${esc(s.accountId)}</td><td>${esc(s.name)}</td><td>${esc(s.className)}</td><td>${maxAtt > 0 ? `${att}/${maxAtt}` : att}</td><td><strong>${esc(sc)}</strong></td><td>${vio}</td><td>${stTxt}</td></tr>`;
             })
             .join('')}
         </tbody>
@@ -8293,16 +8317,26 @@
       }
       const rows = await window.GeoLiveCloud.fetchAllSessions(force);
       const res = Store.ingestCloudSubmissions(rows);
-      if (res && (res.importedCount > 0 || res.changed)) {
+      if (res && (res.importedCount > 0 || res.importedViolations > 0 || res.changed)) {
         if (ui.route === 'giao-vien') {
           renderTeacher(true);
         }
+        renderNotifications();
         if (notify) {
-          toast(`📥 Đã nhận ${res.importedCount || 'dữ liệu'} bài nộp mới từ điện thoại học sinh vào File báo cáo điểm & Sổ điểm!`, 'success');
+          const parts = [];
+          if (res.importedCount) parts.push(`${res.importedCount} bài nộp`);
+          if (res.importedViolations) parts.push(`${res.importedViolations} vi phạm`);
+          toast(`📥 Đã nhận ${parts.length ? parts.join(' & ') : 'dữ liệu mới'} từ điện thoại học sinh!`, 'success');
         }
       } else if (notify) {
         const subCnt = (rows || []).filter((r) => r && r.status === 'submitted').length;
-        toast(subCnt ? `✅ Toàn bộ ${subCnt} bài nộp từ điện thoại đã có đủ trong File báo cáo điểm!` : 'ℹ️ Hiện chưa có bài nộp mới nào trên máy chủ Cloud.', 'info');
+        const vioCnt = (rows || []).filter((r) => r && Number(r.violation_count || 0) > 0).length;
+        toast(
+          subCnt || vioCnt
+            ? `✅ Đã đồng bộ đủ (${subCnt} bài nộp · ${vioCnt} vi phạm) từ máy chủ Cloud!`
+            : 'ℹ️ Hiện chưa có bài nộp hay vi phạm mới nào trên máy chủ Cloud.',
+          'info'
+        );
       }
       return res || { importedCount: 0 };
     } catch (_) {
@@ -8724,9 +8758,21 @@
                     ? `<button type="button" class="btn btn-outline btn-sm" data-as-reveal="${esc(as.id)}" data-reveal-val="0">🔒 Ẩn lại đáp án</button>`
                     : `<button type="button" class="btn btn-primary btn-sm" data-as-reveal="${esc(as.id)}" data-reveal-val="1">👁️ Hiện đáp án cho lớp</button>`
                 }
-                <button type="button" class="btn btn-outline btn-sm" data-as-excel="${esc(as.id)}">📊 Tải File báo cáo điểm (.xls)</button>
-                <button type="button" class="btn btn-orange btn-sm" data-as-pdf="${esc(as.id)}">📄 Báo cáo PDF</button>
-                <button type="button" class="btn btn-outline btn-sm" data-as-open-gb="assign-${esc(as.id)}">📒 Mở trong Sổ điểm</button>
+                ${
+                  (() => {
+                    const clsPool = Array.from(new Set(targets.map((s) => s.className).filter(Boolean))).sort();
+                    if (clsPool.length > 1) {
+                      return `<select class="select-input" data-as-cls-pick="${esc(as.id)}" style="width:auto;min-width:118px;height:34px;padding:4px 8px;font-size:0.8rem;" title="Chọn lớp cần tải điểm">
+                        <option value="all">Tất cả lớp</option>
+                        ${clsPool.map((c) => `<option value="${esc(c)}">Lớp ${esc(c)}</option>`).join('')}
+                      </select>`;
+                    }
+                    return '';
+                  })()
+                }
+                <button type="button" class="btn btn-outline btn-sm" data-as-excel="${esc(as.id)}">📥 Tải Excel</button>
+                <button type="button" class="btn btn-orange btn-sm" data-as-pdf="${esc(as.id)}">📄 Tải PDF</button>
+                <button type="button" class="btn btn-outline btn-sm" data-as-open-gb="assign-${esc(as.id)}">📒 Sổ điểm</button>
                 <button type="button" class="btn btn-outline btn-sm" style="color:#dc2626;border-color:#fecaca;" data-as-del="${esc(as.id)}">🗑️ Xóa</button>
               </div>
             </div>`;
@@ -8754,13 +8800,15 @@
       $$('[data-as-excel]', asListWrap).forEach((btn) => {
         btn.addEventListener('click', () => {
           const found = (st.assignments || []).find((x) => x.id === btn.dataset.asExcel);
-          if (found) exportSingleAssignmentExcel(found);
+          const pickCls = asListWrap.querySelector(`[data-as-cls-pick="${btn.dataset.asExcel}"]`)?.value || 'all';
+          if (found) exportSingleAssignmentExcel(found, pickCls);
         });
       });
       $$('[data-as-pdf]', asListWrap).forEach((btn) => {
         btn.addEventListener('click', () => {
           const found = (st.assignments || []).find((x) => x.id === btn.dataset.asPdf);
-          if (found) openAssignmentPdfReport(found);
+          const pickCls = asListWrap.querySelector(`[data-as-cls-pick="${btn.dataset.asPdf}"]`)?.value || 'all';
+          if (found) openAssignmentPdfReport(found, pickCls);
         });
       });
       $$('[data-as-open-gb]', asListWrap).forEach((btn) => {
@@ -9289,7 +9337,9 @@
     const st = Store.getState();
     const cls = ui.gbClass || 'all';
     const students = (st.students || []).filter((s) => cls === 'all' || s.className === cls);
-    const headers = ['STT', 'ID', 'Họ và tên', 'Lớp', 'Điểm số', 'Ngày nộp', 'Giờ nộp'];
+    const clsLabel = cls === 'all' ? 'Tất cả lớp' : `Lớp ${cls}`;
+    const clsSlug = cls === 'all' ? 'Tat_ca_lop' : `Lop_${cls}`;
+    const headers = ['STT', 'ID', 'Họ và tên', 'Lớp', 'Điểm số', 'Vi phạm', 'Ngày nộp', 'Giờ nộp'];
     const rows = students.map((s, idx) => {
       const rec = file.records[String(s.accountId)] || file.records[s.id];
       return [
@@ -9297,12 +9347,86 @@
         s.accountId,
         s.name,
         s.className,
-        rec ? rec.score : 'Chưa nộp',
+        rec ? Number(rec.score).toFixed(2) : 'Chưa nộp',
+        rec ? Number(rec.violationCount || 0) : 0,
         rec ? formatDateVN(rec.date) : '—',
         rec ? rec.time : '—'
       ];
     });
-    exportExcelFile(file.fileName, `FILE KẾT QUẢ ĐỀ KIỂM TRA: ${file.examTitle}`, headers, rows);
+    const baseName = String(file.fileName || 'KQ_De_kiem_tra.xls').replace(/\.xls$/i, '');
+    exportExcelFile(`${baseName}_${clsSlug}.xls`, `BẢNG ĐIỂM: ${file.examTitle} — ${clsLabel}`, headers, rows);
+    toast(`📥 Đã tải Excel "${file.examTitle}" (${clsLabel})!`, 'success');
+  }
+
+  function openSingleExamResultPdf() {
+    const examKey = $('#gbExamFileSelect')?.value || ui.gbSelectedExamKey;
+    const files = Store.getExamResultFiles();
+    const file = files.find((f) => f.examKey === examKey);
+    if (!file) return toast('Chưa có file kết quả đề thi để xuất PDF.', 'warn');
+    const modal = $('#pdfReportModal');
+    const sheet = $('#pdfReportSheet');
+    if (!modal || !sheet) return;
+    const st = Store.getState();
+    const cls = ui.gbClass || 'all';
+    const students = (st.students || []).filter((s) => cls === 'all' || s.className === cls);
+    const clsLabel = cls === 'all' ? 'Tất cả các lớp' : `Lớp ${cls}`;
+    const todayVN = formatDateVN(Store.getToday());
+    const submitted = students
+      .map((s) => file.records[String(s.accountId)] || file.records[s.id])
+      .filter(Boolean);
+    const avg = submitted.length
+      ? (submitted.reduce((acc, r) => acc + Number(r.score || 0), 0) / submitted.length).toFixed(2)
+      : '—';
+    const passCnt = submitted.filter((r) => Number(r.score || 0) >= 5).length;
+
+    sheet.innerHTML = `
+      <div class="pdf-doc-head">
+        <div>
+          <strong>TT GDNN – GDTX TRUNG MỸ TÂY</strong>
+          <div>BỘ MÔN ĐỊA LÍ THPT · GEO MASTER 2027</div>
+        </div>
+        <div style="text-align:right;">
+          <strong>BẢNG ĐIỂM BÀI KIỂM TRA</strong>
+          <div>Ngày xuất: ${todayVN}</div>
+        </div>
+      </div>
+      <h2 class="pdf-doc-title">${esc(file.examTitle)} — ${esc(clsLabel)}</h2>
+      <div class="pdf-meta-grid">
+        <div><span>Lớp:</span> <strong>${esc(clsLabel)}</strong></div>
+        <div><span>Sĩ số / Đã nộp:</span> <strong>${submitted.length}/${students.length} HS</strong></div>
+        <div><span>Điểm trung bình:</span> <strong>${avg} / 10</strong></div>
+        <div><span>Đạt ≥ 5,0 điểm:</span> <strong>${passCnt}/${submitted.length || 0} HS</strong></div>
+      </div>
+      <table class="pdf-table">
+        <thead>
+          <tr><th>STT</th><th>ID</th><th>Họ và tên</th><th>Lớp</th><th>Điểm số</th><th>Vi phạm</th><th>Thời điểm nộp</th></tr>
+        </thead>
+        <tbody>
+          ${students
+            .map((s, idx) => {
+              const rec = file.records[String(s.accountId)] || file.records[s.id];
+              return `<tr>
+                <td>${esc(s.stt || String(idx + 1).padStart(2, '0'))}</td>
+                <td>${esc(s.accountId)}</td>
+                <td>${esc(s.name)}</td>
+                <td>${esc(s.className)}</td>
+                <td><strong>${rec ? Number(rec.score).toFixed(2) : 'Chưa nộp'}</strong></td>
+                <td>${rec ? Number(rec.violationCount || 0) : 0}</td>
+                <td>${rec ? `${formatDateVN(rec.date)} ${esc(rec.time || '')}` : '—'}</td>
+              </tr>`;
+            })
+            .join('')}
+        </tbody>
+      </table>
+      <div class="pdf-sign-row">
+        <div></div>
+        <div class="pdf-sign-box">
+          <div>TP. Hồ Chí Minh, ngày ${todayVN}</div>
+          <strong>GIÁO VIÊN PHỤ TRÁCH</strong>
+          <div style="margin-top:42px;"><strong>Nguyễn Thị Ngọc Trâm</strong></div>
+        </div>
+      </div>`;
+    modal.classList.remove('hidden');
   }
 
   // ==================== KHO GAME HỌC TẬP (UPLOAD HTML5 / LINK + TRÌNH CHƠI GAME) ====================
@@ -11610,12 +11734,114 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `Giam_sat_phong_thi_${Store.getToday()}.xls`;
+    const clsSlug = lmState.classFilter === 'all' ? 'Tat_ca_lop' : `Lop_${lmState.classFilter}`;
+    const examSelEl = $('#lmExamFilter');
+    const selectedExamTitle =
+      (examSelEl && examSelEl.selectedIndex >= 0 && examSelEl.value !== 'all' ? examSelEl.options[examSelEl.selectedIndex].textContent : '') ||
+      (submitted[0] && submitted[0].examTitle) ||
+      (working[0] && working[0].examTitle) ||
+      'Phong_thi';
+    const exSlug = stripAccents(selectedExamTitle).replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 32);
+    a.download = `Diem_${exSlug}_${clsSlug}_${Store.getToday()}.xls`;
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1500);
-    toast(`📥 Đã xuất báo cáo Excel phòng thi (${rows.length} học sinh)!`, 'success');
+    toast(`📥 Đã xuất Excel (${rows.length} học sinh · ${lmState.classFilter === 'all' ? 'Tất cả lớp' : 'Lớp ' + lmState.classFilter})!`, 'success');
+  }
+
+  function openLiveMonitorPdfReport() {
+    const working = lmState.lastWorkingRows || [];
+    const submitted = lmState.lastSubmittedRows || [];
+    if (!working.length && !submitted.length) {
+      toast('Chưa có học sinh nào trong phòng thi để xuất PDF!', 'warn');
+      return;
+    }
+    const modal = $('#pdfReportModal');
+    const sheet = $('#pdfReportSheet');
+    if (!modal || !sheet) return;
+    const todayVN = formatDateVN(Store.getToday());
+    const clsLabel = lmState.classFilter === 'all' ? 'Tất cả các lớp' : `Lớp ${lmState.classFilter}`;
+    const examSelEl = $('#lmExamFilter');
+    const examLabel =
+      (examSelEl && examSelEl.selectedIndex >= 0 && examSelEl.value !== 'all' ? examSelEl.options[examSelEl.selectedIndex].textContent : '') ||
+      (submitted[0] && submitted[0].examTitle) ||
+      (working[0] && working[0].examTitle) ||
+      'Bài kiểm tra Địa lí';
+    const avg = submitted.length
+      ? (submitted.reduce((acc, r) => acc + Number(r.score || 0), 0) / submitted.length).toFixed(2)
+      : '—';
+    const passCnt = submitted.filter((r) => Number(r.score || 0) >= 5).length;
+
+    const allRows = [
+      ...submitted.map((r) => ({
+        accountId: r.accountId || '',
+        name: r.studentName || '',
+        cls: r.className || '',
+        status: 'Đã nộp bài',
+        score: formatScoreTwo(r.score),
+        time: formatElapsedShort(r.elapsedSec),
+        vio: Number(r.violationCount || 0)
+      })),
+      ...working.map((r) => ({
+        accountId: r.accountId || '',
+        name: r.studentName || '',
+        cls: r.className || '',
+        status: r.awaySec > 0 ? `Rời trang (${r.awaySec}s)` : 'Đang làm bài',
+        score: formatScoreTwo(r.liveScore),
+        time: formatElapsedShort(r.elapsedSec),
+        vio: Number(r.violationCount || 0)
+      }))
+    ];
+
+    sheet.innerHTML = `
+      <div class="pdf-doc-head">
+        <div>
+          <strong>TT GDNN – GDTX TRUNG MỸ TÂY</strong>
+          <div>BỘ MÔN ĐỊA LÍ THPT · GEO MASTER 2027</div>
+        </div>
+        <div style="text-align:right;">
+          <strong>BẢNG ĐIỂM &amp; GIÁM SÁT PHÒNG THI</strong>
+          <div>Ngày xuất: ${todayVN}</div>
+        </div>
+      </div>
+      <h2 class="pdf-doc-title">${esc(examLabel)} — ${esc(clsLabel)}</h2>
+      <div class="pdf-meta-grid">
+        <div><span>Lớp lọc:</span> <strong>${esc(clsLabel)}</strong></div>
+        <div><span>Đã nộp / Đang làm:</span> <strong>${submitted.length} đã nộp · ${working.length} đang làm</strong></div>
+        <div><span>Điểm trung bình (đã nộp):</span> <strong>${avg} / 10</strong></div>
+        <div><span>Đạt ≥ 5,0 điểm:</span> <strong>${passCnt}/${submitted.length} HS</strong></div>
+      </div>
+      <table class="pdf-table">
+        <thead>
+          <tr><th>STT</th><th>Mã ID</th><th>Họ và tên</th><th>Lớp</th><th>Trạng thái</th><th>Điểm</th><th>Thời gian</th><th>Vi phạm</th></tr>
+        </thead>
+        <tbody>
+          ${allRows
+            .map(
+              (r, i) => `<tr>
+                <td>${i + 1}</td>
+                <td>${esc(r.accountId)}</td>
+                <td>${esc(r.name)}</td>
+                <td>${esc(r.cls)}</td>
+                <td>${esc(r.status)}</td>
+                <td><strong>${esc(r.score)}</strong></td>
+                <td>${esc(r.time)}</td>
+                <td style="color:${r.vio > 0 ? '#dc2626' : '#047857'};font-weight:700;">${r.vio}</td>
+              </tr>`
+            )
+            .join('')}
+        </tbody>
+      </table>
+      <div class="pdf-sign-row">
+        <div></div>
+        <div class="pdf-sign-box">
+          <div>TP. Hồ Chí Minh, ngày ${todayVN}</div>
+          <strong>GIÁO VIÊN PHỤ TRÁCH</strong>
+          <div style="margin-top:42px;"><strong>Nguyễn Thị Ngọc Trâm</strong></div>
+        </div>
+      </div>`;
+    modal.classList.remove('hidden');
   }
 
   function formatElapsedShort(sec) {
@@ -12015,9 +12241,9 @@
         if (changedVio) Store.save();
         if (arr.length > 0) {
           Store.ingestCloudSubmissions(arr);
-          populateLiveMonitorFilters();
-          renderLiveMonitorBoard(true);
         }
+        populateLiveMonitorFilters();
+        renderLiveMonitorBoard(true);
       });
     }
 
@@ -13908,6 +14134,7 @@
       toast(`✅ Đã đồng bộ ${res.syncedCount} điểm từ "${res.examTitle}" vào cột ${res.colLabel}!`, 'success');
     });
     $('#gbDownloadExamFileBtn')?.addEventListener('click', exportSingleExamResultFile);
+    $('#gbDownloadExamPdfBtn')?.addEventListener('click', openSingleExamResultPdf);
     $('#gbDownloadExcelBtn')?.addEventListener('click', exportGradebookExcel);
 
     // ==================== SỰ KIỆN KHO GAME HỌC TẬP ====================
@@ -14800,6 +15027,7 @@
       toast(lmState.soundEnabled ? '🔔 Đã bật chuông báo vi phạm phòng thi.' : '🔕 Đã tắt chuông báo vi phạm.', 'info');
     });
     $('#lmExportExcelBtn')?.addEventListener('click', exportLiveMonitorExcel);
+    $('#lmExportPdfBtn')?.addEventListener('click', openLiveMonitorPdfReport);
     $('#lmClearSessionsBtn')?.addEventListener('click', async () => {
       if (!window.confirm('Cô muốn xóa toàn bộ các phiên ĐANG LÀM BÀI cũ trên bảng Giám sát để mở ca thi mới?\n(Điểm các bài đã nộp vẫn được giữ nguyên trong Sổ điểm.)')) {
         return;
@@ -15326,10 +15554,15 @@
       }
     });
 
-    // Tự động kiểm tra bài giao / đề thi / lệnh xóa đề mới từ cô Trâm mỗi 6 giây (khi không khóa thi giữa chừng)
+    // Tự động kiểm tra bài giao / đề thi / lệnh xóa đề mới từ cô Trâm mỗi 6 giây (HS) và kéo bài nộp + vi phạm mới (GV)
     setInterval(async () => {
       if (document.hidden) return;
-      if (Store.getState().role === 'teacher') return;
+      if (Store.getState().role === 'teacher') {
+        if (ui.route === 'giao-vien') {
+          syncCloudSubmissionsToTeacher(false, false);
+        }
+        return;
+      }
       if (ui.mcqMode === 'exam' && !ui.mcqSubmitted && ui.examLockEngaged) return;
       const cloudRes = await Store.pullCloudSchoolData(false);
       if (cloudRes && cloudRes.synced) {

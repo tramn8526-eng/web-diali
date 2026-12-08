@@ -119,7 +119,7 @@ window.GeoLiveCloud = (function () {
     if (!force && vercelApiState === 'unavailable' && now - lastProbeTs < 30000) return false;
     if (probePromise) return probePromise;
     lastProbeTs = now;
-    probePromise = fetch(`${API_URL}?ping=1`, { method: 'GET', cache: 'no-store' })
+    probePromise = fetch(`${API_URL}?ping=1&_t=${now}`, { method: 'GET', cache: 'no-store' })
       .then(async (resp) => {
         if (resp.ok) {
           const ct = resp.headers.get('content-type') || '';
@@ -356,7 +356,7 @@ window.GeoLiveCloud = (function () {
     }
 
     if (vercelApiState === 'available') {
-      inFlightFetch = fetch(API_URL, { method: 'GET', cache: 'no-store' })
+      inFlightFetch = fetch(`${API_URL}?_t=${now}`, { method: 'GET', cache: 'no-store' })
         .then(async (resp) => {
           if (!resp.ok) {
             lastError = `API ${resp.status}`;
