@@ -16,16 +16,34 @@ if (!globalThis.__GEO_LIVE_MEM__) {
   globalThis.__GEO_LIVE_MEM__ = new Map();
 }
 
+function findEnvBySuffix(suffixes) {
+  for (const s of suffixes) {
+    if (process.env[s] && String(process.env[s]).trim()) return String(process.env[s]).trim();
+  }
+  const keys = Object.keys(process.env || {});
+  for (const s of suffixes) {
+    const upper = s.toUpperCase();
+    const hit = keys.find((k) => k.toUpperCase().endsWith('_' + upper) && process.env[k] && String(process.env[k]).trim());
+    if (hit) return String(process.env[hit]).trim();
+  }
+  return '';
+}
+
 function getBackendMode() {
-  const sbUrl = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
-  const sbKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || '').trim();
+  const sbUrl = findEnvBySuffix(['SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_URL', 'VITE_SUPABASE_URL']).replace(/\/+$/, '');
+  const sbKey = findEnvBySuffix([
+    'SUPABASE_SERVICE_ROLE_KEY',
+    'SUPABASE_ANON_KEY',
+    'NEXT_PUBLIC_SUPABASE_ANON_KEY',
+    'VITE_SUPABASE_ANON_KEY'
+  ]);
   if (sbUrl && sbKey) return { type: 'supabase', sbUrl, sbKey };
 
-  const kvUrl = (process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
-  const kvToken = (process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
+  const kvUrl = findEnvBySuffix(['KV_REST_API_URL', 'UPSTASH_REDIS_REST_URL']).replace(/\/+$/, '');
+  const kvToken = findEnvBySuffix(['KV_REST_API_TOKEN', 'UPSTASH_REDIS_REST_TOKEN']);
   if (kvUrl && kvToken) return { type: 'redis', kvUrl, kvToken };
 
-  return { type: 'memory' };
+  return { type: 'memory', hasRedisTcpOnly: Boolean(process.env.REDIS_URL) };
 }
 
 function pruneMemory() {
@@ -260,9 +278,15 @@ module.exports = async function handler(req, res) {
   try {
     if (req.method === 'GET') {
       const q = req.query || {};
-      if (q.ping) {
+      if (q.ping || q.diag) {
         const rows = await listRows(cfg);
-        res.status(200).json({ ok: true, backend: cfg.type, count: rows.length });
+        res.status(200).json({
+          ok: true,
+          backend: cfg.type,
+          persistent: cfg.type === 'supabase' || cfg.type === 'redis',
+          hasRedisTcpOnly: Boolean(cfg.hasRedisTcpOnly),
+          count: rows.length
+        });
         return;
       }
       if (q.session_key) {

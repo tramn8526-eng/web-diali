@@ -2842,6 +2842,10 @@
       ui.mcqTimeLeft--;
       const tEl = $('#examTimerLabel');
       if (tEl) tEl.textContent = formatTime(Math.max(0, ui.mcqTimeLeft));
+      // Luôn giữ nhịp tim LIVE mỗi 3 giây kể cả khi giáo viên tắt chế độ chống gian lận
+      if (Store.getState().role !== 'teacher' && ui.mcqTimeLeft > 0 && ui.mcqTimeLeft % 3 === 0) {
+        syncLiveExamSession({ fullscreenActive: isFullscreenActive(), deviceInfo: ui.examDeviceInfo || detectDeviceOS() });
+      }
       if (ui.mcqTimeLeft <= 0) submitMcqExam();
     }, 1000);
     const pill = $('#examMonitorPill');
@@ -7670,8 +7674,45 @@
     modal.classList.remove('hidden');
   }
 
-  function renderTeacher() {
+  let lastTeacherSubSyncTs = 0;
+  async function syncCloudSubmissionsToTeacher(force = false, notify = false) {
+    if (Store.getState().role !== 'teacher') return { importedCount: 0 };
+    const now = Date.now();
+    if (!force && now - lastTeacherSubSyncTs < 8000) return { importedCount: 0 };
+    lastTeacherSubSyncTs = now;
+    try {
+      if (!window.GeoLiveCloud) return { importedCount: 0 };
+      if (!window.GeoLiveCloud.isActive || !window.GeoLiveCloud.isActive()) {
+        if (window.GeoLiveCloud.probeVercelApi) await window.GeoLiveCloud.probeVercelApi(force);
+      }
+      if (!window.GeoLiveCloud.isActive || !window.GeoLiveCloud.isActive()) {
+        if (notify) toast('⚠️ Chưa kết nối Cloud/Vercel Live API. Cô bấm 📡 Theo dõi giám sát → ☁️ Kết nối ĐT HS để cấu hình.', 'warn');
+        return { importedCount: 0 };
+      }
+      const rows = await window.GeoLiveCloud.fetchAllSessions(force);
+      const res = Store.ingestCloudSubmissions(rows);
+      if (res && (res.importedCount > 0 || res.changed)) {
+        if (ui.route === 'giao-vien') {
+          renderTeacher(true);
+        }
+        if (notify) {
+          toast(`📥 Đã nhận ${res.importedCount || 'dữ liệu'} bài nộp mới từ điện thoại học sinh vào File báo cáo điểm & Sổ điểm!`, 'success');
+        }
+      } else if (notify) {
+        const subCnt = (rows || []).filter((r) => r && r.status === 'submitted').length;
+        toast(subCnt ? `✅ Toàn bộ ${subCnt} bài nộp từ điện thoại đã có đủ trong File báo cáo điểm!` : 'ℹ️ Hiện chưa có bài nộp mới nào trên máy chủ Cloud.', 'info');
+      }
+      return res || { importedCount: 0 };
+    } catch (_) {
+      return { importedCount: 0 };
+    }
+  }
+
+  function renderTeacher(skipCloudPull = false) {
     Store.reloadFromStorage();
+    if (!skipCloudPull) {
+      syncCloudSubmissionsToTeacher(false, false);
+    }
     const st = Store.getState();
     const today = Store.getToday();
     const classes = Store.getUniqueClasses();
@@ -8043,6 +8084,11 @@
             ? (as.targetClasses.includes('Tất cả') ? 'Tất cả các lớp' : as.targetClasses.join(', '))
             : as.className;
 
+          const allExamFiles = Store.getExamResultFiles();
+          const matchedFile = allExamFiles.find((f) => f.examKey === 'assign-' + as.id) || null;
+          const fileRecCnt = matchedFile ? matchedFile.count : attemptedCnt;
+          const fileNameLabel = matchedFile ? matchedFile.fileName : `KQ_${stripAccents(as.title).replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 36)}.xls`;
+
           return `
             <div class="assign-mgr-card">
               <div class="topic-stat-head" style="margin-bottom:6px;">
@@ -8062,9 +8108,12 @@
                 🕐 Thời gian mở đề: <strong>${formatDateVN(as.startDate || as.createdAt)} ${esc(as.startTime || '07:00')}</strong> → Đóng đề: <strong>${formatDateVN(as.deadline)} ${esc(as.deadlineTime || '23:59')}</strong>
                 ${as.useMatrix ? ` · Nguồn: <strong>${as.questionSource === 'teacher_strict' ? 'Chỉ 100% bộ GV upload' : 'Ưu tiên bộ GV upload'}</strong>` : ''}
               </div>
+              <div class="small" style="margin:6px 0;padding:6px 10px;border-radius:9px;background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;">
+                📊 <strong>File báo cáo điểm:</strong> <code>${esc(fileNameLabel)}</code> · Đã có điểm: <strong>${Math.max(fileRecCnt, attemptedCnt)}/${targets.length} HS</strong>
+              </div>
               ${as.note ? `<div class="muted small" style="margin:5px 0;">📝 ${esc(as.note)}</div>` : ''}
               <div class="muted small" style="margin:6px 0;">
-                Hoàn thành đạt yêu cầu: <strong>${done}/${targets.length} HS (${pct}%)</strong> · Đã tham gia: <strong>${attemptedCnt} HS</strong> · Đạt ≥ ${String(passSc).replace('.', ',')}đ: <strong>${passedCnt} HS</strong>
+                Hoàn thành đạt yêu cầu: <strong>${done}/${targets.length} HS (${pct}%)</strong> · Đã tham gia: <strong>${Math.max(fileRecCnt, attemptedCnt)} HS</strong> · Đạt ≥ ${String(passSc).replace('.', ',')}đ: <strong>${passedCnt} HS</strong>
               </div>
               <div class="progress-track" style="margin-bottom:9px;"><div class="progress-fill ${pct >= 70 ? 'high' : pct >= 40 ? 'mid' : 'low'}" style="width:${pct}%"></div></div>
               <div class="assign-card-actions">
@@ -8073,8 +8122,9 @@
                     ? `<button type="button" class="btn btn-outline btn-sm" data-as-reveal="${esc(as.id)}" data-reveal-val="0">🔒 Ẩn lại đáp án</button>`
                     : `<button type="button" class="btn btn-primary btn-sm" data-as-reveal="${esc(as.id)}" data-reveal-val="1">👁️ Hiện đáp án cho lớp</button>`
                 }
-                <button type="button" class="btn btn-outline btn-sm" data-as-excel="${esc(as.id)}">📥 Xuất Excel</button>
-                <button type="button" class="btn btn-orange btn-sm" data-as-pdf="${esc(as.id)}">📄 Xuất PDF</button>
+                <button type="button" class="btn btn-outline btn-sm" data-as-excel="${esc(as.id)}">📊 Tải File báo cáo điểm (.xls)</button>
+                <button type="button" class="btn btn-orange btn-sm" data-as-pdf="${esc(as.id)}">📄 Báo cáo PDF</button>
+                <button type="button" class="btn btn-outline btn-sm" data-as-open-gb="assign-${esc(as.id)}">📒 Mở trong Sổ điểm</button>
                 <button type="button" class="btn btn-outline btn-sm" style="color:#dc2626;border-color:#fecaca;" data-as-del="${esc(as.id)}">🗑️ Xóa</button>
               </div>
             </div>`;
@@ -8109,6 +8159,14 @@
         btn.addEventListener('click', () => {
           const found = (st.assignments || []).find((x) => x.id === btn.dataset.asPdf);
           if (found) openAssignmentPdfReport(found);
+        });
+      });
+      $$('[data-as-open-gb]', asListWrap).forEach((btn) => {
+        btn.addEventListener('click', () => {
+          ui.gbSelectedExamKey = btn.dataset.asOpenGb;
+          ui.teacherSub = 'gradebook';
+          renderTeacher();
+          toast('📒 Đã mở File báo cáo điểm bài kiểm tra trong Sổ điểm! Cô chọn cột điểm và bấm Đồng bộ hoặc Tải file điểm.', 'success');
         });
       });
       $$('[data-as-del]', asListWrap).forEach((btn) => {
@@ -11362,6 +11420,7 @@
         lmState.lastSeenVioTotal = totalVioNow;
         if (changedVio) Store.save();
         if (arr.length > 0) {
+          Store.ingestCloudSubmissions(arr);
           populateLiveMonitorFilters();
           renderLiveMonitorBoard(true);
         }
@@ -11677,7 +11736,21 @@
     populateLiveMonitorFilters();
     modal.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
-    renderLiveMonitorBoard();
+    renderLiveMonitorBoard(true);
+    // Kéo ngay dữ liệu tươi từ Cloud / Vercel Live API khi vừa mở bảng Giám sát
+    (async () => {
+      if (window.GeoLiveCloud) {
+        if (window.GeoLiveCloud.probeVercelApi) await window.GeoLiveCloud.probeVercelApi(true);
+        if (window.GeoLiveCloud.isActive && window.GeoLiveCloud.isActive()) {
+          const rows = await window.GeoLiveCloud.fetchAllSessions(true);
+          if (rows && rows.length) Store.ingestCloudSubmissions(rows);
+        }
+      }
+      if (lmState.open) {
+        populateLiveMonitorFilters();
+        renderLiveMonitorBoard(true);
+      }
+    })();
     if (lmState.timerId) clearInterval(lmState.timerId);
     lmState.timerId = setInterval(() => {
       if (lmState.open) renderLiveMonitorBoard();
@@ -12601,6 +12674,8 @@
       ensureExamTimerStarted();
     } else {
       ui.examLockEngaged = false; // Bắt buộc đi qua Cổng khóa phòng thi Toàn màn hình 8 lớp!
+      // Báo ngay cho Giám thị biết học sinh đã bước vào phòng thi (kể cả đang đọc quy chế)
+      syncLiveExamSession({ leftTabSince: null, fullscreenActive: false });
     }
 
     navigate('de-thi');
@@ -13955,6 +14030,48 @@
       else openLmCloudDrawer();
     });
     $('#closeLmCloudDrawerBtn')?.addEventListener('click', () => $('#lmCloudDrawer')?.classList.add('hidden'));
+    $('#asSyncCloudSubsBtn')?.addEventListener('click', () => syncCloudSubmissionsToTeacher(true, true));
+    $('#gbSyncCloudSubsBtn')?.addEventListener('click', () => syncCloudSubmissionsToTeacher(true, true));
+    $('#lmRunDiagBtn')?.addEventListener('click', async () => {
+      const stEl = $('#lmCloudTestStatus');
+      if (stEl) {
+        stEl.style.color = '#0f766e';
+        stEl.textContent = '⏳ Đang kiểm tra kết nối máy chủ Giám sát...';
+      }
+      const lines = [];
+      if (window.GeoLiveCloud && window.GeoLiveCloud.isConfigured()) {
+        const cfg = window.GeoLiveCloud.getConfig();
+        const r = await window.GeoLiveCloud.testConnection(cfg.url, cfg.key);
+        lines.push(r.ok ? '✅ Supabase Cloud: KẾT NỐI TỐT (bền vững 100% cho 100–500 HS)' : '❌ Supabase Cloud: ' + r.message);
+      }
+      try {
+        const resp = await fetch('/api/live-monitor?diag=1', { cache: 'no-store' });
+        if (resp.ok) {
+          const d = await resp.json();
+          if (d.backend === 'redis') {
+            lines.push(`✅ Vercel Upstash Redis: HOẠT ĐỘNG BỀN VỮNG (hiện có ${d.count || 0} phiên).`);
+          } else if (d.backend === 'supabase') {
+            lines.push(`✅ Vercel Supabase Env: HOẠT ĐỘNG BỀN VỮNG (hiện có ${d.count || 0} phiên).`);
+          } else {
+            lines.push(
+              d.hasRedisTcpOnly
+                ? '⚠️ Vercel đang có REDIS_URL (TCP) nhưng chưa có Upstash REST (UPSTASH_REDIS_REST_URL). Hãy tạo Upstash Redis trong Storage hoặc dán Supabase Free ở trên!'
+                : `⚠️ Vercel API đang chạy BỘ NHỚ TẠM (memory, ${d.count || 0} phiên). Khi >10 HS thi cùng lúc sẽ bị tách máy chủ — hãy bật Upstash Redis trên Vercel Storage hoặc dán Supabase Free!`
+            );
+          }
+        } else {
+          lines.push('ℹ️ Không tìm thấy /api/live-monitor (web đang chạy file tĩnh — cần dán Supabase Cloud Free ở trên).');
+        }
+      } catch (_) {
+        lines.push('ℹ️ Không gọi được /api/live-monitor (web đang chạy cục bộ/tĩnh).');
+      }
+      if (stEl) {
+        const ok = lines.some((l) => l.startsWith('✅'));
+        stEl.style.color = ok ? '#047857' : '#b45309';
+        stEl.innerHTML = lines.map((l) => esc(l)).join('<br/>');
+      }
+    });
+
     $('#lmCopySqlBtn')?.addEventListener('click', async () => {
       if (!window.GeoLiveCloud) return;
       const sql = window.GeoLiveCloud.getQuickSetupSql();

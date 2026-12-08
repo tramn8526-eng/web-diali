@@ -1453,6 +1453,50 @@ window.SchoolStore = (function () {
       mockTfAnswers: payload.mockTfAnswers || {},
       mockSaAnswers: payload.mockSaAnswers || {}
     };
+
+    // Tự động cập nhật ngay vào File kết quả đề kiểm tra (state.examResultFiles) để GV thấy & tải về ngay!
+    if (!Array.isArray(state.examResultFiles)) state.examResultFiles = [];
+    const exKey = 'assign-' + as.id;
+    const safeSlug = String(as.title || exKey)
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[đĐ]/g, 'd')
+      .replace(/[^a-zA-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 48);
+    let rf = state.examResultFiles.find((f) => f.examKey === exKey || (f.examTitle && f.examTitle === as.title));
+    const nowDt = new Date();
+    const todayStr = getToday();
+    const timeStr = [nowDt.getHours(), nowDt.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
+    if (!rf) {
+      rf = {
+        id: 'exfile-' + exKey,
+        examKey: exKey,
+        examTitle: as.title,
+        fileName: `KQ_${safeSlug || 'Bai_kiem_tra'}.xls`,
+        updatedAt: `${todayStr} ${timeStr}`,
+        records: {}
+      };
+      state.examResultFiles.unshift(rf);
+    } else {
+      rf.updatedAt = `${todayStr} ${timeStr}`;
+    }
+    const stuKey = String(st.accountId || st.id);
+    const prevRec = rf.records[stuKey];
+    if (!prevRec || score >= Number(prevRec.score || 0)) {
+      rf.records[stuKey] = {
+        studentId: st.id,
+        accountId: st.accountId,
+        name: st.name,
+        className: st.className,
+        score,
+        date: todayStr,
+        time: timeStr,
+        elapsedSec: Number(payload.elapsedSec || 0),
+        violationCount: Number(payload.violationCount || 0)
+      };
+    }
+
     save();
     broadcastMonitorUpdate('assignment_update', as.id);
     return as;
@@ -1962,6 +2006,7 @@ window.SchoolStore = (function () {
       if (parsed && typeof parsed === 'object') {
         if (Array.isArray(parsed.liveSessions)) state.liveSessions = parsed.liveSessions;
         if (Array.isArray(parsed.examLogs)) state.examLogs = parsed.examLogs;
+        if (Array.isArray(parsed.examResultFiles)) state.examResultFiles = parsed.examResultFiles;
         if (Array.isArray(parsed.examViolations)) state.examViolations = parsed.examViolations;
         if (Array.isArray(parsed.assignments)) state.assignments = parsed.assignments;
         if (Array.isArray(parsed.deletedAssignmentIds)) state.deletedAssignmentIds = parsed.deletedAssignmentIds;
@@ -2108,10 +2153,218 @@ window.SchoolStore = (function () {
       }
     });
 
+    // 4. Đảm bảo toàn bộ Nhiệm vụ / Bài kiểm tra đã giao (state.assignments) luôn có sẵn File báo cáo điểm!
+    const normT = (t) =>
+      String(t || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[đĐ]/g, 'd')
+        .trim()
+        .toLowerCase();
+    (state.assignments || []).forEach((as) => {
+      if (!as || !as.id) return;
+      const key = 'assign-' + as.id;
+      const asNorm = normT(as.title);
+      if (!byKey.has(key)) {
+        byKey.set(key, {
+          id: 'exfile-' + key,
+          examKey: key,
+          examTitle: as.title,
+          fileName: makeFileName(as.title),
+          updatedAt: as.createdAt || '',
+          records: {}
+        });
+      }
+      const file = byKey.get(key);
+      // Gộp từ submissionsByStudent & scoresByStudent
+      const subMap = as.submissionsByStudent || {};
+      const scMap = as.scoresByStudent || {};
+      Object.keys(Object.assign({}, scMap, subMap)).forEach((stuId) => {
+        const stu = stuById.get(stuId);
+        const stuKey = String((stu && stu.accountId) || stuId);
+        const sub = subMap[stuId];
+        const sc = sub ? Number(sub.score || 0) : Number(scMap[stuId] || 0);
+        const dtIso = sub && sub.submittedAt ? String(sub.submittedAt) : '';
+        if (!file.records[stuKey] || sc > Number(file.records[stuKey].score || 0)) {
+          file.records[stuKey] = {
+            studentId: (stu && stu.id) || stuId,
+            accountId: (stu && stu.accountId) || stuKey,
+            name: (stu && stu.name) || 'Học sinh',
+            className: (stu && stu.className) || '',
+            score: sc,
+            date: dtIso ? dtIso.slice(0, 10) : as.createdAt || '',
+            time: dtIso ? new Date(dtIso).toTimeString().slice(0, 5) : '',
+            elapsedSec: sub ? Number(sub.elapsedSec || 0) : 0,
+            violationCount: sub ? Number(sub.violationCount || 0) : 0
+          };
+        }
+      });
+      // Gộp thêm các bài nộp trùng tên đề từ examLogs / examResultFiles
+      byKey.forEach((other, otherKey) => {
+        if (otherKey !== key && normT(other.examTitle) === asNorm) {
+          Object.entries(other.records || {}).forEach(([sk, rec]) => {
+            if (!file.records[sk] || Number(rec.score || 0) > Number(file.records[sk].score || 0)) {
+              file.records[sk] = Object.assign({}, rec);
+            }
+          });
+        }
+      });
+    });
+
     return Array.from(byKey.values()).map((f) => ({
       ...f,
       count: Object.keys(f.records || {}).length
     }));
+  }
+
+  /**
+   * Tự động tiếp nhận các bài HS đã nộp từ Cloud / Vercel Live API (điện thoại học sinh)
+   * vào state.examLogs, state.examResultFiles và state.assignments trên máy tính Giáo viên!
+   */
+  function ingestCloudSubmissions(cloudRows) {
+    if (!Array.isArray(cloudRows) || !cloudRows.length) return { importedCount: 0 };
+    const submitted = cloudRows.filter((r) => r && r.status === 'submitted');
+    if (!submitted.length) return { importedCount: 0 };
+
+    if (!Array.isArray(state.examLogs)) state.examLogs = [];
+    if (!Array.isArray(state.examResultFiles)) state.examResultFiles = [];
+    const stuById = new Map((state.students || []).map((s) => [s.id, s]));
+    const stuByAcc = new Map((state.students || []).map((s) => [String(s.accountId), s]));
+    const normT = (t) =>
+      String(t || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[đĐ]/g, 'd')
+        .trim()
+        .toLowerCase();
+
+    let importedCount = 0;
+    let changed = false;
+
+    submitted.forEach((cr) => {
+      const stu = stuById.get(cr.student_id) || stuByAcc.get(String(cr.account_id || ''));
+      const stuId = (stu && stu.id) || cr.student_id;
+      const accId = (stu && stu.accountId) || cr.account_id || stuId;
+      const stuName = (stu && stu.name) || cr.student_name || '';
+      const clsName = (stu && stu.className) || cr.class_name || '';
+      if (!stuId || !stuName || stuName === 'Học sinh') return;
+
+      const exKey = String(cr.exam_key || 'cloud-exam');
+      const exTitle = String(cr.exam_title || 'Bài kiểm tra Địa lí');
+      const score = Number(Number(cr.live_score || 0).toFixed(2));
+      const elapsedSec = Math.max(5, Math.round(Number(cr.elapsed_sec || 60)));
+      const vioCount = Math.max(0, Number(cr.violation_count || 0));
+      const dtIso = cr.updated_at || new Date().toISOString();
+      const dateStr = dtIso.slice(0, 10);
+      const timeStr = new Date(dtIso).toTimeString().slice(0, 5);
+
+      // 1. Ghi vào examLogs (chống trùng theo studentId + examKey + score/date)
+      const cloudLogId = 'clog-' + String(cr.session_key || `${stuId}-${exKey}`);
+      const existingLog = state.examLogs.find(
+        (lg) => lg.id === cloudLogId || (lg.studentId === stuId && lg.examKey === exKey && lg.date === dateStr)
+      );
+      if (!existingLog) {
+        state.examLogs.unshift({
+          id: cloudLogId,
+          studentId: stuId,
+          accountId: accId,
+          studentName: stuName,
+          className: clsName,
+          examKey: exKey,
+          examTitle: exTitle,
+          type: 'trac-nghiem',
+          score,
+          elapsedSec,
+          date: dateStr,
+          time: timeStr,
+          violationCount: vioCount
+        });
+        importedCount++;
+        changed = true;
+      } else if (score > Number(existingLog.score || 0) || vioCount > Number(existingLog.violationCount || 0)) {
+        existingLog.score = Math.max(Number(existingLog.score || 0), score);
+        existingLog.violationCount = Math.max(Number(existingLog.violationCount || 0), vioCount);
+        changed = true;
+      }
+
+      // 2. Ghi vào examResultFiles
+      const safeSlug = exTitle
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[đĐ]/g, 'd')
+        .replace(/[^a-zA-Z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 48);
+      let rf = state.examResultFiles.find((f) => f.examKey === exKey || normT(f.examTitle) === normT(exTitle));
+      if (!rf) {
+        rf = {
+          id: 'exfile-' + exKey,
+          examKey: exKey,
+          examTitle: exTitle,
+          fileName: `KQ_${safeSlug || 'De_kiem_tra'}.xls`,
+          updatedAt: `${dateStr} ${timeStr}`,
+          records: {}
+        };
+        state.examResultFiles.unshift(rf);
+        changed = true;
+      }
+      const stuKey = String(accId || stuId);
+      const prevRec = rf.records[stuKey];
+      if (!prevRec || score > Number(prevRec.score || 0)) {
+        rf.records[stuKey] = {
+          studentId: stuId,
+          accountId: accId,
+          name: stuName,
+          className: clsName,
+          score,
+          date: dateStr,
+          time: timeStr,
+          elapsedSec,
+          violationCount: vioCount
+        };
+        rf.updatedAt = `${dateStr} ${timeStr}`;
+        changed = true;
+      }
+
+      // 3. Khớp vào nhiệm vụ đã giao (state.assignments) theo assign-id hoặc tên đề
+      const matchedAssign = (state.assignments || []).find(
+        (as) => exKey === 'assign-' + as.id || normT(as.title) === normT(exTitle)
+      );
+      if (matchedAssign) {
+        if (!matchedAssign.attemptsByStudent) matchedAssign.attemptsByStudent = {};
+        if (!matchedAssign.scoresByStudent) matchedAssign.scoresByStudent = {};
+        if (!matchedAssign.submissionsByStudent) matchedAssign.submissionsByStudent = {};
+        if (!Array.isArray(matchedAssign.completedBy)) matchedAssign.completedBy = [];
+        const prevSc = matchedAssign.scoresByStudent[stuId];
+        if (!matchedAssign.submissionsByStudent[stuId] || prevSc === undefined || score > Number(prevSc)) {
+          matchedAssign.attemptsByStudent[stuId] = Math.max(1, Number(matchedAssign.attemptsByStudent[stuId] || 0));
+          matchedAssign.scoresByStudent[stuId] = prevSc !== undefined ? Math.max(Number(prevSc), score) : score;
+          const passSc = Number(matchedAssign.passScore || 0);
+          if ((score >= passSc || Number(matchedAssign.maxAttempts || 0) > 0) && !matchedAssign.completedBy.includes(stuId)) {
+            matchedAssign.completedBy.push(stuId);
+          }
+          if (!matchedAssign.submissionsByStudent[stuId]) {
+            matchedAssign.submissionsByStudent[stuId] = {
+              attemptNo: matchedAssign.attemptsByStudent[stuId],
+              score,
+              elapsedSec,
+              violationCount: vioCount,
+              autoLocked: Boolean(cr.auto_locked),
+              submittedAt: dtIso
+            };
+          } else {
+            matchedAssign.submissionsByStudent[stuId].score = Math.max(
+              Number(matchedAssign.submissionsByStudent[stuId].score || 0),
+              score
+            );
+          }
+          changed = true;
+        }
+      }
+    });
+
+    if (changed) save();
+    return { importedCount, changed };
   }
 
   function syncExamFileToGradebook(examKey, colKey, classFilter = 'all') {
@@ -2252,6 +2505,7 @@ window.SchoolStore = (function () {
     setHonorPhoto,
     removeHonorPhoto,
     getExamResultFiles,
+    ingestCloudSubmissions,
     syncExamFileToGradebook,
     getGames,
     addCustomGame,
