@@ -14336,6 +14336,122 @@ body:not(.role-teacher) .sys-pillar-card.sp-orange {
   z-index: 12000 !important;
 }
 
+/* ===== GIAO BÀI 4 BƯỚC KHOA HỌC ===== */
+.as-wizard-form {
+  gap: 12px !important;
+}
+
+.as-step-box {
+  background: #f8fafc;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 13px 14px;
+}
+
+.as-step-box.as-step-matrix {
+  background: linear-gradient(180deg, #faf5ff 0%, #f8fafc 100%);
+  border-color: #d8b4fe;
+}
+
+.as-step-box.as-step-security {
+  background: linear-gradient(180deg, #fef2f2 0%, #fffbeb 100%);
+  border-color: #fecaca;
+}
+
+.as-step-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  font-size: 0.92rem;
+  color: #0f172a;
+}
+
+.as-step-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: #0f766e;
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.as-step-matrix .as-step-num {
+  background: #7c3aed;
+}
+
+.as-step-security .as-step-num {
+  background: #dc2626;
+}
+
+.as-score-split-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: #ffffff;
+  border: 1.5px solid #ddd6fe;
+}
+
+.as-score-split-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #4c1d95;
+  margin-bottom: 8px;
+}
+
+.as-score-3col {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.as-perm-box {
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.as-perm-hint {
+  font-size: 0.78rem;
+  color: #475569;
+  padding-bottom: 6px;
+  border-bottom: 1px dashed #e2e8f0;
+}
+
+.as-perm-check {
+  align-items: flex-start !important;
+  font-size: 0.84rem !important;
+}
+
+.as-save-btn {
+  width: 100%;
+  min-height: 46px;
+  font-size: 0.96rem !important;
+  font-weight: 800 !important;
+  justify-content: center;
+}
+
+@media (max-width: 640px) {
+  .as-score-3col {
+    grid-template-columns: 1fr;
+  }
+}
+
 .sci-rule-details {
   margin-bottom: 12px;
   padding: 9px 12px;
