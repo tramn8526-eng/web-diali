@@ -77,6 +77,8 @@ function sanitizeRow(raw) {
     device_info: String(raw.device_info || '').slice(0, 120),
     fullscreen_active: Boolean(raw.fullscreen_active),
     auto_locked: Boolean(raw.auto_locked),
+    has_submitted: Boolean(raw.has_submitted || raw.status === 'submitted' || raw.auto_locked),
+    best_submitted_score: Number(Number(raw.best_submitted_score || (raw.status === 'submitted' ? raw.live_score : 0) || 0).toFixed(2)),
     started_at: Number(raw.started_at || Date.now()),
     elapsed_sec: Math.max(0, Math.round(Number(raw.elapsed_sec) || 0)),
     updated_at: new Date().toISOString()
@@ -161,6 +163,37 @@ async function getOneRow(cfg, sessionKey) {
 async function upsertRow(cfg, row) {
   const existing = await getOneRow(cfg, row.session_key);
   const merged = Object.assign({}, existing || {}, row);
+
+  // Chống ghi đè ngược khi mạng 4G trễ: không bao giờ để gói 'in_progress' đến muộn xóa trạng thái 'submitted' hoặc làm rơi điểm về 0!
+  if (existing) {
+    const sameAttempt = Math.abs(Number(row.started_at || 0) - Number(existing.started_at || 0)) < 20000;
+    const prevBest = Math.max(
+      Number(existing.best_submitted_score || 0),
+      existing.status === 'submitted' ? Number(existing.live_score || 0) : 0
+    );
+    const curSubScore = row.status === 'submitted' ? Number(row.live_score || 0) : 0;
+
+    if (existing.status === 'submitted' && row.status !== 'submitted' && sameAttempt) {
+      merged.status = 'submitted';
+      merged.auto_locked = Boolean(existing.auto_locked || row.auto_locked);
+      merged.live_score = Math.max(Number(existing.live_score || 0), Number(row.live_score || 0));
+      merged.answered_count = Math.max(Number(existing.answered_count || 0), Number(row.answered_count || 0));
+      merged.violation_count = Math.max(Number(existing.violation_count || 0), Number(row.violation_count || 0));
+    } else if (row.status === 'submitted' && sameAttempt) {
+      // Nếu lúc đang làm đã chấm được điểm > 0 mà lúc tự khóa gửi 0 -> giữ điểm cao hơn của cùng lượt thi
+      merged.live_score = Math.max(Number(row.live_score || 0), Number(existing.live_score || 0));
+      merged.answered_count = Math.max(Number(row.answered_count || 0), Number(existing.answered_count || 0));
+      merged.violation_count = Math.max(Number(row.violation_count || 0), Number(existing.violation_count || 0));
+    }
+
+    merged.has_submitted = Boolean(existing.has_submitted || existing.status === 'submitted' || merged.status === 'submitted' || merged.auto_locked);
+    merged.best_submitted_score = Number(Math.max(prevBest, curSubScore, merged.status === 'submitted' ? Number(merged.live_score || 0) : 0).toFixed(2));
+
+    if (Array.isArray(existing.violation_events) && Array.isArray(row.violation_events) && existing.violation_events.length > row.violation_events.length && sameAttempt) {
+      merged.violation_events = existing.violation_events;
+    }
+  }
+
   // Giữ nguyên lệnh giám thị chưa được học sinh xác nhận
   if (existing && existing.teacher_command && !row.clear_command) {
     merged.teacher_command = existing.teacher_command;
