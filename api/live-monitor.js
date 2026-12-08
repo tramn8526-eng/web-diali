@@ -109,7 +109,9 @@ async function listRows(cfg) {
     );
     if (!resp.ok) throw new Error(`Supabase HTTP ${resp.status}`);
     const arr = await resp.json();
-    return Array.isArray(arr) ? arr : [];
+    return (Array.isArray(arr) ? arr : []).filter(
+      (r) => r && r.session_key !== '__GEO_SCHOOL_SYNC__' && r.status !== '__system_sync__'
+    );
   }
   if (cfg.type === 'redis') {
     const raw = await redisCmd(cfg, ['HVALS', REDIS_HASH_KEY]);

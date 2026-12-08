@@ -340,7 +340,9 @@ window.GeoLiveCloud = (function () {
           const data = await resp.json();
           lastError = '';
           lastFetchTs = Date.now();
-          cachedRows = Array.isArray(data) ? data : [];
+          cachedRows = (Array.isArray(data) ? data : []).filter(
+            (r) => r && r.session_key !== '__GEO_SCHOOL_SYNC__' && r.status !== '__system_sync__'
+          );
           return cachedRows;
         })
         .catch(() => {
@@ -364,7 +366,9 @@ window.GeoLiveCloud = (function () {
           lastError = '';
           lastFetchTs = Date.now();
           if (data && data.backend) vercelBackendType = data.backend;
-          cachedRows = Array.isArray(data && data.rows) ? data.rows : [];
+          cachedRows = (Array.isArray(data && data.rows) ? data.rows : []).filter(
+            (r) => r && r.session_key !== '__GEO_SCHOOL_SYNC__' && r.status !== '__system_sync__'
+          );
           return cachedRows;
         })
         .catch(() => {
@@ -485,22 +489,44 @@ window.GeoLiveCloud = (function () {
         const resp = await fetch(`${cfg.url}/rest/v1/${SCHOOL_TABLE}?on_conflict=sync_key`, {
           method: 'POST',
           headers: headers(cfg.key, { Prefer: 'resolution=merge-duplicates,return=minimal' }),
-          body: JSON.stringify({ sync_key: SCHOOL_KEY, payload, updated_at: nowIso }),
-          keepalive: true
+          body: JSON.stringify({ sync_key: SCHOOL_KEY, payload, updated_at: nowIso })
         });
         if (resp.ok) {
           lastSchoolUpdatedAt = nowIso;
           return true;
         }
       } catch (_) {}
+      // Dự phòng thông minh: nếu bảng geo_school_sync chưa tạo trên Supabase -> tự lưu vào bảng geo_live_monitor sẵn có!
+      try {
+        const resp2 = await fetch(`${cfg.url}/rest/v1/${TABLE}?on_conflict=session_key`, {
+          method: 'POST',
+          headers: headers(cfg.key, { Prefer: 'resolution=merge-duplicates,return=minimal' }),
+          body: JSON.stringify({
+            session_key: '__GEO_SCHOOL_SYNC__',
+            student_id: '__GEO_SCHOOL_SYNC__',
+            student_name: '__SYSTEM__',
+            class_name: 'SYS',
+            exam_key: '__SCHOOL_SYNC__',
+            status: '__system_sync__',
+            violation_events: [payload],
+            updated_at: nowIso
+          })
+        });
+        if (resp2.ok) {
+          lastSchoolUpdatedAt = nowIso;
+          return true;
+        }
+      } catch (_) {}
+    }
+    if (vercelApiState === 'unknown') {
+      await probeVercelApi();
     }
     if (vercelApiState === 'available') {
       try {
         const resp = await fetch(SCHOOL_API_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ payload }),
-          keepalive: true
+          body: JSON.stringify({ payload })
         });
         if (resp.ok) {
           const d = await resp.json().catch(() => ({}));
@@ -514,7 +540,7 @@ window.GeoLiveCloud = (function () {
 
   async function pullSchoolData(force = false) {
     const now = Date.now();
-    if (!force && now - lastSchoolPullTs < 8000) return { ok: false, unchanged: true };
+    if (!force && now - lastSchoolPullTs < 4000) return { ok: false, unchanged: true };
     lastSchoolPullTs = now;
 
     const cfg = getConfig();
@@ -536,6 +562,28 @@ window.GeoLiveCloud = (function () {
           }
         }
       } catch (_) {}
+      // Đọc dự phòng từ bảng geo_live_monitor nếu geo_school_sync chưa được tạo
+      try {
+        const resp2 = await fetch(
+          `${cfg.url}/rest/v1/${TABLE}?session_key=eq.${encodeURIComponent('__GEO_SCHOOL_SYNC__')}&limit=1`,
+          { method: 'GET', headers: headers(cfg.key) }
+        );
+        if (resp2.ok) {
+          const arr2 = await resp2.json();
+          const row2 = Array.isArray(arr2) && arr2[0] ? arr2[0] : null;
+          const pl2 = row2 && Array.isArray(row2.violation_events) ? row2.violation_events[0] : null;
+          if (pl2 && typeof pl2 === 'object') {
+            if (!force && lastSchoolUpdatedAt && row2.updated_at && row2.updated_at <= lastSchoolUpdatedAt) {
+              return { ok: true, unchanged: true, source: 'Supabase Cloud' };
+            }
+            lastSchoolUpdatedAt = row2.updated_at || new Date().toISOString();
+            return { ok: true, unchanged: false, payload: pl2, source: 'Supabase Cloud' };
+          }
+        }
+      } catch (_) {}
+    }
+    if (vercelApiState === 'unknown') {
+      await probeVercelApi();
     }
     if (vercelApiState === 'available') {
       try {

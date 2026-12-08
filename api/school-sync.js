@@ -69,11 +69,21 @@ async function readSnapshot(cfg) {
       `${cfg.sbUrl}/rest/v1/${SYNC_TABLE}?sync_key=eq.${encodeURIComponent(SYNC_KEY)}&limit=1`,
       { headers: { apikey: cfg.sbKey, Authorization: `Bearer ${cfg.sbKey}` } }
     );
-    if (!resp.ok) return { updatedAt: '', payload: null };
-    const arr = await resp.json();
-    const row = Array.isArray(arr) && arr[0] ? arr[0] : null;
-    if (!row) return { updatedAt: '', payload: null };
-    return { updatedAt: row.updated_at || '', payload: row.payload || null };
+    if (resp.ok) {
+      const arr = await resp.json();
+      const row = Array.isArray(arr) && arr[0] ? arr[0] : null;
+      if (row && row.payload) return { updatedAt: row.updated_at || '', payload: row.payload || null };
+    }
+    // Dự phòng: đọc từ bảng geo_live_monitor nếu geo_school_sync chưa được tạo
+    const resp2 = await fetch(
+      `${cfg.sbUrl}/rest/v1/geo_live_monitor?session_key=eq.${encodeURIComponent('__GEO_SCHOOL_SYNC__')}&limit=1`,
+      { headers: { apikey: cfg.sbKey, Authorization: `Bearer ${cfg.sbKey}` } }
+    );
+    if (!resp2.ok) return { updatedAt: '', payload: null };
+    const arr2 = await resp2.json();
+    const row2 = Array.isArray(arr2) && arr2[0] ? arr2[0] : null;
+    const pl2 = row2 && Array.isArray(row2.violation_events) ? row2.violation_events[0] : null;
+    return { updatedAt: (row2 && row2.updated_at) || '', payload: pl2 || null };
   }
   if (cfg.type === 'redis') {
     const raw = await redisCmd(cfg, ['GET', REDIS_KEY]);
@@ -107,7 +117,28 @@ async function writeSnapshot(cfg, payload) {
         updated_at: updatedAt
       })
     });
-    if (!resp.ok) throw new Error(`Supabase school_sync HTTP ${resp.status}`);
+    if (resp.ok) return { updatedAt };
+    // Dự phòng: ghi vào geo_live_monitor nếu bảng geo_school_sync chưa tồn tại
+    const resp2 = await fetch(`${cfg.sbUrl}/rest/v1/geo_live_monitor?on_conflict=session_key`, {
+      method: 'POST',
+      headers: {
+        apikey: cfg.sbKey,
+        Authorization: `Bearer ${cfg.sbKey}`,
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates,return=minimal'
+      },
+      body: JSON.stringify({
+        session_key: '__GEO_SCHOOL_SYNC__',
+        student_id: '__GEO_SCHOOL_SYNC__',
+        student_name: '__SYSTEM__',
+        class_name: 'SYS',
+        exam_key: '__SCHOOL_SYNC__',
+        status: '__system_sync__',
+        violation_events: [cleanPayload],
+        updated_at: updatedAt
+      })
+    });
+    if (!resp2.ok) throw new Error(`Supabase school_sync HTTP ${resp.status}/${resp2.status}`);
     return { updatedAt };
   }
   if (cfg.type === 'redis') {

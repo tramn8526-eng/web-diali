@@ -454,7 +454,7 @@ window.GeoV2Core = (function () {
         ? { badge: 'Lộ trình Khá Giỏi (8+ điểm)', focus: 'Vững lý thuyết Địa 12, thành thạo Atlat + 14 công thức tính toán và luyện đề chuẩn 35 phút.' }
         : g >= 7
         ? { badge: 'Lộ trình Vững vàng (7+ điểm)', focus: 'Củng cố kiến thức trọng tâm Địa 12, đọc chuẩn Atlat 2025 và ăn chắc 3/4 ý Đúng – Sai.' }
-        : { badge: 'Lộ trình Chắc gốc (5–6đ)', focus: 'Học chắc từ khóa trọng tâm bằng Flashcard, đọc Atlat trực tiếp và làm đúng nhóm câu Nhận biết – Thông hiểu.' };
+        : { badge: 'Lộ trình Chắc gốc (5–6đ)', focus: 'Học chắc từ khóa trọng tâm trong Kho kiến thức, đọc Atlat trực tiếp và làm đúng nhóm câu Nhận biết – Thông hiểu.' };
 
     return {
       badge: tier.badge,
@@ -462,7 +462,7 @@ window.GeoV2Core = (function () {
       steps: [
         `⏱️ Mỗi ngày dành ${mins} phút: làm trọn bộ "Mỗi ngày 10 câu Địa lí" để giữ chuỗi chuyên cần.`,
         `🎯 Ưu tiên khắc phục điểm yếu (${weakArea}): luyện tối thiểu 1 lượt/ngày và lưu câu sai vào Sổ tay 1–3–7 ngày.`,
-        `🃏 Cuối ngày lật 5–8 Flashcard thông minh để khóa từ khóa Địa lí 10 · 11 · 12.`,
+        `📘 Cuối ngày ôn nhanh từ khóa trọng tâm và ghi chú bài học trong mục Lý thuyết Địa lí 10 · 11 · 12.`,
         `📝 Cuối tuần bấm giờ làm 1 Đề thi thử 18–4–6 trọn bộ và xem Báo cáo cá nhân.`
       ]
     };
@@ -788,7 +788,7 @@ window.GeoV2Core = (function () {
     {
       label: 'Chưa thuộc kiến thức',
       tone: 'rose',
-      tip: 'Ôn lại ý trọng tâm & Sơ đồ tư duy bài học tương ứng trong Kho kiến thức.'
+      tip: 'Ôn lại ý trọng tâm và từ khóa bài học tương ứng trong Kho kiến thức.'
     },
     {
       label: 'Nhầm lẫn khái niệm',
