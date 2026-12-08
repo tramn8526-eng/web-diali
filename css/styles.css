@@ -15346,3 +15346,161 @@ body.mm-fs-open {
     min-height: 36px;
   }
 }
+
+/* ==================== SỔ ĐIỂM PDF CHUẨN IN ẤN A4 NỘP TRƯỜNG ==================== */
+.gb-pdf-official {
+  font-family: 'Times New Roman', Times, serif;
+  color: #0f172a;
+  line-height: 1.38;
+}
+.gb-pdf-gov-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 14px;
+  font-size: 12.5px;
+}
+.gb-pdf-gov-left,
+.gb-pdf-gov-right {
+  text-align: center;
+  flex: 1;
+}
+.gb-pdf-subline {
+  font-style: italic;
+  margin-top: 2px;
+}
+.gb-pdf-motto {
+  font-weight: 700;
+  display: inline-block;
+  padding-bottom: 3px;
+  border-bottom: 1.5px solid #0f172a;
+  margin-top: 2px;
+}
+.gb-pdf-title-block {
+  text-align: center;
+  margin: 8px 0 12px;
+}
+.gb-pdf-title-block h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  color: #0f172a;
+}
+.gb-pdf-title-block p {
+  margin: 0;
+  font-size: 12.5px;
+  color: #334155;
+}
+.gb-pdf-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.gb-pdf-kpi-strip > div {
+  border: 1px solid #94a3b8;
+  border-radius: 6px;
+  padding: 5px 6px;
+  text-align: center;
+  background: #f8fafc;
+}
+.gb-pdf-kpi-strip span {
+  display: block;
+  font-size: 10.5px;
+  color: #475569;
+}
+.gb-pdf-kpi-strip strong {
+  font-size: 13px;
+  color: #0f172a;
+}
+.gb-pdf-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.gb-pdf-table thead {
+  display: table-header-group;
+}
+.gb-pdf-table tr {
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+.gb-pdf-table th,
+.gb-pdf-table td {
+  border: 1px solid #334155;
+  padding: 4px 5px;
+  text-align: center;
+  vertical-align: middle;
+}
+.gb-pdf-table th {
+  background: #e2e8f0;
+  font-weight: 700;
+  color: #0f172a;
+}
+.gb-pdf-table td.text-left,
+.gb-pdf-table th.text-left {
+  text-align: left;
+  padding-left: 7px;
+}
+.gb-pdf-table tbody tr:nth-child(even) {
+  background: #f8fafc;
+}
+.gb-pdf-table td.gb-pdf-avg {
+  font-weight: 800;
+  background: #f1f5f9;
+}
+.gb-pdf-table td.is-low {
+  color: #dc2626;
+  font-weight: 700;
+}
+.gb-pdf-table td.is-good {
+  color: #047857;
+}
+.gb-pdf-sign-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  margin-top: 20px;
+  page-break-inside: avoid;
+  break-inside: avoid;
+  font-size: 12.5px;
+}
+.gb-pdf-sign-col {
+  text-align: center;
+}
+.gb-pdf-date-line,
+.gb-pdf-sign-sub {
+  font-style: italic;
+  font-size: 12px;
+  margin-bottom: 2px;
+  white-space: nowrap;
+}
+.gb-pdf-sign-space {
+  height: 58px;
+}
+.gb-pdf-sign-name {
+  font-size: 13px;
+}
+@media (max-width: 720px) {
+  .gb-pdf-kpi-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .gb-pdf-gov-head {
+    flex-direction: column;
+    align-items: center;
+  }
+}
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm 10mm 12mm 10mm;
+  }
+  .gb-pdf-kpi-strip {
+    grid-template-columns: repeat(8, minmax(0, 1fr)) !important;
+  }
+  .gb-pdf-table {
+    font-size: 10.5pt;
+  }
+}
