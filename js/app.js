@@ -3211,40 +3211,80 @@
     return activeEl;
   }
 
-  function computeLiveExamSnapshot() {
-    const mcqList = ui.mcqList || [];
-    const tfList = ui.isFullMock ? (ui.mockTfList && ui.mockTfList.length ? ui.mockTfList : TF) : [];
-    const saList = ui.isFullMock ? (ui.mockSaList && ui.mockSaList.length ? ui.mockSaList : SA) : [];
+  function getActiveScoreWeights() {
+    const as = typeof getActiveAssignmentObj === 'function' ? getActiveAssignmentObj() : null;
+    const sw = as && as.scoreWeights;
+    if (sw && Number.isFinite(Number(sw.p1)) && Number.isFinite(Number(sw.p2)) && Number.isFinite(Number(sw.p3))) {
+      const p1 = Math.max(0, Number(sw.p1));
+      const p2 = Math.max(0, Number(sw.p2));
+      const p3 = Math.max(0, Number(sw.p3));
+      if (p1 + p2 + p3 > 0) return { p1, p2, p3 };
+    }
+    return { p1: 4.5, p2: 4.0, p3: 1.5 };
+  }
 
-    const p1Ans = mcqList.filter((q) => ui.mcqAnswers[q.id] !== undefined).length;
-    const p1Right = mcqList.filter((q) => ui.mcqAnswers[q.id] === q.answer).length;
+  function computeWeightedExamScore(mcqList, tfList, saList) {
+    const w = getActiveScoreWeights();
+    const p1List = mcqList || [];
+    const p2List = tfList || [];
+    const p3List = saList || [];
+
+    const p1Ans = p1List.filter((q) => ui.mcqAnswers[q.id] !== undefined).length;
+    const p1Right = p1List.filter((q) => ui.mcqAnswers[q.id] === q.answer).length;
+    const part1 = p1List.length ? (p1Right / p1List.length) * w.p1 : 0;
 
     let p2Ans = 0;
-    let p2Score = 0;
-    tfList.forEach((q) => {
+    let p2RawSum = 0;
+    let tfFullRight = 0;
+    p2List.forEach((q) => {
       const ans = ui.mockTfAnswers[q.id] || {};
       if (Object.keys(ans).length > 0) p2Ans++;
       let c = 0;
       (q.statements || []).forEach((s) => {
         if (ans[s.key] === s.answer) c++;
       });
-      p2Score += tfScoreForCount(c);
+      if (c === 4) tfFullRight++;
+      p2RawSum += tfScoreForCount(c);
     });
+    const part2 = p2List.length ? p2RawSum * (w.p2 / p2List.length) : 0;
 
     let p3Ans = 0;
     let p3Right = 0;
-    saList.forEach((q) => {
+    p3List.forEach((q) => {
       const v = String(ui.mockSaAnswers[q.id] || '').trim();
       if (v.length > 0) p3Ans++;
       if (checkShortAnswer(q, v)) p3Right++;
     });
+    const part3 = p3List.length ? (p3Right / p3List.length) * w.p3 : 0;
 
+    const scoreOn10 = Number((part1 + part2 + part3).toFixed(2));
+    return {
+      weights: w,
+      p1Ans,
+      p1Right,
+      part1: Number(part1.toFixed(2)),
+      p2Ans,
+      tfFullRight,
+      part2: Number(part2.toFixed(2)),
+      p3Ans,
+      p3Right,
+      part3: Number(part3.toFixed(2)),
+      scoreOn10
+    };
+  }
+
+  function computeLiveExamSnapshot() {
+    const mcqList = ui.mcqList || [];
+    const tfList = ui.isFullMock ? (ui.mockTfList && ui.mockTfList.length ? ui.mockTfList : TF) : [];
+    const saList = ui.isFullMock ? (ui.mockSaList && ui.mockSaList.length ? ui.mockSaList : SA) : [];
+
+    const wRes = computeWeightedExamScore(mcqList, tfList, saList);
     const totalCount = ui.isFullMock ? mcqList.length + tfList.length + saList.length : mcqList.length;
-    const answeredCount = ui.isFullMock ? p1Ans + p2Ans + p3Ans : p1Ans;
+    const answeredCount = ui.isFullMock ? wRes.p1Ans + wRes.p2Ans + wRes.p3Ans : wRes.p1Ans;
     const liveScore = ui.isFullMock
-      ? Number((p1Right * 0.25 + p2Score + p3Right * 0.25).toFixed(2))
+      ? wRes.scoreOn10
       : mcqList.length
-        ? Number(((p1Right / mcqList.length) * 10).toFixed(2))
+        ? Number(((wRes.p1Right / mcqList.length) * 10).toFixed(2))
         : 0;
 
     return { answeredCount, totalCount: Math.max(1, totalCount), liveScore };
@@ -3461,10 +3501,26 @@
     }
   }
 
+  function getActiveMonitorFlags() {
+    const as = typeof getActiveAssignmentObj === 'function' ? getActiveAssignmentObj() : null;
+    if (as && as.advancedMonitor && typeof as.advancedMonitor === 'object') {
+      return {
+        web: as.advancedMonitor.web !== false,
+        app: as.advancedMonitor.app !== false,
+        scanApps: as.advancedMonitor.scanApps !== false,
+        scanTabScreen: as.advancedMonitor.scanTabScreen !== false
+      };
+    }
+    return { web: true, app: true, scanApps: true, scanTabScreen: true };
+  }
+
   function isExamMonitoringActive() {
     if (Store.getState().role === 'teacher') return false;
     const as = getActiveAssignmentObj();
     if (as && as.enableAntiCheat === false) return false;
+    const flags = getActiveMonitorFlags();
+    if (isMobileDevice() && !flags.app) return false;
+    if (!isMobileDevice() && !flags.web) return false;
     return (
       (ui.route === 'trac-nghiem' || ui.route === 'de-thi') &&
       ui.mcqMode === 'exam' &&
@@ -4211,36 +4267,17 @@
     let totalItemCount = ui.mcqList.length;
 
     if (ui.isFullMock) {
-      // Chuẩn ma trận 18-4-6: Phần 1 (18 × 0.25 = 4.5đ) + Phần 2 (4 × 1.0 = 4.0đ) + Phần 3 (6 × 0.25 = 1.5đ) = 10.0đ
-      const part1 = correctMcq * 0.25;
-      const tfList = ui.mockTfList || TF;
-      const saList = ui.mockSaList || SA;
-      let part2 = 0;
-      let tfFullRight = 0;
-      tfList.forEach((q) => {
-        const ansObj = ui.mockTfAnswers[q.id] || {};
-        let c = 0;
-        q.statements.forEach((s) => {
-          if (ansObj[s.key] === s.answer) c++;
-        });
-        if (c === 4) tfFullRight++;
-        part2 += tfScoreForCount(c);
-      });
-      let part3 = 0;
-      let saRight = 0;
-      saList.forEach((q) => {
-        if (checkShortAnswer(q, ui.mockSaAnswers[q.id] || '')) {
-          part3 += 0.25;
-          saRight++;
-        }
-      });
-      scoreOn10 = Number((part1 + part2 + part3).toFixed(2));
-      totalRightCount = correctMcq + tfFullRight + saRight;
+      // Tính điểm theo tỉ lệ 3 phần cấu trúc đề 2018 do GV chia (mặc định 4,5 – 4,0 – 1,5 = 10,0 điểm)
+      const tfList = ui.mockTfList && ui.mockTfList.length ? ui.mockTfList : TF;
+      const saList = ui.mockSaList && ui.mockSaList.length ? ui.mockSaList : SA;
+      const wRes = computeWeightedExamScore(ui.mcqList, tfList, saList);
+      scoreOn10 = wRes.scoreOn10;
+      totalRightCount = wRes.p1Right + wRes.tfFullRight + wRes.p3Right;
       totalItemCount = ui.mcqList.length + tfList.length + saList.length;
       partsBreakdown = [
-        { label: `Phần 1 · Trắc nghiệm (${correctMcq}/${ui.mcqList.length} câu)`, score: part1, max: ui.mcqList.length * 0.25 },
-        { label: `Phần 2 · Đúng / Sai (${tfList.length} câu · 4 ý/câu)`, score: part2, max: tfList.length * 1.0 },
-        { label: `Phần 3 · Trả lời ngắn (${saRight}/${saList.length} câu)`, score: part3, max: saList.length * 0.25 }
+        { label: `Phần 1 · Trắc nghiệm (${wRes.p1Right}/${ui.mcqList.length} câu)`, score: wRes.part1, max: wRes.weights.p1 },
+        { label: `Phần 2 · Đúng / Sai (${tfList.length} câu · 4 ý/câu)`, score: wRes.part2, max: wRes.weights.p2 },
+        { label: `Phần 3 · Trả lời ngắn (${wRes.p3Right}/${saList.length} câu)`, score: wRes.part3, max: wRes.weights.p3 }
       ];
     } else {
       scoreOn10 = ui.mcqList.length ? Number(((correctMcq / ui.mcqList.length) * 10).toFixed(2)) : 0;
@@ -4260,9 +4297,7 @@
         saAnswers: ui.mockSaAnswers
       });
       wrongItemsForBook = g2.wrongItems || [];
-      if (ui.isFullMock) {
-        scoreOn10 = g2.scoreOn10;
-      }
+      // Giữ nguyên scoreOn10 đã chia điểm 3 phần chuẩn theo cấu hình GV (khớp 100% với Giám sát LIVE & Sổ điểm)
       // Chống nộp trùng (Idempotent — T06): bấm nộp 2 lần không tạo thêm kết quả hoặc cộng XP lần 2
       if (curStu && ui.activeAttemptId) {
         const idem = window.GeoV2Core.finalizeDraftIdempotent(curStu.id, activeExamKey, ui.activeAttemptId, { scoreOn10, elapsedSec });
@@ -4459,31 +4494,47 @@
 
     const revealAns = shouldRevealExamAnswers();
     const activeAsNow = getActiveAssignmentObj();
+    const activeWeights = getActiveScoreWeights();
+    const canSeeScore = !activeAsNow || activeAsNow.allowViewScore !== false || Store.getState().role === 'teacher';
 
     if (ui.mcqSubmitted && finalScore !== null) {
       const correctCount = ui.mcqList.filter((q) => ui.mcqAnswers[q.id] === q.answer).length;
-      const canRetry = !activeAsNow || Number(activeAsNow.maxAttempts || 0) === 0 || (Number((activeAsNow.attemptsByStudent || {})[Store.getCurrentStudent()?.id] || 0) < Number(activeAsNow.maxAttempts));
+      const usedAttemptsNow = Number((activeAsNow && activeAsNow.attemptsByStudent && activeAsNow.attemptsByStudent[Store.getCurrentStudent()?.id]) || 0);
+      const canRetry =
+        !activeAsNow ||
+        (activeAsNow.allowRetake !== false &&
+          (Number(activeAsNow.maxAttempts || 0) === 0 || usedAttemptsNow < Number(activeAsNow.maxAttempts)));
       html += `
         <div class="score-summary-card">
           <div>
-            <div class="small" style="opacity:0.85;">KẾT QUẢ CHẤM TỰ ĐỘNG</div>
-            <div class="score-big">${finalScore} / 10 điểm</div>
-            <div class="small">Phần 1 đúng ${correctCount}/${ui.mcqList.length} câu · Thời gian: ${formatTime(elapsedSec)}</div>
+            ${
+              canSeeScore
+                ? `<div class="small" style="opacity:0.85;">KẾT QUẢ CHẤM TỰ ĐỘNG</div>
+                   <div class="score-big">${finalScore} / 10 điểm</div>
+                   <div class="small">Phần 1 đúng ${correctCount}/${ui.mcqList.length} câu · Thời gian: ${formatTime(elapsedSec)}</div>`
+                : `<div class="small" style="opacity:0.85;">ĐÃ NỘP BÀI THÀNH CÔNG</div>
+                   <div class="score-big">✅ Đã ghi nhận bài làm</div>
+                   <div class="small">Điểm bài kiểm tra đã được tự động gửi về <strong>Sổ điểm của Giáo viên (Cô Trâm)</strong> · Thời gian: ${formatTime(elapsedSec)}</div>`
+            }
             ${
               ui.examViolationCount > 0
-                ? `<div class="score-violation-stamp">🚨 GHI NHẬN PHẠM QUY: Rời trang thi ${ui.examViolationCount} lần — Đã gửi biên bản về Giáo viên (Cô Trâm) để trừ điểm!</div>`
+                ? `<div class="score-violation-stamp">🚨 GHI NHẬN PHẠM QUY: Vi phạm ${ui.examViolationCount} lần — Đã gửi biên bản về Giáo viên (Cô Trâm)!</div>`
                 : ''
             }
           </div>
-          ${canRetry ? '<button class="btn btn-warm" id="retryMcqBtn" type="button">↺ Làm lại đề này</button>' : '<span class="pill-soft" style="background:rgba(255,255,255,0.2);color:#fff;">Đã dùng hết lượt làm bài</span>'}
+          ${canRetry ? '<button class="btn btn-warm" id="retryMcqBtn" type="button">↺ Làm lại đề này</button>' : '<span class="pill-soft" style="background:rgba(255,255,255,0.2);color:#fff;">Đã dùng hết lượt làm bài (1/1)</span>'}
         </div>`;
 
       if (!revealAns) {
         html += `
           <div class="answer-locked-banner" id="answerLockedBanner">
             <div>
-              <strong>🔒 ĐÁP ÁN CHI TIẾT ĐANG ĐƯỢC GIÁO VIÊN KHÓA CHỜ CẢ LỚP HOÀN THÀNH</strong>
-              <p class="small" style="margin:4px 0 0;">Hệ thống đã lưu bài làm và điểm số của em. Khi cả lớp làm xong và Cô Trâm bấm lệnh <strong>"👁️ Hiện đáp án cho lớp"</strong>, em sẽ xem được đầy đủ đáp án đúng &amp; lời giải chi tiết.</p>
+              <strong>🔒 ${canSeeScore ? 'ĐÁP ÁN CHI TIẾT ĐANG ĐƯỢC GIÁO VIÊN KHÓA CHỜ CẢ LỚP HOÀN THÀNH' : 'ĐIỂM SỐ & ĐÁP ÁN CHỈ HIỂN THỊ TRONG SỔ ĐIỂM CỦA GIÁO VIÊN'}</strong>
+              <p class="small" style="margin:4px 0 0;">${
+                canSeeScore
+                  ? 'Hệ thống đã lưu bài làm và điểm số của em. Khi cả lớp làm xong và Cô Trâm bấm lệnh <strong>"👁️ Hiện đáp án cho lớp"</strong>, em sẽ xem được đầy đủ đáp án đúng &amp; lời giải chi tiết.'
+                  : 'Bài làm của em đã được chấm tự động và gửi thẳng về <strong>Sổ điểm</strong> của Cô Trâm. Em không cần thao tác gì thêm.'
+              }</p>
             </div>
             <button type="button" class="btn btn-primary btn-sm" id="checkRevealAnswersBtn">🔄 Kiểm tra cô đã mở đáp án chưa</button>
           </div>`;
@@ -4491,7 +4542,7 @@
     }
 
     if (ui.isFullMock) {
-      html += `<h3 id="examPart1Anchor" class="full-exam-part-heading">PHẦN 1. Trắc nghiệm nhiều phương án (${ui.mcqList.length} câu — ${(ui.mcqList.length * 0.25).toFixed(2).replace('.', ',')} điểm)</h3>`;
+      html += `<h3 id="examPart1Anchor" class="full-exam-part-heading">PHẦN 1. Trắc nghiệm nhiều phương án (${ui.mcqList.length} câu — ${activeWeights.p1.toFixed(2).replace('.', ',')} điểm)</h3>`;
     }
 
     html += ui.mcqList
@@ -4553,7 +4604,7 @@
       const tfSource = ui.mockTfList && ui.mockTfList.length ? ui.mockTfList : TF;
       const saSource = ui.mockSaList && ui.mockSaList.length ? ui.mockSaList : SA;
 
-      html += `<h3 id="examPart2Anchor" class="full-exam-part-heading">PHẦN 2. Trắc nghiệm Đúng / Sai (${tfSource.length} câu — ${tfSource.length.toFixed(1).replace('.', ',')} điểm)</h3>`;
+      html += `<h3 id="examPart2Anchor" class="full-exam-part-heading">PHẦN 2. Trắc nghiệm Đúng / Sai (${tfSource.length} câu — ${activeWeights.p2.toFixed(2).replace('.', ',')} điểm)</h3>`;
       html += tfSource.map((q, idx) => {
         const ansObj = ui.mockTfAnswers[q.id] || {};
         let correctC = 0;
@@ -4587,7 +4638,7 @@
           </div>`;
       }).join('');
 
-      html += `<h3 id="examPart3Anchor" class="full-exam-part-heading">PHẦN 3. Trắc nghiệm trả lời ngắn (${saSource.length} câu — ${(saSource.length * 0.25).toFixed(2).replace('.', ',')} điểm · Tối đa 4 kí tự)</h3>`;
+      html += `<h3 id="examPart3Anchor" class="full-exam-part-heading">PHẦN 3. Trắc nghiệm trả lời ngắn (${saSource.length} câu — ${activeWeights.p3.toFixed(2).replace('.', ',')} điểm · Tối đa 4 kí tự)</h3>`;
       html += saSource.map((q, idx) => {
         const val = String(ui.mockSaAnswers[q.id] || '').slice(0, 4);
         const ok = ui.mcqSubmitted && checkShortAnswer(q, val);
@@ -8724,6 +8775,10 @@
           const matchedFile = allExamFiles.find((f) => f.examKey === 'assign-' + as.id) || null;
           const fileRecCnt = matchedFile ? matchedFile.count : attemptedCnt;
           const fileNameLabel = matchedFile ? matchedFile.fileName : `KQ_${stripAccents(as.title).replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 36)}.xls`;
+          const sw = as.scoreWeights || { p1: 4.5, p2: 4.0, p3: 1.5 };
+          const gbMap = { tx1: 'TX 1', tx2: 'TX 2', tx3: 'TX 3', tx4: 'TX 4', tx5: 'TX 5', gk: 'GIỮA KÌ', ck: 'CUỐI KÌ' };
+          const gbLabel = gbMap[as.gradebookCol] || 'TX 1';
+          const scoreSplitLabel = `${String(sw.p1).replace('.', ',')}–${String(sw.p2).replace('.', ',')}–${String(sw.p3).replace('.', ',')}`;
 
           return `
             <div class="assign-mgr-card">
@@ -8732,13 +8787,16 @@
                 <span class="pill-soft ${win.state === 'ended' ? 'pill-danger' : win.state === 'upcoming' ? 'pill-level-vd' : 'grade-pill-10'}">${win.state === 'ended' ? 'Đã đóng' : win.state === 'upcoming' ? 'Chưa mở' : 'Đang mở'} · ${formatDateVN(as.deadline)} ${esc(as.deadlineTime || '23:59')}</span>
               </div>
               <div class="assign-meta-chips">
+                <span class="pill-soft grade-pill-12">Khối ${esc(as.grade || '12')}</span>
                 <span class="pill-soft grade-pill-11">🏫 ${esc(clsLabel)}</span>
-                ${as.useMatrix ? `<span class="pill-soft" style="background:#f5f3ff;color:#6d28d9;">📐 Theo Ma trận (${as.matrixSnapshot ? calcMatrixTotals(as.matrixSnapshot.rows).totalQ : 28} câu · 0 trùng)</span>` : `<span class="pill-soft">${esc(typeLabel(as.type))}</span>`}
+                ${as.useMatrix ? `<span class="pill-soft" style="background:#f5f3ff;color:#6d28d9;">📐 Ma trận (${as.matrixSnapshot ? calcMatrixTotals(as.matrixSnapshot.rows).totalQ : 28} câu)</span>` : `<span class="pill-soft">${esc(typeLabel(as.type))}</span>`}
+                <span class="pill-soft" style="background:#ecfdf5;color:#047857;">⚖️ Điểm 3 phần: ${esc(scoreSplitLabel)}</span>
                 <span class="pill-soft" style="background:#f0fdfa;color:#0f766e;">⏱️ ${durMin} phút</span>
-                <span class="pill-soft" style="background:#eff6ff;color:#1d4ed8;">🔁 ${maxAtt > 0 ? `Tối đa ${maxAtt} lần` : 'Không giới hạn lượt'}</span>
-                <span class="pill-soft" style="background:#fffbeb;color:#b45309;">🎯 Đạt ≥ ${String(passSc).replace('.', ',')}đ</span>
-                ${as.enableAntiCheat ? `<span class="pill-soft pill-danger">🛡️ Giám sát${Number(as.antiCheatMaxLock || 0) > 0 ? ` (khóa ${as.antiCheatMaxLock} lỗi)` : ''}</span>` : ''}
-                <span class="pill-soft" style="${as.revealAnswers ? 'background:#dcfce7;color:#15803d;' : 'background:#fef3c7;color:#92400e;'}">${as.revealAnswers ? '👁️ Đã công bố đáp án' : '🔒 Đang khóa đáp án'}</span>
+                <span class="pill-soft" style="background:#eef2ff;color:#3730a3;">📒 Sổ điểm: ${esc(gbLabel)}</span>
+                <span class="pill-soft" style="background:#eff6ff;color:#1d4ed8;">🔁 ${as.allowRetake === false || maxAtt === 1 ? 'Chỉ làm 1 lần' : maxAtt > 0 ? `Tối đa ${maxAtt} lần` : 'Làm lại tự do'}</span>
+                <span class="pill-soft" style="${as.allowViewScore === false ? 'background:#fef2f2;color:#991b1b;' : 'background:#ecfdf5;color:#065f46;'}">${as.allowViewScore === false ? '🔒 Điểm chỉ về Sổ điểm GV' : '👁️ HS được xem điểm'}</span>
+                ${as.enableAntiCheat ? `<span class="pill-soft pill-danger">🛡️ Giám sát Web/App/AI${Number(as.antiCheatMaxLock || 0) > 0 ? ` (khóa ${as.antiCheatMaxLock} lỗi)` : ''}</span>` : ''}
+                <span class="pill-soft" style="${as.revealAnswers ? 'background:#dcfce7;color:#15803d;' : 'background:#fef3c7;color:#92400e;'}">${as.revealAnswers ? '👁️ Đã mở đáp án' : '🔒 Khóa đáp án'}</span>
               </div>
               <div class="muted small" style="margin:4px 0;">
                 🕐 Thời gian mở đề: <strong>${formatDateVN(as.startDate || as.createdAt)} ${esc(as.startTime || '07:00')}</strong> → Đóng đề: <strong>${formatDateVN(as.deadline)} ${esc(as.deadlineTime || '23:59')}</strong>
@@ -13511,6 +13569,10 @@
     if (!as) return;
     Store.reloadFromStorage();
     const freshAs = (Store.getState().assignments || []).find((a) => a.id === as.id) || as;
+    if (freshAs.allowViewScore === false && !freshAs.revealAnswers && Store.getState().role !== 'teacher') {
+      toast('🔒 Bài kiểm tra này chỉ hiển thị điểm trong Sổ điểm của Giáo viên (Cô Trâm).', 'info');
+      return;
+    }
     const curStu = Store.getCurrentStudent();
     const sub = curStu && freshAs.submissionsByStudent && freshAs.submissionsByStudent[curStu.id];
     if (!sub || !sub.examSnapshot) {
@@ -13586,7 +13648,13 @@
                   </div>
                 </div>
                 <div class="btn-row">
-                  ${sub ? `<button type="button" class="btn btn-outline btn-sm" data-strip-review="${esc(as.id)}">${as.revealAnswers ? 'Xem đáp án' : 'Xem điểm (' + sub.score + 'đ)'}</button>` : ''}
+                  ${
+                    sub
+                      ? as.allowViewScore !== false || as.revealAnswers || st.role === 'teacher'
+                        ? `<button type="button" class="btn btn-outline btn-sm" data-strip-review="${esc(as.id)}">${as.revealAnswers ? 'Xem đáp án' : 'Xem điểm (' + sub.score + 'đ)'}</button>`
+                        : '<span class="pill-soft grade-pill-10">✅ Đã nộp · Điểm về Sổ điểm GV</span>'
+                      : ''
+                  }
                   ${
                     !outOfAtt && win.state === 'open'
                       ? `<button type="button" class="btn btn-primary btn-sm" data-strip-start="${esc(as.id)}">${sub ? 'Làm lại' : 'Vào làm bài'}</button>`
@@ -13598,7 +13666,9 @@
                                 ? 'Chưa mở'
                                 : 'Hết hạn'
                           }</span>`
-                        : ''
+                        : outOfAtt
+                          ? `<span class="pill-soft">Hết lượt (${usedAtt}/${maxAtt})</span>`
+                          : ''
                   }
                 </div>
               </div>`;
@@ -14489,9 +14559,43 @@
       ui.teacherSub = 'bank-matrix';
       renderTeacher();
     });
-    $('#asEnableAntiCheat')?.addEventListener('change', (e) => {
-      if ($('#asAntiCheatMaxLock')) $('#asAntiCheatMaxLock').disabled = !e.target.checked;
+    $('#asQuickOpenMonitorBtn')?.addEventListener('click', () => {
+      if (typeof openLiveMonitorModal === 'function') openLiveMonitorModal();
     });
+    $('#asAllowRetake')?.addEventListener('change', (e) => {
+      $('#asRetakeLimitWrap')?.classList.toggle('hidden', !e.target.checked);
+    });
+    const updateAsScoreTotalBadge = () => {
+      const p1 = Number($('#asScoreP1')?.value || 0);
+      const p2 = Number($('#asScoreP2')?.value || 0);
+      const p3 = Number($('#asScoreP3')?.value || 0);
+      const sum = Number((p1 + p2 + p3).toFixed(2));
+      const badge = $('#asScoreTotalBadge');
+      if (!badge) return;
+      const ok = Math.abs(sum - 10) <= 0.01;
+      badge.className = 'pill-soft ' + (ok ? 'grade-pill-10' : 'pill-danger');
+      badge.textContent = ok
+        ? `Tổng: ${sum.toFixed(1).replace('.', ',')} / 10 điểm ✓`
+        : `Tổng: ${sum.toFixed(2).replace('.', ',')} / 10 điểm ⚠️ (cần = 10)`;
+    };
+    ['#asScoreP1', '#asScoreP2', '#asScoreP3'].forEach((sel) => {
+      $(sel)?.addEventListener('input', updateAsScoreTotalBadge);
+    });
+    updateAsScoreTotalBadge();
+    const syncAdvancedMonitorMaster = () => {
+      const anyOn = Boolean(
+        $('#asMonitorWeb')?.checked ||
+        $('#asMonitorApp')?.checked ||
+        $('#asScanBackgroundApps')?.checked ||
+        $('#asScanTabScreen')?.checked
+      );
+      if ($('#asEnableAntiCheat')) $('#asEnableAntiCheat').checked = anyOn;
+      if ($('#asAntiCheatMaxLock')) $('#asAntiCheatMaxLock').disabled = !anyOn;
+    };
+    ['#asMonitorWeb', '#asMonitorApp', '#asScanBackgroundApps', '#asScanTabScreen'].forEach((sel) => {
+      $(sel)?.addEventListener('change', syncAdvancedMonitorMaster);
+    });
+    syncAdvancedMonitorMaster();
 
     const generateAssignPreviewExam = () => {
       const st = Store.getState();
@@ -14553,10 +14657,10 @@
     $('#createAssignmentForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const channels = [];
-      if ($('#asRemindWeb').checked) channels.push('Web');
-      if ($('#asRemindZalo').checked) channels.push('Zalo OA');
-      if ($('#asRemindEmail').checked) channels.push('Email');
-      if ($('#asRemindSms').checked) channels.push('SMS');
+      if ($('#asRemindWeb')?.checked) channels.push('Web');
+      if ($('#asRemindZalo')?.checked) channels.push('Zalo OA');
+      if ($('#asRemindEmail')?.checked) channels.push('Email');
+      if ($('#asRemindSms')?.checked) channels.push('SMS');
       const selectedClasses = Array.isArray(ui.asSelectedClasses) && ui.asSelectedClasses.length
         ? [...ui.asSelectedClasses]
         : ['Tất cả'];
@@ -14570,7 +14674,22 @@
         return;
       }
 
-      const useMatrix = Boolean($('#asUseMatrix')?.checked);
+      const p1 = Math.max(0, Number($('#asScoreP1')?.value ?? 4.5));
+      const p2 = Math.max(0, Number($('#asScoreP2')?.value ?? 4.0));
+      const p3 = Math.max(0, Number($('#asScoreP3')?.value ?? 1.5));
+      const scoreSum = Number((p1 + p2 + p3).toFixed(2));
+      if (Math.abs(scoreSum - 10) > 0.01) {
+        toast(`⚠️ Tổng điểm 3 phần hiện là ${scoreSum.toFixed(2).replace('.', ',')}đ — Cô vui lòng điều chỉnh cho đúng 10,0 điểm!`, 'warn');
+        return;
+      }
+
+      const grade = $('#asGrade')?.value || '12';
+      const gradebookCol = $('#asGradebookCol')?.value || 'tx1';
+      const allowRetake = Boolean($('#asAllowRetake')?.checked);
+      const allowViewScore = Boolean($('#asAllowViewScore')?.checked);
+      const maxAttempts = allowRetake ? Number($('#asMaxAttempts')?.value ?? 3) : 1;
+
+      const useMatrix = $('#asUseMatrix') ? Boolean($('#asUseMatrix').checked) : true;
       const mxId = $('#asMatrixSelect')?.value || '__current__';
       const st = Store.getState();
       const chosenMatrix = useMatrix
@@ -14589,22 +14708,32 @@
             title: $('#asTitle').value
           });
       }
-      const enableAntiCheat = Boolean($('#asEnableAntiCheat')?.checked);
+      const monitorWeb = Boolean($('#asMonitorWeb')?.checked);
+      const monitorApp = Boolean($('#asMonitorApp')?.checked);
+      const scanApps = Boolean($('#asScanBackgroundApps')?.checked);
+      const scanTabScreen = Boolean($('#asScanTabScreen')?.checked);
+      const enableAntiCheat = Boolean(monitorWeb || monitorApp || scanApps || scanTabScreen);
       const antiCheatMaxLock = enableAntiCheat ? Number($('#asAntiCheatMaxLock')?.value ?? 3) : 0;
       const hideAnswers = Boolean($('#asHideAnswersUntilReveal')?.checked);
 
       Store.createAssignment({
         title: $('#asTitle').value,
+        grade,
+        gradebookCol,
+        scoreWeights: { p1, p2, p3 },
+        allowRetake,
+        allowViewScore,
+        advancedMonitor: { web: monitorWeb, app: monitorApp, scanApps, scanTabScreen },
         targetClasses: selectedClasses,
         className: selectedClasses.includes('Tất cả') ? 'Tất cả' : selectedClasses.join(', '),
-        type: useMatrix ? 'de-thi' : $('#asType').value,
+        type: useMatrix ? 'de-thi' : ($('#asType')?.value || 'de-thi'),
         startDate,
         startTime,
         deadline,
         deadlineTime,
         durationMinutes: Number($('#asDurationMinutes')?.value || 35),
-        maxAttempts: Number($('#asMaxAttempts')?.value ?? 1),
-        passScore: Number($('#asPassScore')?.value ?? 6.5),
+        maxAttempts,
+        passScore: Number($('#asPassScore')?.value ?? 5),
         useMatrix,
         matrixId: chosenMatrix ? chosenMatrix.id : '',
         matrixSnapshot: chosenMatrix,
@@ -14619,12 +14748,16 @@
       });
       $('#asTitle').value = '';
       if ($('#asNote')) $('#asNote').value = '';
+      if ($('#asAllowRetake')) $('#asAllowRetake').checked = false;
+      if ($('#asAllowViewScore')) $('#asAllowViewScore').checked = false;
+      $('#asRetakeLimitWrap')?.classList.add('hidden');
       ui.asPreviewExam = null;
       $('#asMatrixExamPreview')?.classList.add('hidden');
       renderHeader();
       renderTeacher();
+      const gbNames = { tx1: 'TX 1', tx2: 'TX 2', tx3: 'TX 3', tx4: 'TX 4', tx5: 'TX 5', gk: 'GIỮA KÌ', ck: 'CUỐI KÌ' };
       toast(
-        `🚀 Đã giao nhiệm vụ ${useMatrix ? 'theo Ma trận (0 trùng câu)' : ''} cho ${selectedClasses.includes('Tất cả') ? 'tất cả các lớp' : selectedClasses.join(', ')}${hideAnswers ? ' · Đáp án đang khóa chờ lệnh Cô!' : ''}`,
+        `✅ Đã lưu & giao bài thành công cho ${selectedClasses.includes('Tất cả') ? 'tất cả các lớp' : selectedClasses.join(', ')} · Tự gửi điểm về Sổ điểm (${gbNames[gradebookCol] || 'TX 1'}) · ${allowViewScore ? 'HS được xem điểm' : 'Điểm chỉ hiện ở Sổ điểm GV'}!`,
         'success'
       );
     });
@@ -14697,8 +14830,9 @@
 
     // Giám sát chống gian lận đa hệ điều hành (Windows · macOS · Android · iOS)
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden && isExamMonitoringActive()) {
-        triggerExamViolation('Chuyển tab / thu nhỏ trình duyệt hoặc chuyển sang ứng dụng khác (Zalo/Messenger/Gọi điện)', 'tab_switch');
+      const mFlags = getActiveMonitorFlags();
+      if (document.hidden && isExamMonitoringActive() && mFlags.scanTabScreen !== false) {
+        triggerExamViolation('Chuyển tab trình duyệt, tắt màn hình hoặc mở ứng dụng khác (AI / Zalo / Facebook / TikTok)', 'tab_switch');
       } else if (!document.hidden && isExamMonitoringActive()) {
         ui.examLastTickMs = Date.now();
         syncLiveExamSession({ leftTabSince: null, fullscreenActive: isFullscreenActive() });
@@ -14723,14 +14857,16 @@
     });
 
     window.addEventListener('pagehide', () => {
-      if (isExamMonitoringActive()) {
-        triggerExamViolation('Rời trình duyệt / chuyển sang ứng dụng nền hoặc nhận cuộc gọi đến (iOS/Android)', 'app_background');
+      const mFlags = getActiveMonitorFlags();
+      if (isExamMonitoringActive() && (mFlags.scanApps !== false || mFlags.scanTabScreen !== false)) {
+        triggerExamViolation('Tắt màn hình / rời trình duyệt sang ứng dụng chạy nền (AI, Zalo, Facebook, TikTok...)', 'app_background');
       }
     });
 
     window.addEventListener('blur', () => {
-      if (isExamMonitoringActive()) {
-        triggerExamViolation('Mất tiêu điểm màn hình thi — chuyển sang cửa sổ/ứng dụng khác hoặc bong bóng tin nhắn', 'app_background');
+      const mFlags = getActiveMonitorFlags();
+      if (isExamMonitoringActive() && mFlags.scanApps !== false) {
+        triggerExamViolation('Mở ứng dụng chạy nền / AI / Zalo / Facebook / TikTok hoặc cửa sổ nổi ngoài màn hình thi', 'app_background');
       }
     });
 

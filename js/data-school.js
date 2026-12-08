@@ -1327,6 +1327,7 @@ window.SchoolStore = (function () {
 
   function createAssignment({
     title,
+    grade = '12',
     className,
     targetClasses,
     type,
@@ -1336,6 +1337,10 @@ window.SchoolStore = (function () {
     deadlineTime = '23:59',
     durationMinutes = 35,
     maxAttempts = 1,
+    allowRetake = false,
+    allowViewScore = false,
+    gradebookCol = 'tx1',
+    scoreWeights = null,
     passScore = 5,
     useMatrix = false,
     matrixId = '',
@@ -1345,6 +1350,7 @@ window.SchoolStore = (function () {
     fixedExamSnapshot = null,
     enableAntiCheat = true,
     antiCheatMaxLock = 3,
+    advancedMonitor = null,
     revealAnswers = false,
     note = '',
     channels
@@ -1353,13 +1359,31 @@ window.SchoolStore = (function () {
       ? targetClasses
       : [className || 'Tất cả'];
     const displayCls = clsList.includes('Tất cả') ? 'Tất cả' : clsList.join(', ');
-    const cleanAttempts = Math.max(0, Math.round(Number(maxAttempts) || 0));
+    const cleanAllowRetake = Boolean(allowRetake);
+    const cleanAttempts = cleanAllowRetake ? Math.max(0, Math.round(Number(maxAttempts) || 0)) : 1;
     const cleanPass = Math.max(0, Math.min(10, Number(Number(passScore || 0).toFixed(1))));
     const cleanDuration = Math.max(5, Math.min(180, Math.round(Number(durationMinutes) || 35)));
     const cleanMaxLock = Math.max(0, Math.round(Number(antiCheatMaxLock) || 0));
+    const sw = scoreWeights && typeof scoreWeights === 'object'
+      ? {
+          p1: Math.max(0, Number(Number(scoreWeights.p1 ?? 4.5).toFixed(2))),
+          p2: Math.max(0, Number(Number(scoreWeights.p2 ?? 4.0).toFixed(2))),
+          p3: Math.max(0, Number(Number(scoreWeights.p3 ?? 1.5).toFixed(2)))
+        }
+      : { p1: 4.5, p2: 4.0, p3: 1.5 };
+    const advMon = advancedMonitor && typeof advancedMonitor === 'object'
+      ? {
+          web: Boolean(advancedMonitor.web !== false),
+          app: Boolean(advancedMonitor.app !== false),
+          scanApps: Boolean(advancedMonitor.scanApps !== false),
+          scanTabScreen: Boolean(advancedMonitor.scanTabScreen !== false)
+        }
+      : { web: true, app: true, scanApps: true, scanTabScreen: true };
+    const cleanGbCol = GRADEBOOK_COLS.some((c) => c.key === gradebookCol) ? gradebookCol : 'tx1';
     const as = {
       id: 'as-' + Date.now(),
       title: title.trim(),
+      grade: String(grade || '12'),
       className: displayCls,
       targetClasses: clsList,
       type,
@@ -1369,6 +1393,10 @@ window.SchoolStore = (function () {
       deadlineTime: deadlineTime || '23:59',
       durationMinutes: cleanDuration,
       maxAttempts: cleanAttempts,
+      allowRetake: cleanAllowRetake,
+      allowViewScore: Boolean(allowViewScore),
+      gradebookCol: cleanGbCol,
+      scoreWeights: sw,
       passScore: cleanPass,
       useMatrix: Boolean(useMatrix),
       matrixId: matrixId || '',
@@ -1378,6 +1406,7 @@ window.SchoolStore = (function () {
       fixedExamSnapshot: fixedExamSnapshot ? JSON.parse(JSON.stringify(fixedExamSnapshot)) : null,
       enableAntiCheat: Boolean(enableAntiCheat),
       antiCheatMaxLock: cleanMaxLock,
+      advancedMonitor: advMon,
       revealAnswers: Boolean(revealAnswers),
       note: String(note || '').trim(),
       channels: Array.isArray(channels) && channels.length ? channels : ['Web'],
@@ -1391,8 +1420,8 @@ window.SchoolStore = (function () {
     state.notificationsRead = false;
     state.customNotifications.unshift({
       id: 'n-' + Date.now(),
-      title: `Nhiệm vụ mới (${displayCls}): ${as.title}`,
-      meta: `Mở: ${as.startDate} ${as.startTime} → Đóng: ${deadline} ${as.deadlineTime} · ${cleanDuration}p · ${cleanAttempts ? `Tối đa ${cleanAttempts} lần` : 'Không giới hạn'}${as.enableAntiCheat ? ' · 🛡️ Giám sát' : ''}`,
+      title: `Bài kiểm tra mới (${displayCls}): ${as.title}`,
+      meta: `Mở: ${as.startDate} ${as.startTime} → Đóng: ${deadline} ${as.deadlineTime} · ${cleanDuration}p · ${cleanAttempts === 1 ? '1 lần duy nhất' : cleanAttempts ? `Tối đa ${cleanAttempts} lần` : 'Được làm lại'}${as.enableAntiCheat ? ' · 🛡️ Giám sát' : ''}`,
       level: 'urgent'
     });
     if (window.GeoV2Core && window.GeoV2Core.appendAuditLog) {
@@ -1400,12 +1429,12 @@ window.SchoolStore = (function () {
         state,
         'Giáo viên',
         'CREATE_ASSIGNMENT',
-        `Giao "${as.title}" cho ${displayCls} (${as.useMatrix ? 'Theo Ma trận' : type}, ${cleanDuration}p, ${as.enableAntiCheat ? 'Giám sát bật' : 'Không giám sát'}, ${as.revealAnswers ? 'Hiện đáp án ngay' : 'Ẩn đáp án chờ lệnh GV'})`
+        `Giao "${as.title}" cho ${displayCls} (Khối ${as.grade}, ${cleanDuration}p, điểm ${sw.p1}-${sw.p2}-${sw.p3}, cột ${cleanGbCol.toUpperCase()})`
       );
     }
     save();
     broadcastMonitorUpdate('assignment_update', as.id);
-    scheduleCloudSchoolPublish();
+    pushCloudSchoolData();
     return as;
   }
 
@@ -1509,6 +1538,15 @@ window.SchoolStore = (function () {
         elapsedSec: Number(payload.elapsedSec || 0),
         violationCount: Number(payload.violationCount || 0)
       };
+    }
+
+    // Tự động ghi thẳng điểm bài nộp vào SỔ ĐIỂM (state.gradebook) theo cột điểm GV đã chọn!
+    const gbCol = as.gradebookCol && GRADEBOOK_COLS.some((c) => c.key === as.gradebookCol) ? as.gradebookCol : 'tx1';
+    if (!state.gradebook || typeof state.gradebook !== 'object') state.gradebook = {};
+    if (!state.gradebook[stuKey]) state.gradebook[stuKey] = {};
+    const prevGbVal = state.gradebook[stuKey][gbCol];
+    if (prevGbVal === '' || prevGbVal === undefined || prevGbVal === null || score >= Number(prevGbVal)) {
+      state.gradebook[stuKey][gbCol] = Number(score.toFixed(2));
     }
 
     save();
@@ -2463,6 +2501,17 @@ window.SchoolStore = (function () {
               Number(matchedAssign.submissionsByStudent[stuId].score || 0),
               score
             );
+          }
+          // Tự động ghi thẳng điểm bài nộp từ điện thoại HS vào SỔ ĐIỂM (state.gradebook) của Giáo viên!
+          const autoGbCol =
+            matchedAssign.gradebookCol && GRADEBOOK_COLS.some((c) => c.key === matchedAssign.gradebookCol)
+              ? matchedAssign.gradebookCol
+              : 'tx1';
+          if (!state.gradebook || typeof state.gradebook !== 'object') state.gradebook = {};
+          if (!state.gradebook[stuKey]) state.gradebook[stuKey] = {};
+          const prevGb = state.gradebook[stuKey][autoGbCol];
+          if (prevGb === '' || prevGb === undefined || prevGb === null || score > Number(prevGb)) {
+            state.gradebook[stuKey][autoGbCol] = Number(score.toFixed(2));
           }
           changed = true;
         }
