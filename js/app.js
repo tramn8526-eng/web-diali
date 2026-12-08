@@ -15450,9 +15450,27 @@
       if ($('#asRemindZalo')?.checked) channels.push('Zalo OA');
       if ($('#asRemindEmail')?.checked) channels.push('Email');
       if ($('#asRemindSms')?.checked) channels.push('SMS');
-      const selectedClasses = Array.isArray(ui.asSelectedClasses) && ui.asSelectedClasses.length
+      let selectedClasses = Array.isArray(ui.asSelectedClasses) && ui.asSelectedClasses.length
         ? [...ui.asSelectedClasses]
         : ['Tất cả'];
+
+      // Cảnh báo thông minh nếu tên bài có ghi tên lớp (VD: 12A20) nhưng ở Bước 3 cô đang chọn nhầm lớp khác từ bài trước!
+      const rawTitleText = String($('#asTitle')?.value || '').trim();
+      const allSchoolClasses = Store.getUniqueClasses();
+      const mentionedClasses = allSchoolClasses.filter((c) => new RegExp(`\\b${c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(rawTitleText));
+      if (
+        mentionedClasses.length > 0 &&
+        !selectedClasses.includes('Tất cả') &&
+        mentionedClasses.some((mc) => !selectedClasses.includes(mc))
+      ) {
+        const okSwitch = window.confirm(
+          `⚠️ Cô vừa nhập tên bài có ghi lớp "${mentionedClasses.join(', ')}", nhưng ở Bước 3 đang chọn lớp "${selectedClasses.join(', ')}".\n\nBấm OK để tự động chuyển sang giao cho lớp "${mentionedClasses.join(', ')}", hoặc Cancel để giữ nguyên lớp "${selectedClasses.join(', ')}".`
+        );
+        if (okSwitch) {
+          selectedClasses = [...mentionedClasses];
+          ui.asSelectedClasses = [...mentionedClasses];
+        }
+      }
 
       const startDate = $('#asStartDate')?.value || Store.getToday();
       const startTime = $('#asStartTime')?.value || '07:00';
@@ -16628,13 +16646,19 @@
 
       if (showToast) {
         const curStu = Store.getCurrentStudent();
-        const myAsCnt = curStu ? (stNow.assignments || []).filter((a) => Store.assignmentAppliesToStudent(a, curStu)).length : 0;
+        const allAs = stNow.assignments || [];
+        const myAsCnt = curStu ? allAs.filter((a) => Store.assignmentAppliesToStudent(a, curStu)).length : 0;
         const exCnt = (stNow.customExams || []).length;
+        const stuCls = curStu ? curStu.className : '';
+        const otherClsHint =
+          myAsCnt === 0 && allAs.length > 0
+            ? ` (Lớp ${stuCls} chưa có bài giao — hiện đang có ${allAs.length} bài giao cho lớp ${Array.from(new Set(allAs.map((a) => a.className).filter(Boolean))).join(', ')})`
+            : '';
         toast(
           cr && cr.synced
-            ? `✅ Đã đồng bộ mới nhất từ Giáo viên: ${myAsCnt} bài giao · ${exCnt} đề luyện tập${clearedActive ? ' (đã gỡ đề cô vừa xóa)' : ''}!`
-            : `✅ Danh sách hiện đã mới nhất (${myAsCnt} bài giao · ${exCnt} đề luyện tập).`,
-          'success'
+            ? `✅ Đã đồng bộ mới nhất từ Giáo viên (${stuCls}): ${myAsCnt} bài giao · ${exCnt} đề luyện tập${clearedActive ? ' · đã gỡ đề cô xóa' : ''}${otherClsHint}!`
+            : `✅ Danh sách hiện đã mới nhất (${stuCls}: ${myAsCnt} bài giao · ${exCnt} đề luyện tập)${otherClsHint}.`,
+          myAsCnt === 0 && allAs.length > 0 ? 'warn' : 'success'
         );
       }
       return Boolean(cr && cr.synced);
