@@ -381,6 +381,16 @@ window.SchoolStore = (function () {
             : l
         );
       merged.customExams = (merged.customExams || []).filter((e) => String(e.title || '').trim() !== 'test_de_18_4_6');
+      // Đồng bộ xóa 5 đề mẫu cũ & đề cũ cô đã xóa cho cả các điện thoại học sinh đã lưu localStorage từ bản trước
+      if (!merged.sampleExamsSyncV2) {
+        const defaultDeletedSamples = ['arch-2025-mh', 'arch-2024-tn', 'arch-chuyende-tn', 'arch-chuyende-kt', '__builtin_mock__', 'exam-1796130743072'];
+        if (!Array.isArray(merged.deletedExamIds)) merged.deletedExamIds = [];
+        defaultDeletedSamples.forEach((id) => {
+          if (!merged.deletedExamIds.includes(id)) merged.deletedExamIds.push(id);
+        });
+        merged.customExams = (merged.customExams || []).filter((e) => e && !merged.deletedExamIds.includes(e.id));
+        merged.sampleExamsSyncV2 = true;
+      }
       const legacySeedLogIds = new Set(['exlog-1', 'exlog-2', 'exlog-3', 'exlog-4', 'exlog-5', 'exlog-6']);
       merged.examLogs = (merged.examLogs || []).filter((lg) => lg && !legacySeedLogIds.has(lg.id));
       if (!merged.students.some((s) => s.id === merged.currentStudentId) && merged.students.length) {
@@ -1078,7 +1088,7 @@ window.SchoolStore = (function () {
     state.customLessons = (state.customLessons || []).filter((l) => l.id !== id);
     save();
     broadcastMonitorUpdate('school_data_update', id);
-    scheduleCloudSchoolPublish();
+    pushCloudSchoolData();
   }
 
   function addCustomExam(examObj) {
@@ -1517,7 +1527,7 @@ window.SchoolStore = (function () {
     }
     save();
     broadcastMonitorUpdate('assignment_update', id);
-    scheduleCloudSchoolPublish();
+    pushCloudSchoolData();
     return true;
   }
 
@@ -1905,7 +1915,7 @@ window.SchoolStore = (function () {
     state.liveSessions = state.liveSessions.filter((s) => (s.lastActiveAt || 0) >= cutoff);
     save();
     try {
-      if (window.GeoLiveCloud && (window.GeoLiveCloud.isActive ? window.GeoLiveCloud.isActive() : window.GeoLiveCloud.isConfigured())) {
+      if (window.GeoLiveCloud && window.GeoLiveCloud.pushSession) {
         window.GeoLiveCloud.pushSession(
           Object.assign({}, rec, {
             elapsedSec: Math.max(0, Math.floor((now - (rec.startedAt || now)) / 1000)),
@@ -2239,16 +2249,15 @@ window.SchoolStore = (function () {
   }
 
   /**
-   * Tự động tiếp nhận các bài HS đã nộp từ Cloud / Vercel Live API (điện thoại học sinh)
-   * vào state.examLogs, state.examResultFiles và state.assignments trên máy tính Giáo viên!
+   * Tự động tiếp nhận các bài HS đã nộp VÀ biên bản vi phạm từ Cloud / Vercel Live API (điện thoại học sinh)
+   * vào state.examViolations, state.examLogs, state.examResultFiles và state.assignments trên máy tính Giáo viên!
    */
   function ingestCloudSubmissions(cloudRows) {
-    if (!Array.isArray(cloudRows) || !cloudRows.length) return { importedCount: 0 };
-    const submitted = cloudRows.filter((r) => r && r.status === 'submitted');
-    if (!submitted.length) return { importedCount: 0 };
+    if (!Array.isArray(cloudRows) || !cloudRows.length) return { importedCount: 0, importedViolations: 0, changed: false };
 
     if (!Array.isArray(state.examLogs)) state.examLogs = [];
     if (!Array.isArray(state.examResultFiles)) state.examResultFiles = [];
+    if (!Array.isArray(state.examViolations)) state.examViolations = [];
     const stuById = new Map((state.students || []).map((s) => [s.id, s]));
     const stuByAcc = new Map((state.students || []).map((s) => [String(s.accountId), s]));
     const normT = (t) =>
@@ -2260,8 +2269,84 @@ window.SchoolStore = (function () {
         .toLowerCase();
 
     let importedCount = 0;
+    let importedViolations = 0;
     let changed = false;
 
+    // A. Tiếp nhận VI PHẠM trực tiếp từ điện thoại HS (kể cả khi HS đang làm bài in_progress!)
+    cloudRows.forEach((cr) => {
+      if (!cr || cr.session_key === '__GEO_SCHOOL_SYNC__' || cr.status === '__system_sync__') return;
+      const vioCount = Math.max(0, Number(cr.violation_count || 0));
+      const rawEvents = Array.isArray(cr.violation_events) ? cr.violation_events : [];
+      if (vioCount <= 0 && !rawEvents.length) return;
+
+      const stu = stuById.get(cr.student_id) || stuByAcc.get(String(cr.account_id || ''));
+      const stuId = (stu && stu.id) || cr.student_id;
+      const accId = (stu && stu.accountId) || cr.account_id || stuId;
+      const stuName = (stu && stu.name) || cr.student_name || '';
+      const clsName = (stu && stu.className) || cr.class_name || '';
+      if (!stuId || !stuName || stuName === 'Học sinh') return;
+
+      const exTitle = String(cr.exam_title || 'Bài kiểm tra Địa lí');
+      const dtIso = cr.updated_at || new Date().toISOString();
+      const dateStr = dtIso.slice(0, 10);
+      const timeStr = new Date(dtIso).toTimeString().slice(0, 5);
+      const cloudVioId = 'cvio-' + String(cr.session_key || `${stuId}-${normT(exTitle).slice(0, 20)}`);
+      const eventsNorm = rawEvents.length
+        ? rawEvents.map((ev) => ({
+            time: String((ev && ev.time) || timeStr),
+            reason: String((ev && ev.reason) || cr.last_violation_reason || 'Rời màn hình phòng thi'),
+            category: String((ev && ev.category) || 'tab_switch')
+          }))
+        : [{ time: timeStr, reason: String(cr.last_violation_reason || 'Rời màn hình phòng thi'), category: 'tab_switch' }];
+      const finalCount = Math.max(vioCount, eventsNorm.length);
+
+      const existingVio = state.examViolations.find(
+        (v) => v && (v.id === cloudVioId || (v.studentId === stuId && normT(v.examTitle) === normT(exTitle) && v.date === dateStr))
+      );
+      if (!existingVio) {
+        state.examViolations.unshift({
+          id: cloudVioId,
+          sessionId: String(cr.session_key || cloudVioId),
+          studentId: stuId,
+          accountId: accId,
+          studentName: stuName,
+          className: clsName,
+          examTitle: exTitle,
+          date: dateStr,
+          lastTime: eventsNorm[eventsNorm.length - 1]?.time || timeStr,
+          count: finalCount,
+          events: eventsNorm,
+          deviceInfo: String(cr.device_info || 'Điện thoại HS'),
+          autoLocked: Boolean(cr.auto_locked),
+          examScore: cr.status === 'submitted' ? Number(Number(cr.live_score || 0).toFixed(2)) : null,
+          deductedPoints: 0,
+          finalScore: cr.status === 'submitted' ? Number(Number(cr.live_score || 0).toFixed(2)) : null,
+          status: 'pending'
+        });
+        importedViolations++;
+        changed = true;
+      } else {
+        if (finalCount > Number(existingVio.count || 0) || eventsNorm.length > (existingVio.events || []).length) {
+          existingVio.count = Math.max(Number(existingVio.count || 0), finalCount);
+          existingVio.events = eventsNorm.length >= (existingVio.events || []).length ? eventsNorm : existingVio.events;
+          existingVio.lastTime = eventsNorm[eventsNorm.length - 1]?.time || timeStr;
+          changed = true;
+        }
+        if (cr.auto_locked && !existingVio.autoLocked) {
+          existingVio.autoLocked = true;
+          changed = true;
+        }
+        if (cr.status === 'submitted' && (existingVio.examScore === null || existingVio.examScore === undefined)) {
+          const sc = Number(Number(cr.live_score || 0).toFixed(2));
+          existingVio.examScore = sc;
+          existingVio.finalScore = Math.max(0, Number((sc - Number(existingVio.deductedPoints || 0)).toFixed(2)));
+          changed = true;
+        }
+      }
+    });
+
+    // B. Tiếp nhận BÀI ĐÃ NỘP từ điện thoại HS vào examLogs, examResultFiles và assignments
+    const submitted = cloudRows.filter((r) => r && r.status === 'submitted');
     submitted.forEach((cr) => {
       const stu = stuById.get(cr.student_id) || stuByAcc.get(String(cr.account_id || ''));
       const stuId = (stu && stu.id) || cr.student_id;
@@ -2385,7 +2470,7 @@ window.SchoolStore = (function () {
     });
 
     if (changed) save();
-    return { importedCount, changed };
+    return { importedCount, importedViolations, changed };
   }
 
   function syncExamFileToGradebook(examKey, colKey, classFilter = 'all') {

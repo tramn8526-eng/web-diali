@@ -14332,6 +14332,10 @@ body:not(.role-teacher) .sys-pillar-card.sp-orange {
   margin: 0;
 }
 
+#pdfReportModal {
+  z-index: 12000 !important;
+}
+
 .sci-rule-details {
   margin-bottom: 12px;
   padding: 9px 12px;
