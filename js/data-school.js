@@ -1328,6 +1328,8 @@ window.SchoolStore = (function () {
   function createAssignment({
     title,
     grade = '12',
+    itemCategory = 'exam',
+    lessonId = '',
     className,
     targetClasses,
     type,
@@ -1381,10 +1383,13 @@ window.SchoolStore = (function () {
         }
       : { web: true, app: true, scanApps: true, scanTabScreen: true, scanScreenshot: true };
     const cleanGbCol = GRADEBOOK_COLS.some((c) => c.key === gradebookCol) ? gradebookCol : 'tx1';
+    const cleanCat = itemCategory === 'lesson' || type === 'ly-thuyet' ? 'lesson' : 'exam';
     const as = {
       id: 'as-' + Date.now(),
       title: title.trim(),
       grade: String(grade || '12'),
+      itemCategory: cleanCat,
+      lessonId: String(lessonId || ''),
       className: displayCls,
       targetClasses: clsList,
       type,

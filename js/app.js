@@ -8788,7 +8788,7 @@
       return as.className === 'Tất cả' || as.className === asFilterCls;
     });
 
-    // Nạp danh sách Ma trận vào Form Giao bài
+    // Nạp danh sách Ma trận & Bài học vào Form Giao bài
     const asMxSel = $('#asMatrixSelect');
     if (asMxSel) {
       const savedMx = st.customMatrices || [];
@@ -8801,95 +8801,155 @@
       if (prevVal && Array.from(asMxSel.options).some((o) => o.value === prevVal)) asMxSel.value = prevVal;
     }
 
+    const asLesSel = $('#asLessonSelect');
+    if (asLesSel) {
+      const allLes = typeof getAllTheoryLessons === 'function' ? getAllTheoryLessons() : [];
+      const prevL = asLesSel.value;
+      asLesSel.innerHTML =
+        '<option value="">— Tự nhập tên bài học bên dưới —</option>' +
+        allLes
+          .map((l) => `<option value="${esc(l.id)}" data-grade="${esc(l.grade || '12')}" data-title="${esc(l.title)}">📖 Địa ${esc(l.grade || '12')} · ${esc(l.title)}</option>`)
+          .join('');
+      if (prevL && Array.from(asLesSel.options).some((o) => o.value === prevL)) asLesSel.value = prevL;
+    }
+
+    const isLessonAssign = (as) => as && (as.itemCategory === 'lesson' || as.type === 'ly-thuyet');
+    const examAssignCnt = filteredAssigns.filter((a) => !isLessonAssign(a)).length;
+    const lessonAssignCnt = filteredAssigns.filter((a) => isLessonAssign(a)).length;
+    const curTypeFilter = ui.asTypeFilter || 'all';
+    const sortedAssigns = filteredAssigns
+      .filter((a) => curTypeFilter === 'all' || (curTypeFilter === 'lesson' ? isLessonAssign(a) : !isLessonAssign(a)))
+      .slice()
+      .sort((a, b) => {
+        const ka = isLessonAssign(a) ? 1 : 0;
+        const kb = isLessonAssign(b) ? 1 : 0;
+        if (ka !== kb) return ka - kb;
+        return String(b.id || '').localeCompare(String(a.id || ''));
+      });
+
+    const megaphoneSvg = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 18-5v12L3 13v-2Z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>';
+
     const asListWrap = $('#teacherAssignmentsList');
     if (!filteredAssigns.length) {
-      asListWrap.innerHTML = '<p class="muted small">Chưa có nhiệm vụ nào cho bộ lọc lớp này. Cô hãy tạo nhiệm vụ mới ở cột bên trái.</p>';
+      asListWrap.innerHTML = '<p class="muted small">Chưa có bài học hay bài kiểm tra nào cho bộ lọc lớp này. Cô hãy tạo bài mới ở cột bên trái.</p>';
     } else {
-      asListWrap.innerHTML = filteredAssigns
-        .map((as) => {
-          const targets = st.students.filter((s) => Store.assignmentAppliesToStudent(as, s));
-          const done = targets.filter((s) => (as.completedBy || []).includes(s.id)).length;
-          const pct = targets.length ? Math.round((done / targets.length) * 100) : 0;
-          const win = getAssignmentWindowStatus(as);
-          const maxAtt = Number(as.maxAttempts ?? 0);
-          const passSc = Number(as.passScore ?? 5);
-          const durMin = Number(as.durationMinutes || 35);
-          const attMap = as.attemptsByStudent || {};
-          const scoreMap = as.scoresByStudent || {};
-          const attemptedCnt = targets.filter((s) => Number(attMap[s.id] || 0) > 0 || (as.completedBy || []).includes(s.id)).length;
-          const passedCnt = targets.filter((s) => {
-            if (scoreMap[s.id] !== undefined) return Number(scoreMap[s.id]) >= passSc;
-            return (as.completedBy || []).includes(s.id);
-          }).length;
-          const clsLabel = Array.isArray(as.targetClasses) && as.targetClasses.length
-            ? (as.targetClasses.includes('Tất cả') ? 'Tất cả các lớp' : as.targetClasses.join(', '))
-            : as.className;
+      const filterBarHtml = `
+        <div class="af-filter-bar">
+          <button type="button" class="af-filter-pill ${curTypeFilter === 'all' ? 'active' : ''}" data-as-tfilter="all">Tất cả <b>${filteredAssigns.length}</b></button>
+          <button type="button" class="af-filter-pill is-exam ${curTypeFilter === 'exam' ? 'active' : ''}" data-as-tfilter="exam">📝 Kiểm tra <b>${examAssignCnt}</b></button>
+          <button type="button" class="af-filter-pill is-lesson ${curTypeFilter === 'lesson' ? 'active' : ''}" data-as-tfilter="lesson">📖 Bài học <b>${lessonAssignCnt}</b></button>
+        </div>`;
 
-          const allExamFiles = Store.getExamResultFiles();
-          const matchedFile = allExamFiles.find((f) => f.examKey === 'assign-' + as.id) || null;
-          const fileRecCnt = matchedFile ? matchedFile.count : attemptedCnt;
-          const fileNameLabel = matchedFile ? matchedFile.fileName : `KQ_${stripAccents(as.title).replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 36)}.xls`;
-          const sw = as.scoreWeights || { p1: 4.5, p2: 4.0, p3: 1.5 };
-          const gbMap = { tx1: 'TX 1', tx2: 'TX 2', tx3: 'TX 3', tx4: 'TX 4', tx5: 'TX 5', gk: 'GIỮA KÌ', ck: 'CUỐI KÌ' };
-          const gbLabel = gbMap[as.gradebookCol] || 'TX 1';
-          const scoreSplitLabel = `${String(sw.p1).replace('.', ',')}–${String(sw.p2).replace('.', ',')}–${String(sw.p3).replace('.', ',')}`;
+      const rowsHtml = !sortedAssigns.length
+        ? '<p class="muted small" style="padding:14px;text-align:center;">Không có mục nào trong nhóm này.</p>'
+        : sortedAssigns
+            .map((as, idx) => {
+              const isLes = isLessonAssign(as);
+              const targets = st.students.filter((s) => Store.assignmentAppliesToStudent(as, s));
+              const done = targets.filter((s) => (as.completedBy || []).includes(s.id)).length;
+              const pct = targets.length ? Math.round((done / targets.length) * 100) : 0;
+              const win = getAssignmentWindowStatus(as);
+              const maxAtt = Number(as.maxAttempts ?? 0);
+              const durMin = Number(as.durationMinutes || 35);
+              const attMap = as.attemptsByStudent || {};
+              const attemptedCnt = targets.filter((s) => Number(attMap[s.id] || 0) > 0 || (as.completedBy || []).includes(s.id)).length;
+              const clsLabel = Array.isArray(as.targetClasses) && as.targetClasses.length
+                ? (as.targetClasses.includes('Tất cả') ? 'Tất cả lớp' : as.targetClasses.join(', '))
+                : as.className;
 
-          return `
-            <div class="assign-mgr-card">
-              <div class="topic-stat-head" style="margin-bottom:6px;">
-                <strong>${esc(as.title)}</strong>
-                <span class="pill-soft ${win.state === 'ended' ? 'pill-danger' : win.state === 'upcoming' ? 'pill-level-vd' : 'grade-pill-10'}">${win.state === 'ended' ? 'Đã đóng' : win.state === 'upcoming' ? 'Chưa mở' : 'Đang mở'} · ${formatDateVN(as.deadline)} ${esc(as.deadlineTime || '23:59')}</span>
-              </div>
-              <div class="assign-meta-chips">
-                <span class="pill-soft grade-pill-12">Khối ${esc(as.grade || '12')}</span>
-                <span class="pill-soft grade-pill-11">🏫 ${esc(clsLabel)}</span>
-                ${as.useMatrix ? `<span class="pill-soft" style="background:#f5f3ff;color:#6d28d9;">📐 Ma trận (${as.matrixSnapshot ? calcMatrixTotals(as.matrixSnapshot.rows).totalQ : 28} câu)</span>` : `<span class="pill-soft">${esc(typeLabel(as.type))}</span>`}
-                <span class="pill-soft" style="background:#ecfdf5;color:#047857;">⚖️ Điểm 3 phần: ${esc(scoreSplitLabel)}</span>
-                <span class="pill-soft" style="background:#f0fdfa;color:#0f766e;">⏱️ ${durMin} phút</span>
-                <span class="pill-soft" style="background:#eef2ff;color:#3730a3;">📒 Sổ điểm: ${esc(gbLabel)}</span>
-                <span class="pill-soft" style="background:#eff6ff;color:#1d4ed8;">🔁 ${as.allowRetake === false || maxAtt === 1 ? 'Làm lại: 0 lần (chỉ 1 lượt)' : maxAtt > 0 ? `Làm lại: ${Math.max(1, maxAtt - 1)} lần (${maxAtt} lượt)` : 'Làm lại: Không giới hạn'}</span>
-                <span class="pill-soft" style="${as.allowViewScore === false ? 'background:#fef2f2;color:#991b1b;' : 'background:#ecfdf5;color:#065f46;'}">${as.allowViewScore === false ? '🔒 Xem điểm: KHÔNG (về Sổ điểm GV)' : '👁️ Xem điểm: CÓ'}</span>
-                ${as.enableAntiCheat ? `<span class="pill-soft pill-danger">🛡️ Giám sát Web/App/AI${!as.advancedMonitor || as.advancedMonitor.scanScreenshot !== false ? '/Chụp MH' : ''}${Number(as.antiCheatMaxLock || 0) > 0 ? ` (khóa ${as.antiCheatMaxLock} lỗi)` : ''}</span>` : ''}
-                <span class="pill-soft" style="${as.revealAnswers ? 'background:#dcfce7;color:#15803d;' : 'background:#fef3c7;color:#92400e;'}">${as.revealAnswers ? '👁️ Đã mở đáp án' : '🔒 Khóa đáp án'}</span>
-              </div>
-              <div class="muted small" style="margin:4px 0;">
-                🕐 Thời gian mở đề: <strong>${formatDateVN(as.startDate || as.createdAt)} ${esc(as.startTime || '07:00')}</strong> → Đóng đề: <strong>${formatDateVN(as.deadline)} ${esc(as.deadlineTime || '23:59')}</strong>
-                ${as.useMatrix ? ` · Nguồn: <strong>${as.questionSource === 'teacher_strict' ? 'Chỉ 100% bộ GV upload' : 'Ưu tiên bộ GV upload'}</strong>` : ''}
-              </div>
-              <div class="small" style="margin:6px 0;padding:6px 10px;border-radius:9px;background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;">
-                📊 <strong>File báo cáo điểm:</strong> <code>${esc(fileNameLabel)}</code> · Đã có điểm: <strong>${Math.max(fileRecCnt, attemptedCnt)}/${targets.length} HS</strong>
-              </div>
-              ${as.note ? `<div class="muted small" style="margin:5px 0;">📝 ${esc(as.note)}</div>` : ''}
-              <div class="muted small" style="margin:6px 0;">
-                Hoàn thành đạt yêu cầu: <strong>${done}/${targets.length} HS (${pct}%)</strong> · Đã tham gia: <strong>${Math.max(fileRecCnt, attemptedCnt)} HS</strong> · Đạt ≥ ${String(passSc).replace('.', ',')}đ: <strong>${passedCnt} HS</strong>
-              </div>
-              <div class="progress-track" style="margin-bottom:9px;"><div class="progress-fill ${pct >= 70 ? 'high' : pct >= 40 ? 'mid' : 'low'}" style="width:${pct}%"></div></div>
-              <div class="assign-card-actions">
-                ${
-                  as.revealAnswers
-                    ? `<button type="button" class="btn btn-outline btn-sm" data-as-reveal="${esc(as.id)}" data-reveal-val="0">🔒 Ẩn lại đáp án</button>`
-                    : `<button type="button" class="btn btn-primary btn-sm" data-as-reveal="${esc(as.id)}" data-reveal-val="1">👁️ Hiện đáp án cho lớp</button>`
-                }
-                ${
-                  (() => {
-                    const clsPool = Array.from(new Set(targets.map((s) => s.className).filter(Boolean))).sort();
-                    if (clsPool.length > 1) {
-                      return `<select class="select-input" data-as-cls-pick="${esc(as.id)}" style="width:auto;min-width:118px;height:34px;padding:4px 8px;font-size:0.8rem;" title="Chọn lớp cần tải điểm">
-                        <option value="all">Tất cả lớp</option>
-                        ${clsPool.map((c) => `<option value="${esc(c)}">Lớp ${esc(c)}</option>`).join('')}
-                      </select>`;
+              const allExamFiles = Store.getExamResultFiles();
+              const matchedFile = allExamFiles.find((f) => f.examKey === 'assign-' + as.id) || null;
+              const fileRecCnt = matchedFile ? matchedFile.count : attemptedCnt;
+              const sw = as.scoreWeights || { p1: 4.5, p2: 4.0, p3: 1.5 };
+              const gbMap = { tx1: 'TX 1', tx2: 'TX 2', tx3: 'TX 3', tx4: 'TX 4', tx5: 'TX 5', gk: 'GIỮA KÌ', ck: 'CUỐI KÌ' };
+              const gbLabel = gbMap[as.gradebookCol] || 'TX 1';
+              const scoreSplitLabel = `${String(sw.p1).replace('.', ',')}–${String(sw.p2).replace('.', ',')}–${String(sw.p3).replace('.', ',')}`;
+              const retakeLabel = as.allowRetake === false || maxAtt === 1 ? 'Làm lại: 0 lần' : maxAtt > 0 ? `Làm lại: ${Math.max(1, maxAtt - 1)} lần` : 'Làm lại: Không GH';
+              const gradeNum = esc(as.grade || '12');
+
+              return `
+                <div class="af-row">
+                  <div class="af-num ${isLes ? 'is-lesson' : 'is-exam'}">${idx + 1}</div>
+                  <div class="af-body">
+                    <div class="af-meta">
+                      <span class="af-type ${isLes ? 'is-lesson' : 'is-exam'}">${isLes ? '📖 Bài học' : '📝 Kiểm tra'}</span>
+                      ${win.state === 'open' ? `<span class="af-megaphone" title="Đang phát cho lớp">${megaphoneSvg}</span>` : ''}
+                      <span class="af-grade">Khối ${gradeNum} · Địa Lí</span>
+                      <span class="af-cls-chip">🏫 ${esc(clsLabel)}</span>
+                      <span class="af-mini-tag ${win.state === 'ended' ? 'is-red' : win.state === 'upcoming' ? 'is-amber' : 'is-green'}">${win.state === 'ended' ? 'Đã đóng' : win.state === 'upcoming' ? 'Chưa mở' : 'Đang mở'} · ${formatDateVN(as.deadline)}</span>
+                    </div>
+                    <div class="af-title">${esc(as.title)}</div>
+                    ${
+                      isLes
+                        ? `<div class="af-sub">
+                             <span>🕐 ${formatDateVN(as.startDate || as.createdAt)} → ${formatDateVN(as.deadline)}</span>
+                             ${as.note ? `<span>· 📝 ${esc(as.note)}</span>` : ''}
+                           </div>
+                           <div class="af-progress-row">
+                             <span>Đã học: <strong>${done}/${targets.length} HS (${pct}%)</strong></span>
+                             <div class="progress-track"><div class="progress-fill ${pct >= 70 ? 'high' : pct >= 40 ? 'mid' : 'low'}" style="width:${pct}%"></div></div>
+                           </div>
+                           <div class="af-teacher-actions">
+                             ${as.lessonId ? `<button type="button" class="btn btn-outline btn-sm" data-as-open-lesson="${esc(as.lessonId)}" data-as-lesson-grade="${gradeNum}">📖 Mở bài học</button>` : ''}
+                             <button type="button" class="btn btn-outline btn-sm" style="color:#dc2626;border-color:#fecaca;" data-as-del="${esc(as.id)}">🗑️ Xóa</button>
+                           </div>`
+                        : `<div class="af-sub">
+                             <span class="af-mini-tag">⏱️ ${durMin}p</span>
+                             <span class="af-mini-tag is-green">⚖️ ${esc(scoreSplitLabel)}</span>
+                             <span class="af-mini-tag is-blue">📒 ${esc(gbLabel)}</span>
+                             <span class="af-mini-tag">${esc(retakeLabel)}</span>
+                             <span class="af-mini-tag ${as.allowViewScore === false ? 'is-red' : 'is-green'}">${as.allowViewScore === false ? '🔒 Xem điểm: KHÔNG' : '👁️ Xem điểm: CÓ'}</span>
+                             ${as.enableAntiCheat ? `<span class="af-mini-tag is-red">🛡️ Giám sát${Number(as.antiCheatMaxLock || 0) > 0 ? ` (${as.antiCheatMaxLock} lỗi)` : ''}</span>` : ''}
+                           </div>
+                           <div class="af-progress-row">
+                             <span>Đã nộp: <strong>${Math.max(fileRecCnt, attemptedCnt)}/${targets.length} HS</strong> · Đạt: <strong>${pct}%</strong></span>
+                             <div class="progress-track"><div class="progress-fill ${pct >= 70 ? 'high' : pct >= 40 ? 'mid' : 'low'}" style="width:${pct}%"></div></div>
+                           </div>
+                           <div class="af-teacher-actions">
+                             ${
+                               as.revealAnswers
+                                 ? `<button type="button" class="btn btn-outline btn-sm" data-as-reveal="${esc(as.id)}" data-reveal-val="0">🔒 Ẩn đáp án</button>`
+                                 : `<button type="button" class="btn btn-primary btn-sm" data-as-reveal="${esc(as.id)}" data-reveal-val="1">👁️ Hiện đáp án</button>`
+                             }
+                             ${
+                               (() => {
+                                 const clsPool = Array.from(new Set(targets.map((s) => s.className).filter(Boolean))).sort();
+                                 if (clsPool.length > 1) {
+                                   return `<select class="select-input" data-as-cls-pick="${esc(as.id)}" style="width:auto;min-width:110px;height:32px;padding:3px 7px;font-size:0.78rem;" title="Chọn lớp cần tải điểm">
+                                     <option value="all">Tất cả lớp</option>
+                                     ${clsPool.map((c) => `<option value="${esc(c)}">Lớp ${esc(c)}</option>`).join('')}
+                                   </select>`;
+                                 }
+                                 return '';
+                               })()
+                             }
+                             <button type="button" class="btn btn-outline btn-sm" data-as-excel="${esc(as.id)}">📥 Excel</button>
+                             <button type="button" class="btn btn-orange btn-sm" data-as-pdf="${esc(as.id)}">📄 PDF</button>
+                             <button type="button" class="btn btn-outline btn-sm" data-as-open-gb="assign-${esc(as.id)}">📒 Sổ điểm</button>
+                             <button type="button" class="btn btn-outline btn-sm" style="color:#dc2626;border-color:#fecaca;" data-as-del="${esc(as.id)}">🗑️ Xóa</button>
+                           </div>`
                     }
-                    return '';
-                  })()
-                }
-                <button type="button" class="btn btn-outline btn-sm" data-as-excel="${esc(as.id)}">📥 Tải Excel</button>
-                <button type="button" class="btn btn-orange btn-sm" data-as-pdf="${esc(as.id)}">📄 Tải PDF</button>
-                <button type="button" class="btn btn-outline btn-sm" data-as-open-gb="assign-${esc(as.id)}">📒 Sổ điểm</button>
-                <button type="button" class="btn btn-outline btn-sm" style="color:#dc2626;border-color:#fecaca;" data-as-del="${esc(as.id)}">🗑️ Xóa</button>
-              </div>
-            </div>`;
-        })
-        .join('');
+                  </div>
+                </div>`;
+            })
+            .join('');
+
+      asListWrap.innerHTML = `${filterBarHtml}<div class="af-list">${rowsHtml}</div>`;
+
+      $$('[data-as-tfilter]', asListWrap).forEach((btn) => {
+        btn.addEventListener('click', () => {
+          ui.asTypeFilter = btn.dataset.asTfilter || 'all';
+          renderTeacher();
+        });
+      });
+
+      $$('[data-as-open-lesson]', asListWrap).forEach((btn) => {
+        btn.addEventListener('click', () => {
+          ui.theoryGrade = btn.dataset.asLessonGrade || '12';
+          ui.activeLessonId = btn.dataset.asOpenLesson;
+          navigate('ly-thuyet');
+        });
+      });
 
       $$('[data-as-reveal]', asListWrap).forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -13897,61 +13957,105 @@
       return;
     }
     strip.classList.remove('hidden');
+
+    const isLessonAs = (as) => as && (as.itemCategory === 'lesson' || as.type === 'ly-thuyet');
+    const examCnt = assigned.filter((a) => !isLessonAs(a)).length;
+    const lessonCnt = assigned.filter((a) => isLessonAs(a)).length;
+    const stuFilter = ui.stuAssignFilter || 'all';
+    const visibleAssigned = assigned
+      .filter((a) => stuFilter === 'all' || (stuFilter === 'lesson' ? isLessonAs(a) : !isLessonAs(a)))
+      .slice()
+      .sort((a, b) => {
+        const ka = isLessonAs(a) ? 1 : 0;
+        const kb = isLessonAs(b) ? 1 : 0;
+        if (ka !== kb) return ka - kb;
+        return String(b.id || '').localeCompare(String(a.id || ''));
+      });
+
+    const megaphoneSvg = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 18-5v12L3 13v-2Z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>';
+
     strip.innerHTML = `
       <div class="card-head wrap-head" style="margin-bottom:10px;">
         <div class="sci-sec-title-row">
-          <h3 style="margin:0;">📌 Bài kiểm tra được giao</h3>
+          <h3 style="margin:0;">📌 Bài học &amp; Kiểm tra được giao</h3>
           <span class="sci-count-pill">Lớp ${esc(cur.className)} · ${assigned.length} bài</span>
         </div>
         <button type="button" class="btn btn-outline btn-sm" data-strip-sync-now="1" title="Cập nhật danh sách bài giao">🔄 Cập nhật</button>
       </div>
-      <div class="assigned-strip-list">
-        ${assigned
-          .map((as) => {
+      ${
+        examCnt > 0 && lessonCnt > 0
+          ? `<div class="af-filter-bar">
+               <button type="button" class="af-filter-pill ${stuFilter === 'all' ? 'active' : ''}" data-stu-afilter="all">Tất cả <b>${assigned.length}</b></button>
+               <button type="button" class="af-filter-pill is-exam ${stuFilter === 'exam' ? 'active' : ''}" data-stu-afilter="exam">📝 Kiểm tra <b>${examCnt}</b></button>
+               <button type="button" class="af-filter-pill is-lesson ${stuFilter === 'lesson' ? 'active' : ''}" data-stu-afilter="lesson">📖 Bài học <b>${lessonCnt}</b></button>
+             </div>`
+          : ''
+      }
+      <div class="af-list">
+        ${visibleAssigned
+          .map((as, idx) => {
+            const isLes = isLessonAs(as);
             const win = getAssignmentWindowStatus(as);
             const sub = as.submissionsByStudent && as.submissionsByStudent[cur.id];
+            const isDoneLes = (as.completedBy || []).includes(cur.id);
             const usedAtt = Number((as.attemptsByStudent && as.attemptsByStudent[cur.id]) || (sub ? 1 : 0));
             const maxAtt = Number(as.maxAttempts || 0);
-            const outOfAtt = maxAtt > 0 && usedAtt >= maxAtt;
+            const outOfAtt = !isLes && maxAtt > 0 && usedAtt >= maxAtt;
+            const gradeNum = esc(as.grade || Store.extractGradeFromClass(cur.className) || '12');
             const timeMeta =
               win.state === 'upcoming'
-                ? `Mở: <strong>${formatDateVN(as.startDate || as.createdAt)} ${esc(as.startTime || '07:00')}</strong>`
-                : `Hạn nộp: <strong>${formatDateVN(as.deadline)} ${esc(as.deadlineTime || '23:59')}</strong>`;
+                ? `Mở: ${formatDateVN(as.startDate || as.createdAt)} ${esc(as.startTime || '07:00')}`
+                : `Hạn: ${formatDateVN(as.deadline)} ${esc(as.deadlineTime || '23:59')}`;
+
             return `
-              <div class="assigned-strip-item ${ui.activeAssignmentId === as.id ? 'is-active' : ''}">
-                <div>
-                  <strong>${esc(as.title)}</strong>
-                  <div class="small muted">
-                    ${as.useMatrix ? 'Đề ma trận' : typeLabel(as.type)}
-                    · <strong>${Number(as.durationMinutes || 35)} phút</strong>
-                    · ${timeMeta}
-                    ${maxAtt > 0 ? ` · Lượt: <strong>${usedAtt}/${maxAtt}</strong>` : ''}
-                    ${as.enableAntiCheat ? ' · Có giám sát' : ''}
-                    ${sub ? (as.revealAnswers ? ' · <strong style="color:#047857;">Đã mở đáp án</strong>' : ' · <strong style="color:#b45309;">Khóa đáp án</strong>') : ''}
+              <div class="af-row ${ui.activeAssignmentId === as.id ? 'is-active' : ''}">
+                <div class="af-num ${isLes ? 'is-lesson' : 'is-exam'}">${idx + 1}</div>
+                <div class="af-body">
+                  <div class="af-meta">
+                    <span class="af-type ${isLes ? 'is-lesson' : 'is-exam'}">${isLes ? '📖 Bài học' : '📝 Kiểm tra'}</span>
+                    ${win.state === 'open' ? `<span class="af-megaphone" title="Đang mở">${megaphoneSvg}</span>` : ''}
+                    <span class="af-grade">Khối ${gradeNum} · Địa Lí</span>
+                  </div>
+                  <div class="af-title">${esc(as.title)}</div>
+                  <div class="af-sub">
+                    ${
+                      isLes
+                        ? `<span>🕐 ${esc(timeMeta)}</span>
+                           ${isDoneLes ? '<span class="af-mini-tag is-green">✅ Đã học</span>' : '<span class="af-mini-tag is-blue">📘 Chưa học</span>'}
+                           ${as.note ? `<span>· ${esc(as.note)}</span>` : ''}`
+                        : `<span class="af-mini-tag">⏱️ ${Number(as.durationMinutes || 35)} phút</span>
+                           <span>🕐 ${esc(timeMeta)}</span>
+                           ${maxAtt > 0 ? `<span class="af-mini-tag">Lượt: ${usedAtt}/${maxAtt}</span>` : ''}
+                           ${as.enableAntiCheat ? '<span class="af-mini-tag is-red">🛡️ Giám sát</span>' : ''}`
+                    }
                   </div>
                 </div>
-                <div class="btn-row">
+                <div class="af-student-actions">
                   ${
-                    sub
-                      ? as.allowViewScore !== false || as.revealAnswers || st.role === 'teacher'
-                        ? `<button type="button" class="btn btn-outline btn-sm" data-strip-review="${esc(as.id)}">${as.revealAnswers ? 'Xem đáp án' : 'Xem điểm (' + sub.score + 'đ)'}</button>`
-                        : '<span class="pill-soft grade-pill-10">✅ Đã nộp · Điểm về Sổ điểm GV</span>'
-                      : ''
-                  }
-                  ${
-                    !outOfAtt && win.state === 'open'
-                      ? `<button type="button" class="btn btn-primary btn-sm" data-strip-start="${esc(as.id)}">${sub ? 'Làm lại' : 'Vào làm bài'}</button>`
-                      : !sub
-                        ? `<span class="pill-soft">${
-                            outOfAtt
-                              ? `Hết lượt (${usedAtt}/${maxAtt})`
-                              : win.state === 'upcoming'
-                                ? 'Chưa mở'
-                                : 'Hết hạn'
-                          }</span>`
-                        : outOfAtt
-                          ? `<span class="pill-soft">Hết lượt (${usedAtt}/${maxAtt})</span>`
-                          : ''
+                    isLes
+                      ? `<button type="button" class="btn btn-primary btn-sm" style="background:#1d4ed8;border-color:#1d4ed8;" data-strip-open-lesson="${esc(as.id)}">📖 Vào học bài</button>`
+                      : `${
+                          sub
+                            ? as.allowViewScore !== false || as.revealAnswers || st.role === 'teacher'
+                              ? `<button type="button" class="btn btn-outline btn-sm" data-strip-review="${esc(as.id)}">${as.revealAnswers ? 'Xem đáp án' : 'Xem điểm (' + sub.score + 'đ)'}</button>`
+                              : '<span class="pill-soft grade-pill-10">✅ Đã nộp · Điểm về Sổ điểm GV</span>'
+                            : ''
+                        }
+                        ${
+                          !outOfAtt && win.state === 'open'
+                            ? `<button type="button" class="btn btn-primary btn-sm" data-strip-start="${esc(as.id)}">${sub ? '↺ Làm lại' : '📝 Vào làm bài'}</button>`
+                            : !sub
+                              ? `<span class="pill-soft">${
+                                  outOfAtt
+                                    ? `Hết lượt (${usedAtt}/${maxAtt})`
+                                    : win.state === 'upcoming'
+                                      ? 'Chưa mở'
+                                      : 'Hết hạn'
+                                }</span>`
+                              : outOfAtt
+                                ? `<span class="pill-soft">Hết lượt (${usedAtt}/${maxAtt})</span>`
+                                : ''
+                        }`
                   }
                 </div>
               </div>`;
@@ -13959,6 +14063,26 @@
           .join('')}
       </div>`;
 
+    $$('[data-stu-afilter]', strip).forEach((b) => {
+      b.addEventListener('click', () => {
+        ui.stuAssignFilter = b.dataset.stuAfilter || 'all';
+        renderStudentAssignedExamsStrip(targetSelector);
+      });
+    });
+    $$('[data-strip-open-lesson]', strip).forEach((b) => {
+      b.addEventListener('click', () => {
+        const as = (Store.getState().assignments || []).find((x) => x.id === b.dataset.stripOpenLesson);
+        if (!as) return;
+        if (cur && Array.isArray(as.completedBy) && !as.completedBy.includes(cur.id)) {
+          as.completedBy.push(cur.id);
+          Store.save();
+        }
+        ui.theoryGrade = String(as.grade || Store.extractGradeFromClass(cur.className) || '12');
+        if (as.lessonId) ui.activeLessonId = as.lessonId;
+        navigate('ly-thuyet');
+        toast(`📖 Đã mở bài học "${as.title}" — Chúc em học tốt!`, 'success');
+      });
+    });
     $$('[data-strip-start]', strip).forEach((b) => {
       b.addEventListener('click', () => {
         const as = (Store.getState().assignments || []).find((x) => x.id === b.dataset.stripStart);
@@ -14849,6 +14973,27 @@
     $('#asQuickOpenMonitorBtn')?.addEventListener('click', () => {
       if (typeof openLiveMonitorModal === 'function') openLiveMonitorModal();
     });
+    const syncAsKindModeUI = () => {
+      const checked = document.querySelector('input[name="asKindMode"]:checked');
+      const isLesson = checked && checked.value === 'lesson';
+      $('#asLessonPickerWrap')?.classList.toggle('hidden', !isLesson);
+      $('#asExamTimeRow')?.classList.toggle('hidden', isLesson);
+      $('#asMatrixConfigBox')?.classList.toggle('hidden', isLesson);
+      $('#asExamPermBox')?.classList.toggle('hidden', isLesson);
+      $('#asStep4SecurityBox')?.classList.toggle('hidden', isLesson);
+      if ($('#asTitleLabel')) $('#asTitleLabel').textContent = isLesson ? 'Tên bài học' : 'Tên bài kiểm tra';
+      if ($('#assignSaveSubmitBtn')) {
+        $('#assignSaveSubmitBtn').textContent = isLesson ? '💾 Lưu & Giao bài học cho lớp' : '💾 Lưu & Giao bài kiểm tra cho lớp';
+      }
+    };
+    $$('input[name="asKindMode"]').forEach((r) => r.addEventListener('change', syncAsKindModeUI));
+    $('#asLessonSelect')?.addEventListener('change', (e) => {
+      const opt = e.target.selectedOptions && e.target.selectedOptions[0];
+      if (!opt || !opt.value) return;
+      if (opt.dataset.title && $('#asTitle')) $('#asTitle').value = opt.dataset.title;
+      if (opt.dataset.grade && $('#asGrade')) $('#asGrade').value = opt.dataset.grade;
+    });
+    syncAsKindModeUI();
     $('#asAllowRetake')?.addEventListener('change', (e) => {
       $('#asRetakeLimitWrap')?.classList.toggle('hidden', !e.target.checked);
     });
@@ -14962,6 +15107,47 @@
         return;
       }
 
+      const kindRadio = document.querySelector('input[name="asKindMode"]:checked');
+      const itemCategory = kindRadio && kindRadio.value === 'lesson' ? 'lesson' : 'exam';
+      const lessonId = itemCategory === 'lesson' ? ($('#asLessonSelect')?.value || '') : '';
+      const grade = $('#asGrade')?.value || '12';
+
+      if (itemCategory === 'lesson') {
+        Store.createAssignment({
+          title: $('#asTitle').value,
+          grade,
+          itemCategory: 'lesson',
+          lessonId,
+          targetClasses: selectedClasses,
+          className: selectedClasses.includes('Tất cả') ? 'Tất cả' : selectedClasses.join(', '),
+          type: 'ly-thuyet',
+          startDate,
+          startTime,
+          deadline,
+          deadlineTime,
+          durationMinutes: 0,
+          maxAttempts: 0,
+          allowRetake: true,
+          allowViewScore: true,
+          useMatrix: false,
+          enableAntiCheat: false,
+          antiCheatMaxLock: 0,
+          revealAnswers: true,
+          note: $('#asNote')?.value || '',
+          channels: channels.length ? channels : ['Web']
+        });
+        $('#asTitle').value = '';
+        if ($('#asNote')) $('#asNote').value = '';
+        if ($('#asLessonSelect')) $('#asLessonSelect').value = '';
+        renderHeader();
+        renderTeacher();
+        toast(
+          `📖 Đã lưu & giao bài học thành công cho ${selectedClasses.includes('Tất cả') ? 'tất cả các lớp' : selectedClasses.join(', ')}!`,
+          'success'
+        );
+        return;
+      }
+
       const p1 = Math.max(0, Number($('#asScoreP1')?.value ?? 4.5));
       const p2 = Math.max(0, Number($('#asScoreP2')?.value ?? 4.0));
       const p3 = Math.max(0, Number($('#asScoreP3')?.value ?? 1.5));
@@ -14971,7 +15157,6 @@
         return;
       }
 
-      const grade = $('#asGrade')?.value || '12';
       const gradebookCol = $('#asGradebookCol')?.value || 'tx1';
       const retakeRadio = document.querySelector('input[name="asRetakeMode"]:checked');
       const retakeVal = retakeRadio ? retakeRadio.value : '0';
