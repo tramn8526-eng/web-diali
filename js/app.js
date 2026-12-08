@@ -9803,8 +9803,8 @@
         </xml><![endif]-->
         <style>
           body { font-family: "Times New Roman", Times, serif; font-size: 12pt; color: #000000; }
-          table.gb-xls { border-collapse: collapse; width: 100%; font-family: "Times New Roman", Times, serif; font-size: 11.5pt; }
-          table.gb-xls th, table.gb-xls td { border: 1px solid #334155; padding: 5px 6px; vertical-align: middle; }
+          table.gb-xls { border-collapse: collapse; width: 100%; font-family: "Times New Roman", Times, serif; font-size: 11.5pt; background: #ffffff; }
+          table.gb-xls th, table.gb-xls td { border: 1px solid #000000; padding: 5px 6px; vertical-align: middle; background: #ffffff; color: #000000; }
           .no-b td { border: none !important; padding: 2px 4px !important; }
         </style>
       </head>
@@ -9825,17 +9825,17 @@
 
         <table class="gb-xls">
           <thead>
-            <tr style="background:#e2e8f0;color:#0f172a;font-weight:bold;text-align:center;">
+            <tr style="background:#ffffff;color:#000000;font-weight:bold;text-align:center;">
               <th rowspan="2" style="width:40px;">STT</th>
               <th rowspan="2" style="width:230px;text-align:left;padding-left:10px;">HỌ VÀ TÊN</th>
               ${isAll ? '<th rowspan="2" style="width:62px;">Lớp</th>' : ''}
               <th colspan="${txCols.length}">ĐIỂM ĐÁNH GIÁ THƯỜNG XUYÊN (HS 1)</th>
               <th rowspan="2" style="width:58px;">GIỮA KÌ<br/>(HS 2)</th>
               <th rowspan="2" style="width:58px;">CUỐI KÌ<br/>(HS 3)</th>
-              <th rowspan="2" style="width:58px;background:#dbeafe;">ĐTB<br/>MÔN</th>
+              <th rowspan="2" style="width:58px;background:#ffffff;">ĐTB<br/>MÔN</th>
               <th rowspan="2" style="width:105px;">GHI CHÚ</th>
             </tr>
-            <tr style="background:#f1f5f9;color:#0f172a;font-weight:bold;text-align:center;">
+            <tr style="background:#ffffff;color:#000000;font-weight:bold;text-align:center;">
               ${txCols.map((c) => `<th style="width:48px;">${esc(c.label)}</th>`).join('')}
             </tr>
           </thead>
@@ -9844,9 +9844,8 @@
               .map((s, idx) => {
                 const row = Store.getGradebookRow(s);
                 const avg = calcGradebookAvg(row);
-                const avgColor = avg === null ? '#000000' : avg >= 8 ? '#047857' : avg < 5 ? '#dc2626' : '#0f172a';
                 return `
-                  <tr>
+                  <tr style="background:#ffffff;">
                     <td style="text-align:center;mso-number-format:'\\@';">${esc(s.stt || String(idx + 1).padStart(2, '0'))}</td>
                     <td style="padding:4px 10px;text-align:left;white-space:nowrap;">${esc(s.name)}</td>
                     ${isAll ? `<td style="text-align:center;">${esc(s.className)}</td>` : ''}
@@ -9854,11 +9853,10 @@
                       .map((c) => {
                         const v = row[c.key];
                         const hasV = v !== '' && v !== null && v !== undefined;
-                        const cColor = hasV && Number(v) < 5 ? '#dc2626' : '#000000';
-                        return `<td style="text-align:center;color:${cColor};">${hasV ? esc(String(v)) : ''}</td>`;
+                        return `<td style="text-align:center;color:#000000;">${hasV ? esc(String(v)) : ''}</td>`;
                       })
                       .join('')}
-                    <td style="text-align:center;font-weight:bold;color:${avgColor};background:#f8fafc;">${avg !== null ? avg.toFixed(1) : ''}</td>
+                    <td style="text-align:center;font-weight:bold;color:#000000;background:#ffffff;">${avg !== null ? avg.toFixed(1) : ''}</td>
                     <td></td>
                   </tr>`;
               })
@@ -9868,7 +9866,7 @@
 
         <br/>
         <table class="gb-xls" style="font-size:11pt;">
-          <tr style="background:#f8fafc;font-weight:bold;text-align:center;">
+          <tr style="background:#ffffff;font-weight:bold;text-align:center;">
             <td>Sĩ số</td>
             <td>Đã có điểm</td>
             <td>Tốt (≥ 8,0)</td>
@@ -15634,11 +15632,214 @@
     $('#pdfReportModal')?.addEventListener('click', (e) => {
       if (e.target.id === 'pdfReportModal') $('#pdfReportModal').classList.add('hidden');
     });
-    $('#pdfPrintSaveBtn')?.addEventListener('click', () => {
+    const loadScriptSequential = (urls, checkFn) =>
+      new Promise((resolve, reject) => {
+        if (checkFn()) return resolve();
+        let idx = 0;
+        const tryNext = () => {
+          if (idx >= urls.length) return reject(new Error('Không tải được thư viện xuất PDF.'));
+          const s = document.createElement('script');
+          s.src = urls[idx++];
+          s.async = true;
+          s.onload = () => (checkFn() ? resolve() : tryNext());
+          s.onerror = () => tryNext();
+          document.head.appendChild(s);
+        };
+        tryNext();
+      });
+
+    const loadDirectPdfLibs = async () => {
+      await loadScriptSequential(
+        [
+          'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js',
+          'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js'
+        ],
+        () => typeof window.html2canvas === 'function'
+      );
+      await loadScriptSequential(
+        [
+          'https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js',
+          'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'
+        ],
+        () => Boolean(window.jspdf && window.jspdf.jsPDF)
+      );
+      return { html2canvas: window.html2canvas, jsPDF: window.jspdf.jsPDF };
+    };
+
+    const triggerCleanA4Print = () => {
       document.body.classList.add('is-printing-pdf-report');
+      let cleaned = false;
+      const cleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
+        document.body.classList.remove('is-printing-pdf-report');
+      };
+      window.addEventListener('afterprint', cleanup, { once: true });
+      setTimeout(cleanup, 15000);
       window.print();
-      setTimeout(() => document.body.classList.remove('is-printing-pdf-report'), 500);
+    };
+
+    $('#pdfDirectDownloadBtn')?.addEventListener('click', async () => {
+      const sheet = $('#pdfReportSheet');
+      const btn = $('#pdfDirectDownloadBtn');
+      if (!sheet || !sheet.innerHTML.trim()) return toast('Chưa có nội dung báo cáo để tải PDF.', 'warn');
+      const oldTxt = btn ? btn.textContent : '';
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '⏳ Đang tạo file .PDF...';
+      }
+      let stageHost = null;
+      try {
+        const { html2canvas, jsPDF } = await loadDirectPdfLibs();
+        const headingEl = sheet.querySelector('h2, h3');
+        const rawTitle = headingEl ? headingEl.textContent.trim() : 'So_Diem_DiaLi';
+        const slug = stripAccents(rawTitle).replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 48) || 'So_Diem_DiaLi';
+        const fileName = `${slug}_${Store.getToday()}.pdf`;
+
+        // Tạo vùng dựng trang độc lập ở đúng tọa độ (0,0) phía sau modal -> tuyệt đối KHÔNG lệch đầu trang, KHÔNG cắt ngang dòng, KHÔNG mất học sinh hay chữ ký!
+        const PAGE_W = 760;
+        stageHost = document.createElement('div');
+        stageHost.style.cssText = `position:fixed;top:0;left:0;width:${PAGE_W}px;background:#ffffff;z-index:-1;pointer-events:none;opacity:1;overflow:visible;`;
+        document.body.appendChild(stageHost);
+
+        const pagesHtml = [];
+        const rootOfficial = sheet.querySelector('.gb-pdf-official');
+        const mainTable = sheet.querySelector('table');
+
+        if (rootOfficial && mainTable) {
+          // Chia trang chính xác theo từng dòng học sinh, tự lặp lại tiêu đề bảng ở mỗi trang mới và đặt khung chữ ký trọn vẹn cuối trang cuối
+          const titleEl = rootOfficial.querySelector('.gb-pdf-title-block');
+          const kpiEl = rootOfficial.querySelector('.gb-pdf-kpi-strip');
+          const signEl = rootOfficial.querySelector('.gb-pdf-sign-grid');
+          const theadHtml = mainTable.querySelector('thead') ? mainTable.querySelector('thead').outerHTML : '';
+          const bodyRows = Array.from(mainTable.querySelectorAll('tbody tr')).map((tr) => tr.outerHTML);
+          const tableClass = mainTable.className || 'gb-pdf-table';
+
+          const FIRST_PAGE_ROWS = 28;
+          const NEXT_PAGE_ROWS = 30;
+          const chunks = [];
+          if (!bodyRows.length) {
+            chunks.push([]);
+          } else {
+            chunks.push(bodyRows.slice(0, FIRST_PAGE_ROWS));
+            let offset = FIRST_PAGE_ROWS;
+            while (offset < bodyRows.length) {
+              chunks.push(bodyRows.slice(offset, offset + NEXT_PAGE_ROWS));
+              offset += NEXT_PAGE_ROWS;
+            }
+          }
+
+          chunks.forEach((rowsChunk, pIdx) => {
+            const isFirst = pIdx === 0;
+            const isLast = pIdx === chunks.length - 1;
+            const topPart = isFirst ? `${titleEl ? titleEl.outerHTML : ''}${kpiEl ? kpiEl.outerHTML : ''}` : '';
+            const tablePart = `<table class="${esc(tableClass)}">${theadHtml}<tbody>${rowsChunk.join('')}</tbody></table>`;
+            const signNeedsOwnPage = isLast && signEl && ((isFirst && rowsChunk.length > 23) || (!isFirst && rowsChunk.length > 28));
+            const bottomPart = isLast && signEl && !signNeedsOwnPage ? signEl.outerHTML : '';
+            pagesHtml.push(`<div class="gb-pdf-official" style="width:${PAGE_W}px;padding:6px 4px;background:#ffffff;">${topPart}${tablePart}${bottomPart}</div>`);
+            if (signNeedsOwnPage && signEl) {
+              pagesHtml.push(`<div class="gb-pdf-official" style="width:${PAGE_W}px;padding:12px 4px;background:#ffffff;">${signEl.outerHTML}</div>`);
+            }
+          });
+        } else if (mainTable) {
+          // Báo cáo PDF khác có bảng dài (VD: Báo cáo đề thi, Giám sát) -> cũng phân trang sạch theo từng dòng
+          const cloneWrap = sheet.cloneNode(true);
+          const tblClone = cloneWrap.querySelector('table');
+          const theadHtml = tblClone && tblClone.querySelector('thead') ? tblClone.querySelector('thead').outerHTML : '';
+          const bodyRows = tblClone ? Array.from(tblClone.querySelectorAll('tbody tr')).map((tr) => tr.outerHTML) : [];
+          const tblCls = tblClone ? tblClone.className : '';
+          const beforeNodes = [];
+          const afterNodes = [];
+          let seenTbl = false;
+          Array.from(cloneWrap.children).forEach((ch) => {
+            if (ch === tblClone || ch.contains(tblClone)) {
+              seenTbl = true;
+            } else if (!seenTbl) {
+              beforeNodes.push(ch.outerHTML);
+            } else {
+              afterNodes.push(ch.outerHTML);
+            }
+          });
+          const chunks = [];
+          if (!bodyRows.length) chunks.push([]);
+          else {
+            chunks.push(bodyRows.slice(0, 24));
+            let off = 24;
+            while (off < bodyRows.length) {
+              chunks.push(bodyRows.slice(off, off + 30));
+              off += 30;
+            }
+          }
+          chunks.forEach((rowsChunk, pIdx) => {
+            const isFirst = pIdx === 0;
+            const isLast = pIdx === chunks.length - 1;
+            pagesHtml.push(
+              `<div class="pdf-a4-sheet" style="width:${PAGE_W}px;padding:8px 6px;box-shadow:none;background:#ffffff;">` +
+                `${isFirst ? beforeNodes.join('') : ''}` +
+                `<table class="${esc(tblCls)}">${theadHtml}<tbody>${rowsChunk.join('')}</tbody></table>` +
+                `${isLast ? afterNodes.join('') : ''}` +
+              `</div>`
+            );
+          });
+        } else {
+          pagesHtml.push(`<div class="pdf-a4-sheet" style="width:${PAGE_W}px;padding:8px 6px;box-shadow:none;background:#ffffff;">${sheet.innerHTML}</div>`);
+        }
+
+        const pdf = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+        const maxW = 190; // 210mm - 2*10mm lề
+        const maxH = 272; // 297mm - 10mm trên - 15mm dưới (chừa số trang)
+
+        for (let i = 0; i < pagesHtml.length; i++) {
+          stageHost.innerHTML = pagesHtml[i];
+          const pageEl = stageHost.firstElementChild;
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const captureH = Math.ceil(pageEl.scrollHeight || pageEl.getBoundingClientRect().height || 400);
+          const canvas = await html2canvas(pageEl, {
+            scale: 2,
+            useCORS: true,
+            backgroundColor: '#ffffff',
+            logging: false,
+            scrollX: 0,
+            scrollY: 0,
+            x: 0,
+            y: 0,
+            width: PAGE_W,
+            height: captureH,
+            windowWidth: PAGE_W + 40,
+            windowHeight: Math.max(1200, captureH + 60)
+          });
+          if (i > 0) pdf.addPage();
+          let imgW = maxW;
+          let imgH = (canvas.height * imgW) / canvas.width;
+          if (imgH > maxH) {
+            const ratio = maxH / imgH;
+            imgW = imgW * ratio;
+            imgH = maxH;
+          }
+          const offsetX = 10 + (maxW - imgW) / 2;
+          pdf.addImage(canvas.toDataURL('image/png'), 'PNG', offsetX, 10, imgW, imgH, undefined, 'FAST');
+          if (pagesHtml.length > 1) {
+            pdf.setFontSize(9);
+            pdf.setTextColor(100, 100, 100);
+            pdf.text(`Trang ${i + 1} / ${pagesHtml.length}`, 200, 290, { align: 'right' });
+          }
+        }
+
+        pdf.save(fileName);
+        toast(`📥 Đã tải file PDF chuẩn A4 (${pagesHtml.length} trang, đủ 100% học sinh & chữ ký): ${fileName}`, 'success');
+      } catch (err) {
+        toast('⚠️ Không tải được tự động, đang mở hộp thoại In / Lưu thành PDF của trình duyệt...', 'warn');
+        triggerCleanA4Print();
+      } finally {
+        if (stageHost && stageHost.parentNode) stageHost.parentNode.removeChild(stageHost);
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = oldTxt || '📥 Tải file .PDF về máy';
+        }
+      }
     });
+
+    $('#pdfPrintSaveBtn')?.addEventListener('click', triggerCleanA4Print);
 
     $('#sendAllRemindersBtn').addEventListener('click', () => {
       const missing = getMissingRows();
