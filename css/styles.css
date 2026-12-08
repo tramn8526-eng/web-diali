@@ -14204,3 +14204,125 @@ body.exam-lockdown-active .tf-statement-row {
     width: 100%;
   }
 }
+
+/* ==================== GIAO DIỆN KHOA HỌC & TỐI GIẢN CHO GV + HS (v202684) ==================== */
+.theory-hero-bar {
+  padding: 16px 22px !important;
+  min-height: 0 !important;
+  margin-bottom: 16px !important;
+}
+
+.theory-hero-bar h1 {
+  font-size: clamp(1.22rem, 2.1vw, 1.62rem) !important;
+  margin: 4px 0 0 !important;
+  line-height: 1.25 !important;
+}
+
+/* Ẩn trụ cột Quản trị trên Trang chủ khi đang là tài khoản Học sinh -> lưới 5 cột cân đối */
+body:not(.role-teacher) .sys-pillar-card.sp-orange {
+  display: none !important;
+}
+
+@media (min-width: 1080px) {
+  body:not(.role-teacher) .sys-arch-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  }
+}
+
+/* Thanh điều hướng Giáo viên chia 3 nhóm khoa học */
+.teacher-tabs-sci {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  background: #ffffff;
+  border: 1.5px solid #dce8e1;
+  border-radius: 16px;
+  margin-bottom: 16px;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+}
+
+.tt-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-right: 12px;
+  border-right: 1px solid #e2e8f0;
+}
+
+.tt-group:last-child {
+  border-right: none;
+  padding-right: 0;
+}
+
+.tt-group-label {
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #64748b;
+  padding-left: 2px;
+}
+
+.tt-group-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.tt-group-pills .tab-pill {
+  padding: 6px 11px;
+  font-size: 0.81rem;
+  font-weight: 700;
+}
+
+/* Khung quy ước thu gọn khoa học (<details>) */
+.sci-rule-details {
+  margin-bottom: 12px;
+  padding: 9px 12px;
+  border-radius: 11px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: 0.83rem;
+  color: #334155;
+}
+
+.sci-rule-details > summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: #0f5132;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sci-rule-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.sci-rule-details[open] > summary {
+  margin-bottom: 6px;
+}
+
+.sci-rule-details ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  line-height: 1.55;
+}
+
+@media (max-width: 900px) {
+  .tt-group {
+    width: 100%;
+    border-right: none;
+    border-bottom: 1px solid #e2e8f0;
+    padding-right: 0;
+    padding-bottom: 8px;
+  }
+  .tt-group:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+}

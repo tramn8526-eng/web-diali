@@ -397,6 +397,7 @@
   function renderHeader() {
     const st = Store.getState();
     const cur = Store.getCurrentStudent();
+    document.body.classList.toggle('role-teacher', st.role === 'teacher');
     if (st.role === 'teacher') {
       $('#headerAvatar').textContent = 'GV';
       $('#headerUserName').textContent = 'Cô Trâm';
@@ -1109,59 +1110,61 @@
     if (quickCheckin) quickCheckin.addEventListener('click', handleCheckIn);
 
     const pendEl = $('#homePendingList');
-    const myHomeAssigns = (st.assignments || []).filter((as) => Store.assignmentAppliesToStudent(as, cur));
-    if (!myHomeAssigns.length) {
-      pendEl.innerHTML = '<p class="muted small">🎉 Tuyệt vời! Em không còn bài tập nào chưa hoàn thành.</p>';
-    } else {
-      pendEl.innerHTML = myHomeAssigns
-        .slice(0, 5)
-        .map((as) => {
-          const win = getAssignmentWindowStatus(as);
-          const sub = as.submissionsByStudent && as.submissionsByStudent[cur.id];
-          const usedAtt = Number((as.attemptsByStudent && as.attemptsByStudent[cur.id]) || (sub ? 1 : 0));
-          const maxAtt = Number(as.maxAttempts || 0);
-          const outOfAttempts = maxAtt > 0 && usedAtt >= maxAtt;
-          return `
-            <div class="pending-item ${win.state === 'ended' && !sub ? 'overdue' : ''}">
-              <div>
-                <strong>${esc(as.title)}</strong>
-                <div class="muted small">
-                  ${as.useMatrix ? '📐 Đề theo Ma trận' : typeLabel(as.type)}
-                  · ⏱️ ${Number(as.durationMinutes || 35)}p
-                  · ${win.label}
-                  ${maxAtt > 0 ? ` · Lượt: <strong>${usedAtt}/${maxAtt}</strong>` : ''}
-                  ${as.enableAntiCheat ? ' · 🛡️ Giám sát' : ''}
+    if (pendEl) {
+      const myHomeAssigns = (st.assignments || []).filter((as) => Store.assignmentAppliesToStudent(as, cur));
+      if (!myHomeAssigns.length) {
+        pendEl.innerHTML = '<p class="muted small">🎉 Em đã hoàn thành toàn bộ bài tập.</p>';
+      } else {
+        pendEl.innerHTML = myHomeAssigns
+          .slice(0, 5)
+          .map((as) => {
+            const win = getAssignmentWindowStatus(as);
+            const sub = as.submissionsByStudent && as.submissionsByStudent[cur.id];
+            const usedAtt = Number((as.attemptsByStudent && as.attemptsByStudent[cur.id]) || (sub ? 1 : 0));
+            const maxAtt = Number(as.maxAttempts || 0);
+            const outOfAttempts = maxAtt > 0 && usedAtt >= maxAtt;
+            return `
+              <div class="pending-item ${win.state === 'ended' && !sub ? 'overdue' : ''}">
+                <div>
+                  <strong>${esc(as.title)}</strong>
+                  <div class="muted small">
+                    ${as.useMatrix ? '📐 Đề theo Ma trận' : typeLabel(as.type)}
+                    · ⏱️ ${Number(as.durationMinutes || 35)}p
+                    · ${win.label}
+                    ${maxAtt > 0 ? ` · Lượt: <strong>${usedAtt}/${maxAtt}</strong>` : ''}
+                    ${as.enableAntiCheat ? ' · 🛡️ Giám sát' : ''}
+                  </div>
                 </div>
-              </div>
-              <div class="btn-row">
-                ${
-                  sub
-                    ? `<button class="btn btn-outline btn-sm" data-review-assign="${esc(as.id)}" type="button">${as.revealAnswers ? '👁️ Xem đáp án' : '🔒 Đã nộp (' + sub.score + 'đ)'}</button>`
-                    : ''
-                }
-                ${
-                  !outOfAttempts && win.state === 'open'
-                    ? `<button class="btn btn-primary btn-sm" ${as.useMatrix || as.type === 'de-thi' ? `data-start-assign="${esc(as.id)}"` : `data-goto="${esc(as.type)}"`} type="button">${sub ? 'Làm lại' : 'Làm ngay'}</button>`
-                    : !sub
-                      ? `<span class="pill-soft">${win.state === 'upcoming' ? '⏳ Chưa mở' : '⛔ Hết hạn'}</span>`
+                <div class="btn-row">
+                  ${
+                    sub
+                      ? `<button class="btn btn-outline btn-sm" data-review-assign="${esc(as.id)}" type="button">${as.revealAnswers ? '👁️ Xem đáp án' : '🔒 Đã nộp (' + sub.score + 'đ)'}</button>`
                       : ''
-                }
-              </div>
-            </div>`;
-        })
-        .join('');
-      $$('[data-start-assign]', pendEl).forEach((b) => {
-        b.addEventListener('click', () => {
-          const as = (Store.getState().assignments || []).find((x) => x.id === b.dataset.startAssign);
-          if (as) startAssignedMatrixExam(as);
+                  }
+                  ${
+                    !outOfAttempts && win.state === 'open'
+                      ? `<button class="btn btn-primary btn-sm" ${as.useMatrix || as.type === 'de-thi' ? `data-start-assign="${esc(as.id)}"` : `data-goto="${esc(as.type)}"`} type="button">${sub ? 'Làm lại' : 'Làm ngay'}</button>`
+                      : !sub
+                        ? `<span class="pill-soft">${win.state === 'upcoming' ? '⏳ Chưa mở' : '⛔ Hết hạn'}</span>`
+                        : ''
+                  }
+                </div>
+              </div>`;
+          })
+          .join('');
+        $$('[data-start-assign]', pendEl).forEach((b) => {
+          b.addEventListener('click', () => {
+            const as = (Store.getState().assignments || []).find((x) => x.id === b.dataset.startAssign);
+            if (as) startAssignedMatrixExam(as);
+          });
         });
-      });
-      $$('[data-review-assign]', pendEl).forEach((b) => {
-        b.addEventListener('click', () => {
-          const as = (Store.getState().assignments || []).find((x) => x.id === b.dataset.reviewAssign);
-          if (as) openAssignedExamReview(as);
+        $$('[data-review-assign]', pendEl).forEach((b) => {
+          b.addEventListener('click', () => {
+            const as = (Store.getState().assignments || []).find((x) => x.id === b.dataset.reviewAssign);
+            if (as) openAssignedExamReview(as);
+          });
         });
-      });
+      }
     }
 
     const top5 = [...st.students].sort((a, b) => b.weeklyPoints - a.weeklyPoints).slice(0, 5);
@@ -5559,46 +5562,42 @@
       const todayRows = (st.xpLedger || []).filter((x) => x.studentId === cur.id && x.studyDate === today);
       const allRows = (st.xpLedger || []).filter((x) => x.studentId === cur.id);
       xpMechWrap.innerHTML = `
-        <div class="card-head wrap-head">
-          <div>
-            <h3>💎 Cơ chế cộng điểm XP &amp; Chống cày điểm ảo</h3>
-            <p class="muted small">Điểm XP dùng để thi đua và xếp hạng — <strong>không đồng nhất với điểm kiểm tra chính thức</strong> trong Sổ điểm của giáo viên.</p>
+        <details class="sci-rule-details" style="margin:0;border:none;padding:0;background:transparent;">
+          <summary style="font-size:0.93rem;padding:2px 0;">💎 Xem bảng quy đổi 10 hoạt động tính điểm XP (tách biệt với điểm kiểm tra)</summary>
+          <div class="table-responsive" style="margin-top:10px;">
+            <table class="data-table xp-rules-table">
+              <thead>
+                <tr>
+                  <th>Hoạt động</th>
+                  <th>Điểm thưởng XP</th>
+                  <th>Giới hạn nhận thưởng</th>
+                  <th>Trạng thái</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${window.GeoV2Core.XP_REWARD_TABLE.map((row) => {
+                  const earnedToday = todayRows.filter((x) => x.sourceType === row.key).reduce((a, b) => a + b.xpAmount, 0);
+                  const earnedTotal = allRows.filter((x) => x.sourceType === row.key).reduce((a, b) => a + b.xpAmount, 0);
+                  const badge = earnedToday > 0
+                    ? `<span class="pill-soft grade-pill-10">✓ Hôm nay +${earnedToday} XP</span>`
+                    : earnedTotal > 0
+                    ? `<span class="pill-soft grade-pill-11">Tổng ${earnedTotal} XP</span>`
+                    : '<span class="muted small">Chưa nhận</span>';
+                  return `
+                    <tr>
+                      <td><strong>${esc(row.label)}</strong></td>
+                      <td><span class="xp-amount-badge ${row.bypassCap ? 'is-milestone' : ''}">+${row.xp} XP</span></td>
+                      <td class="muted small">${esc(row.limit)}</td>
+                      <td>${badge}</td>
+                    </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
           </div>
-          <span class="pill-soft grade-pill-11">10 hoạt động tính thưởng</span>
-        </div>
-        <div class="table-responsive">
-          <table class="data-table xp-rules-table">
-            <thead>
-              <tr>
-                <th>Hoạt động</th>
-                <th>Điểm thưởng XP</th>
-                <th>Giới hạn nhận thưởng (chống cày điểm)</th>
-                <th>Trạng thái của em</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${window.GeoV2Core.XP_REWARD_TABLE.map((row) => {
-                const earnedToday = todayRows.filter((x) => x.sourceType === row.key).reduce((a, b) => a + b.xpAmount, 0);
-                const earnedTotal = allRows.filter((x) => x.sourceType === row.key).reduce((a, b) => a + b.xpAmount, 0);
-                const badge = earnedToday > 0
-                  ? `<span class="pill-soft grade-pill-10">✓ Hôm nay +${earnedToday} XP</span>`
-                  : earnedTotal > 0
-                  ? `<span class="pill-soft grade-pill-11">Đã nhận tổng ${earnedTotal} XP</span>`
-                  : '<span class="muted small">Chưa nhận</span>';
-                return `
-                  <tr>
-                    <td><strong>${esc(row.label)}</strong></td>
-                    <td><span class="xp-amount-badge ${row.bypassCap ? 'is-milestone' : ''}">+${row.xp} XP</span></td>
-                    <td class="muted small">${esc(row.limit)}</td>
-                    <td>${badge}</td>
-                  </tr>`;
-              }).join('')}
-            </tbody>
-          </table>
-        </div>
-        <div class="xp-policy-banner">
-          <strong>⚖️ Nguyên tắc công bằng:</strong> Điểm XP chỉ dùng cho bảng thi đua, xếp hạng và huy hiệu, <strong>tách biệt hoàn toàn với điểm số kiểm tra chính thức</strong>. Hệ thống khóa mã sự kiện duy nhất cho từng bài (làm đi làm lại 1 bài không được cộng trùng XP) và giới hạn tối đa <strong>${xpInfo.cap} XP thường/ngày</strong> (riêng thưởng chuỗi 7 ngày <strong>+50 XP</strong> và 30 ngày <strong>+200 XP</strong> cộng ngoài trần).
-        </div>
+          <div class="xp-policy-banner" style="margin-top:10px;">
+            <strong>⚖️ Nguyên tắc:</strong> Điểm XP chỉ dùng cho thi đua &amp; xếp hạng, tách biệt hoàn toàn với Sổ điểm chính thức (trần <strong>${xpInfo.cap} XP/ngày</strong>; mốc 7 ngày +50 XP, 30 ngày +200 XP cộng ngoài trần).
+          </div>
+        </details>
       `;
     }
 
@@ -8966,16 +8965,18 @@
     window.GeoV2Core.ensureV2State(st);
     const classList = classes && classes.length ? classes : Store.getUniqueClasses();
 
-    // 1. Trạng thái kết nối Supabase (minh bạch 100%, không giả vờ)
+    // 1. Trạng thái đồng bộ Cloud gọn gàng, dễ hiểu cho Giáo viên
     const bannerEl = $('#v2BackendStatusBanner');
     if (bannerEl) {
-      const info = window.GeoV2Core.Backend.getModeInfo();
+      const m = window.GeoLiveCloud && window.GeoLiveCloud.getModeMeta
+        ? window.GeoLiveCloud.getModeMeta()
+        : { live: false, persistent: false, badge: 'Cục bộ', hint: 'Chế độ lưu trên trình duyệt' };
       bannerEl.innerHTML = `
         <div class="v2-sb-info">
-          <strong>${esc(info.label)}</strong>
-          <span>Bản migration SQL chuẩn V2.0 (UUID + RLS + Server Grading + 218 HS thật) đã sẵn sàng trong <code>supabase/migrations/</code>.</span>
+          <strong>${m.persistent ? '🟢 Hệ thống đồng bộ Cloud đang hoạt động ổn định' : '🟡 Hệ thống đang lưu cục bộ / tạm thời'}</strong>
+          <span>${esc(m.hint)}</span>
         </div>
-        <span class="pill-soft grade-pill-10">V2.0 Core Active</span>`;
+        <span class="pill-soft ${m.persistent ? 'grade-pill-10' : 'grade-pill-11'}">${esc(m.badge)}</span>`;
     }
 
     // 2. Bộ lọc lớp Cảnh báo & Trung tâm Cảnh báo học tập
