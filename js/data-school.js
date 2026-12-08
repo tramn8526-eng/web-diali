@@ -2150,6 +2150,8 @@ window.SchoolStore = (function () {
     const byKey = new Map();
     const stuById = new Map((state.students || []).map((s) => [s.id, s]));
     const stuByAcc = new Map((state.students || []).map((s) => [String(s.accountId), s]));
+    const deletedSet = new Set(Array.isArray(state.deletedExamResultKeys) ? state.deletedExamResultKeys : []);
+    const metaMap = state.examFileMeta && typeof state.examFileMeta === 'object' ? state.examFileMeta : {};
 
     const makeFileName = (title) => {
       const slug = String(title || 'De_kiem_tra')
@@ -2162,22 +2164,33 @@ window.SchoolStore = (function () {
       return `KQ_${slug || 'De_kiem_tra'}.xls`;
     };
 
+    const normT = (t) =>
+      String(t || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[đĐ]/g, 'd')
+        .replace(/[^a-zA-Z0-9]+/g, ' ')
+        .trim()
+        .toLowerCase();
+
     // 1. Nạp từ state.examResultFiles đã tự lưu khi học sinh nộp bài
     (state.examResultFiles || []).forEach((f) => {
-      if (!f || !f.examKey) return;
+      if (!f || !f.examKey || deletedSet.has(f.examKey)) return;
       byKey.set(f.examKey, {
         id: f.id || 'exfile-' + f.examKey,
         examKey: f.examKey,
         examTitle: f.examTitle || f.examKey,
         fileName: f.fileName || makeFileName(f.examTitle || f.examKey),
         updatedAt: f.updatedAt || '',
+        sourceType: f.examKey.startsWith('assign-') ? 'assign' : 'exam',
         records: Object.assign({}, f.records || {})
       });
     });
 
-    // 2. Bổ sung các lượt nộp có sẵn từ state.examLogs (đề đã làm trước đó cũng có ngay file kết quả)
+    // 2. Bổ sung các lượt nộp có sẵn từ state.examLogs
     (state.examLogs || []).forEach((lg) => {
       const key = lg.examKey || lg.type || 'trac-nghiem';
+      if (deletedSet.has(key)) return;
       const title = lg.examTitle || 'Bài kiểm tra Địa lí';
       if (!byKey.has(key)) {
         byKey.set(key, {
@@ -2186,6 +2199,7 @@ window.SchoolStore = (function () {
           examTitle: title,
           fileName: makeFileName(title),
           updatedAt: [lg.date || '', lg.time || ''].filter(Boolean).join(' '),
+          sourceType: key.startsWith('assign-') ? 'assign' : 'exam',
           records: {}
         });
       }
@@ -2207,9 +2221,10 @@ window.SchoolStore = (function () {
       }
     });
 
-    // 3. Đảm bảo các đề customExams của cô luôn hiện sẵn trong danh sách chọn file
+    // 3. Đảm bảo các đề customExams của cô luôn hiện sẵn trong danh sách chọn file (trừ file đã xóa)
     (state.customExams || []).forEach((ex) => {
       const key = 'custom-exam-' + ex.id;
+      if (deletedSet.has(key)) return;
       if (!byKey.has(key)) {
         byKey.set(key, {
           id: 'exfile-' + key,
@@ -2217,22 +2232,17 @@ window.SchoolStore = (function () {
           examTitle: ex.title,
           fileName: makeFileName(ex.title),
           updatedAt: ex.createdAt || '',
+          sourceType: 'custom',
           records: {}
         });
       }
     });
 
-    // 4. Đảm bảo toàn bộ Nhiệm vụ / Bài kiểm tra đã giao (state.assignments) luôn có sẵn File báo cáo điểm!
-    const normT = (t) =>
-      String(t || '')
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .replace(/[đĐ]/g, 'd')
-        .trim()
-        .toLowerCase();
+    // 4. Đảm bảo toàn bộ Nhiệm vụ / Bài kiểm tra đã giao (state.assignments) luôn có sẵn File báo cáo điểm (trừ file đã xóa)
     (state.assignments || []).forEach((as) => {
       if (!as || !as.id) return;
       const key = 'assign-' + as.id;
+      if (deletedSet.has(key)) return;
       const asNorm = normT(as.title);
       if (!byKey.has(key)) {
         byKey.set(key, {
@@ -2241,11 +2251,13 @@ window.SchoolStore = (function () {
           examTitle: as.title,
           fileName: makeFileName(as.title),
           updatedAt: as.createdAt || '',
+          sourceType: 'assign',
+          gradebookCol: as.gradebookCol || '',
           records: {}
         });
       }
       const file = byKey.get(key);
-      // Gộp từ submissionsByStudent & scoresByStudent
+      if (as.gradebookCol) file.gradebookCol = as.gradebookCol;
       const subMap = as.submissionsByStudent || {};
       const scMap = as.scoresByStudent || {};
       Object.keys(Object.assign({}, scMap, subMap)).forEach((stuId) => {
@@ -2268,7 +2280,7 @@ window.SchoolStore = (function () {
           };
         }
       });
-      // Gộp thêm các bài nộp trùng tên đề từ examLogs / examResultFiles
+      // Gộp các bản trùng tên đề vào đúng bài giao chính để không bị lặp 2 file giống nhau
       byKey.forEach((other, otherKey) => {
         if (otherKey !== key && normT(other.examTitle) === asNorm) {
           Object.entries(other.records || {}).forEach(([sk, rec]) => {
@@ -2276,14 +2288,162 @@ window.SchoolStore = (function () {
               file.records[sk] = Object.assign({}, rec);
             }
           });
+          byKey.delete(otherKey);
         }
       });
     });
 
-    return Array.from(byKey.values()).map((f) => ({
-      ...f,
-      count: Object.keys(f.records || {}).length
-    }));
+    // 5. Khử trùng lặp tên đề còn lại (VD: 2 file cùng tên từ customExams + examResultFiles)
+    const dedupByNorm = new Map();
+    Array.from(byKey.values()).forEach((f) => {
+      const nt = normT(f.examTitle || f.fileName);
+      if (!nt) return;
+      if (!dedupByNorm.has(nt)) {
+        dedupByNorm.set(nt, f);
+      } else {
+        const keep = dedupByNorm.get(nt);
+        const keepCnt = Object.keys(keep.records || {}).length;
+        const curCnt = Object.keys(f.records || {}).length;
+        const primary = curCnt > keepCnt || (f.sourceType === 'assign' && keep.sourceType !== 'assign') ? f : keep;
+        const secondary = primary === f ? keep : f;
+        Object.entries(secondary.records || {}).forEach(([sk, rec]) => {
+          if (!primary.records[sk] || Number(rec.score || 0) > Number(primary.records[sk].score || 0)) {
+            primary.records[sk] = Object.assign({}, rec);
+          }
+        });
+        dedupByNorm.set(nt, primary);
+      }
+    });
+
+    // 6. Gắn trạng thái khoa học (Chưa xem / Đã xem / Đã đồng bộ Sổ điểm / 0 HS) + thống kê theo lớp + sắp xếp chuẩn
+    const statusOrder = { new: 0, viewed: 1, synced: 2, empty: 3 };
+    return Array.from(dedupByNorm.values())
+      .map((f) => {
+        const recs = Object.values(f.records || {});
+        const count = recs.length;
+        const classCounts = {};
+        recs.forEach((r) => {
+          const c = r && r.className ? String(r.className) : 'Khác';
+          classCounts[c] = (classCounts[c] || 0) + 1;
+        });
+        const meta = metaMap[f.examKey] || {};
+        const syncedCols = Array.isArray(meta.syncedCols) ? meta.syncedCols : [];
+        const viewedAt = meta.viewedAt || '';
+        const syncedAt = meta.syncedAt || '';
+        let status = 'empty';
+        if (count > 0) {
+          if (syncedCols.length > 0 && viewedAt) status = 'synced';
+          else if (syncedCols.length > 0) status = 'synced';
+          else if (viewedAt) status = 'viewed';
+          else status = 'new';
+        }
+        return {
+          ...f,
+          count,
+          classCounts,
+          viewedAt,
+          syncedCols,
+          syncedAt,
+          status
+        };
+      })
+      .sort((a, b) => {
+        const oa = statusOrder[a.status] ?? 9;
+        const ob = statusOrder[b.status] ?? 9;
+        if (oa !== ob) return oa - ob;
+        if (b.count !== a.count) return b.count - a.count;
+        return String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
+      });
+  }
+
+  function markExamFileViewed(examKey) {
+    if (!examKey) return;
+    if (!state.examFileMeta || typeof state.examFileMeta !== 'object') state.examFileMeta = {};
+    const cur = state.examFileMeta[examKey] || {};
+    if (cur.viewedAt) return;
+    const now = new Date();
+    cur.viewedAt = `${getToday()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    state.examFileMeta[examKey] = cur;
+    save();
+  }
+
+  function toggleExamFileViewed(examKey) {
+    if (!examKey) return false;
+    if (!state.examFileMeta || typeof state.examFileMeta !== 'object') state.examFileMeta = {};
+    const cur = state.examFileMeta[examKey] || {};
+    if (cur.viewedAt) {
+      cur.viewedAt = '';
+      if (Array.isArray(cur.syncedCols)) cur.syncedCols = [];
+    } else {
+      const now = new Date();
+      cur.viewedAt = `${getToday()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    }
+    state.examFileMeta[examKey] = cur;
+    save();
+    return Boolean(cur.viewedAt);
+  }
+
+  function deleteExamResultFile(examKey) {
+    if (!examKey) return false;
+    if (!Array.isArray(state.deletedExamResultKeys)) state.deletedExamResultKeys = [];
+    if (!state.deletedExamResultKeys.includes(examKey)) {
+      state.deletedExamResultKeys.push(examKey);
+    }
+    // Xóa thêm các bản trùng tên đề trong state.examResultFiles để tránh hiện lại bản sao
+    const normT = (t) =>
+      String(t || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[đĐ]/g, 'd')
+        .replace(/[^a-zA-Z0-9]+/g, ' ')
+        .trim()
+        .toLowerCase();
+    const targetFile = getExamResultFiles().find((f) => f.examKey === examKey) || (state.examResultFiles || []).find((f) => f.examKey === examKey);
+    const targetNorm = targetFile ? normT(targetFile.examTitle) : '';
+    if (targetNorm) {
+      (state.examResultFiles || []).forEach((f) => {
+        if (f && f.examKey && normT(f.examTitle) === targetNorm && !state.deletedExamResultKeys.includes(f.examKey)) {
+          state.deletedExamResultKeys.push(f.examKey);
+        }
+      });
+      (state.examLogs || []).forEach((lg) => {
+        const k = lg.examKey || lg.type || 'trac-nghiem';
+        if (normT(lg.examTitle) === targetNorm && !state.deletedExamResultKeys.includes(k)) {
+          state.deletedExamResultKeys.push(k);
+        }
+      });
+      (state.customExams || []).forEach((ex) => {
+        const k = 'custom-exam-' + ex.id;
+        if (normT(ex.title) === targetNorm && !state.deletedExamResultKeys.includes(k)) {
+          state.deletedExamResultKeys.push(k);
+        }
+      });
+      (state.assignments || []).forEach((as) => {
+        const k = 'assign-' + as.id;
+        if (normT(as.title) === targetNorm && !state.deletedExamResultKeys.includes(k)) {
+          state.deletedExamResultKeys.push(k);
+        }
+      });
+    }
+    state.examResultFiles = (state.examResultFiles || []).filter(
+      (f) => f && f.examKey !== examKey && (!targetNorm || normT(f.examTitle) !== targetNorm)
+    );
+    if (state.examFileMeta && state.examFileMeta[examKey]) {
+      delete state.examFileMeta[examKey];
+    }
+    save();
+    return true;
+  }
+
+  function deleteExamResultFilesBulk(mode = 'synced') {
+    const files = getExamResultFiles();
+    const targets = files.filter((f) => {
+      if (mode === 'synced') return f.status === 'synced';
+      if (mode === 'empty') return f.count === 0;
+      return false;
+    });
+    targets.forEach((f) => deleteExamResultFile(f.examKey));
+    return targets.length;
   }
 
   /**
@@ -2541,6 +2701,21 @@ window.SchoolStore = (function () {
         updatedKeys.push(accKey);
       }
     });
+    if (updatedKeys.length > 0) {
+      if (!state.examFileMeta || typeof state.examFileMeta !== 'object') state.examFileMeta = {};
+      const curMeta = state.examFileMeta[examKey] || {};
+      const now = new Date();
+      const tsStr = `${getToday()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const colLabelText = colObj ? colObj.label : colKey.toUpperCase();
+      const prevCols = Array.isArray(curMeta.syncedCols) ? curMeta.syncedCols : [];
+      if (!prevCols.includes(colLabelText)) prevCols.push(colLabelText);
+      state.examFileMeta[examKey] = {
+        viewedAt: curMeta.viewedAt || tsStr,
+        syncedAt: tsStr,
+        syncedCols: prevCols,
+        syncedCount: updatedKeys.length
+      };
+    }
     if (window.GeoV2Core) {
       window.GeoV2Core.appendAuditLog(state, {
         actor: 'Cô Trâm (GV)',
@@ -2660,6 +2835,10 @@ window.SchoolStore = (function () {
     setHonorPhoto,
     removeHonorPhoto,
     getExamResultFiles,
+    markExamFileViewed,
+    toggleExamFileViewed,
+    deleteExamResultFile,
+    deleteExamResultFilesBulk,
     ingestCloudSubmissions,
     syncExamFileToGradebook,
     getGames,

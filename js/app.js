@@ -9172,8 +9172,16 @@
       `<option value="all" ${ui.gbClass === 'all' ? 'selected' : ''}>Tất cả các lớp (${(st.students || []).length} HS)</option>`;
 
     const examFiles = Store.getExamResultFiles();
+    const cntNew = examFiles.filter((f) => f.status === 'new').length;
+    const cntViewed = examFiles.filter((f) => f.status === 'viewed').length;
+    const cntSynced = examFiles.filter((f) => f.status === 'synced').length;
+    const cntEmpty = examFiles.filter((f) => f.status === 'empty').length;
+
     const filesBadge = $('#gbSavedFilesBadge');
-    if (filesBadge) filesBadge.textContent = `${examFiles.length} file kết quả đề`;
+    if (filesBadge) {
+      filesBadge.textContent = cntNew > 0 ? `${examFiles.length} file · 🔴 ${cntNew} chưa xem` : `${examFiles.length} file kết quả đề`;
+      filesBadge.className = 'pill-soft ' + (cntNew > 0 ? 'pill-danger' : 'grade-pill-10');
+    }
 
     if (!ui.gbSelectedExamKey || !examFiles.some((f) => f.examKey === ui.gbSelectedExamKey)) {
       const firstWithSub = examFiles.find((f) => f.count > 0);
@@ -9184,34 +9192,237 @@
       fileSel.innerHTML = '<option value="">Chưa có file đề kiểm tra nào</option>';
     } else {
       fileSel.innerHTML = examFiles
-        .map(
-          (f) =>
-            `<option value="${esc(f.examKey)}" ${f.examKey === ui.gbSelectedExamKey ? 'selected' : ''}>📄 ${esc(f.examTitle)} (${f.count} HS đã nộp)</option>`
-        )
+        .map((f) => {
+          const stIcon = f.status === 'new' ? '🔴' : f.status === 'synced' ? '✅' : f.status === 'viewed' ? '👁️' : '⚪';
+          return `<option value="${esc(f.examKey)}" ${f.examKey === ui.gbSelectedExamKey ? 'selected' : ''}>${stIcon} ${esc(f.examTitle)} (${f.count} HS)</option>`;
+        })
         .join('');
     }
 
     const stripEl = $('#gbExamFilesStrip');
     if (stripEl) {
       if (!examFiles.length) {
-        stripEl.innerHTML = '<span class="muted small">Khi học sinh ấn Nộp bài ở bất kỳ đề kiểm tra nào, hệ thống tự động tạo 1 file kết quả tại đây.</span>';
+        stripEl.innerHTML = '<div class="gb-fm-empty">📂 Chưa có file kết quả đề thi nào. Khi học sinh ấn <strong>Nộp bài</strong>, file điểm mới sẽ tự hiện gọn gàng tại đây.</div>';
       } else {
+        const activeFilter = ui.gbFileFilter || 'all';
+        const filteredFiles = examFiles.filter((f) => activeFilter === 'all' || f.status === activeFilter);
+        const selColKey = $('#gbTargetColSelect')?.value || 'tx1';
+        const selColObj = (Store.GRADEBOOK_COLS || []).find((c) => c.key === selColKey);
+        const selColName = selColObj ? selColObj.label : selColKey.toUpperCase();
+
         stripEl.innerHTML = `
-          <span class="gb-files-label">📂 File kết quả đã tự lưu:</span>
-          ${examFiles
-            .map(
-              (f) => `
-              <button class="gb-file-chip ${f.examKey === ui.gbSelectedExamKey ? 'active' : ''}" data-gb-pick-file="${esc(f.examKey)}" type="button" title="${esc(f.fileName)}">
-                <span>📄 ${esc(f.fileName)}</span>
-                <b>${f.count} HS</b>
-              </button>`
-            )
-            .join('')}`;
-        $$('[data-gb-pick-file]', stripEl).forEach((btn) => {
+          <div class="gb-fm-wrap">
+            <div class="gb-fm-head">
+              <div class="gb-fm-tabs">
+                <button type="button" class="gb-fm-tab ${activeFilter === 'all' ? 'active' : ''}" data-gbf-filter="all">Tất cả <b>${examFiles.length}</b></button>
+                <button type="button" class="gb-fm-tab is-new ${activeFilter === 'new' ? 'active' : ''}" data-gbf-filter="new">🔴 Chưa xem <b>${cntNew}</b></button>
+                <button type="button" class="gb-fm-tab is-viewed ${activeFilter === 'viewed' ? 'active' : ''}" data-gbf-filter="viewed">👁️ Đã xem <b>${cntViewed}</b></button>
+                <button type="button" class="gb-fm-tab is-synced ${activeFilter === 'synced' ? 'active' : ''}" data-gbf-filter="synced">✅ Đã đồng bộ <b>${cntSynced}</b></button>
+                <button type="button" class="gb-fm-tab is-empty ${activeFilter === 'empty' ? 'active' : ''}" data-gbf-filter="empty">⚪ 0 HS <b>${cntEmpty}</b></button>
+              </div>
+              <div class="gb-fm-bulk">
+                ${cntSynced > 0 ? `<button type="button" class="gb-fm-bulk-btn is-clean" id="gbDeleteSyncedFilesBtn" title="Xóa các file đã đồng bộ vào Sổ điểm để tránh rối (điểm trong Sổ điểm vẫn giữ nguyên)">🧹 Xóa file đã đồng bộ (${cntSynced})</button>` : ''}
+                ${cntEmpty > 0 ? `<button type="button" class="gb-fm-bulk-btn" id="gbDeleteEmptyFilesBtn" title="Dọn nhanh các file chưa có học sinh nào nộp (0 HS)">🧹 Dọn file 0 HS (${cntEmpty})</button>` : ''}
+              </div>
+            </div>
+            <div class="gb-fm-list">
+              ${
+                !filteredFiles.length
+                  ? '<div class="gb-fm-empty">Không có file nào thuộc nhóm trạng thái này.</div>'
+                  : filteredFiles
+                      .map((f) => {
+                        const isSel = f.examKey === ui.gbSelectedExamKey;
+                        const isExpanded = ui.gbPreviewExamKey === f.examKey;
+                        const clsBadges = Object.entries(f.classCounts || {})
+                          .map(([c, n]) => `<span class="gb-fm-cls-tag">${esc(c)}: ${n} HS</span>`)
+                          .join('');
+                        const curClsCount = ui.gbClass && ui.gbClass !== 'all' ? Number((f.classCounts || {})[ui.gbClass] || 0) : f.count;
+                        const statusHtml =
+                          f.status === 'new'
+                            ? `<button type="button" class="gb-st-pill is-new" data-gbf-toggle-view="${esc(f.examKey)}" title="Bấm để đánh dấu Đã xem">🔴 Chưa xem</button>`
+                            : f.status === 'viewed'
+                              ? `<button type="button" class="gb-st-pill is-viewed" data-gbf-toggle-view="${esc(f.examKey)}" title="Đã xem lúc ${esc(f.viewedAt)} · Bấm để chuyển lại Chưa xem">👁️ Đã xem</button>`
+                              : f.status === 'synced'
+                                ? `<button type="button" class="gb-st-pill is-synced" data-gbf-toggle-view="${esc(f.examKey)}" title="Đã đồng bộ vào ${esc((f.syncedCols || []).join(', '))} lúc ${esc(f.syncedAt)} · Bấm để đánh dấu lại Chưa xem">✅ Đã đồng bộ (${esc((f.syncedCols || []).join(', '))})</button>`
+                                : `<span class="gb-st-pill is-empty">⚪ Chưa có HS</span>`;
+
+                        let previewHtml = '';
+                        if (isExpanded) {
+                          const recs = Object.values(f.records || {})
+                            .filter((r) => !ui.gbClass || ui.gbClass === 'all' || r.className === ui.gbClass)
+                            .sort((a, b) => Number(b.score || 0) - Number(a.score || 0));
+                          previewHtml = `
+                            <div class="gb-fm-preview">
+                              <div class="gb-fm-preview-head">
+                                <strong>📋 Danh sách điểm trong file "${esc(f.examTitle)}" (${ui.gbClass === 'all' ? 'Tất cả lớp' : 'Lớp ' + esc(ui.gbClass)} · ${recs.length} HS)</strong>
+                                <button type="button" class="cat-mini" data-gbf-close-prev="1">✕ Đóng</button>
+                              </div>
+                              ${
+                                !recs.length
+                                  ? '<p class="muted small" style="margin:6px 0 0;">Chưa có học sinh nào của lớp đang chọn nộp bài trong file này.</p>'
+                                  : `<div class="gb-fm-preview-table-wrap">
+                                       <table class="gb-fm-mini-table">
+                                         <thead><tr><th>STT</th><th>Họ và tên</th><th>Lớp</th><th>Điểm</th><th>Vi phạm</th><th>Nộp lúc</th></tr></thead>
+                                         <tbody>
+                                           ${recs
+                                             .map(
+                                               (r, idx) => `
+                                               <tr>
+                                                 <td>${idx + 1}</td>
+                                                 <td><strong>${esc(r.name)}</strong></td>
+                                                 <td>${esc(r.className || '—')}</td>
+                                                 <td><strong style="color:${Number(r.score) >= 5 ? '#047857' : '#dc2626'};">${Number(r.score || 0).toFixed(2)}</strong></td>
+                                                 <td>${Number(r.violationCount || 0) > 0 ? `<span style="color:#dc2626;font-weight:700;">🚨 ${r.violationCount}</span>` : '0'}</td>
+                                                 <td>${esc([formatDateVN(r.date), r.time].filter(Boolean).join(' ') || '—')}</td>
+                                               </tr>`
+                                             )
+                                             .join('')}
+                                         </tbody>
+                                       </table>
+                                     </div>`
+                              }
+                            </div>`;
+                        }
+
+                        return `
+                          <div class="gb-fm-item is-${f.status} ${isSel ? 'is-selected' : ''}">
+                            <div class="gb-fm-row">
+                              <div class="gb-fm-col-status">${statusHtml}</div>
+                              <div class="gb-fm-col-info" data-gbf-select="${esc(f.examKey)}">
+                                <div class="gb-fm-title">${esc(f.examTitle)}</div>
+                                <div class="gb-fm-meta">
+                                  ${clsBadges || '<span class="muted">Chưa có bài nộp</span>'}
+                                  ${f.updatedAt ? `<span class="gb-fm-date">🕒 ${esc(f.updatedAt)}</span>` : ''}
+                                </div>
+                              </div>
+                              <div class="gb-fm-col-cnt">
+                                <span class="gb-fm-cnt-pill ${f.count > 0 ? 'has-data' : ''}">${f.count} HS</span>
+                                ${ui.gbClass && ui.gbClass !== 'all' && f.count > 0 ? `<span class="gb-fm-cls-sub">Lớp ${esc(ui.gbClass)}: ${curClsCount}</span>` : ''}
+                              </div>
+                              <div class="gb-fm-col-actions">
+                                <button type="button" class="gb-fm-act ${isExpanded ? 'active' : ''}" data-gbf-view="${esc(f.examKey)}" title="Xem danh sách điểm & đánh dấu Đã xem">👁️ ${isExpanded ? 'Ẩn' : 'Xem'}</button>
+                                ${f.count > 0 ? `<button type="button" class="gb-fm-act is-sync" data-gbf-sync="${esc(f.examKey)}" title="Đồng bộ ngay vào cột ${esc(selColName)} của Sổ điểm">🔄 Vào ${esc(selColName)}</button>` : ''}
+                                ${f.count > 0 ? `<button type="button" class="gb-fm-act" data-gbf-excel="${esc(f.examKey)}" title="Tải Excel bài này">📥</button>` : ''}
+                                ${f.count > 0 ? `<button type="button" class="gb-fm-act" data-gbf-pdf="${esc(f.examKey)}" title="Xuất PDF bài này">📄</button>` : ''}
+                                <button type="button" class="gb-fm-act is-del" data-gbf-del="${esc(f.examKey)}" data-gbf-title="${esc(f.examTitle)}" title="Xóa file này khỏi danh sách (giữ nguyên điểm đã lưu trong Sổ điểm)">🗑️</button>
+                              </div>
+                            </div>
+                            ${previewHtml}
+                          </div>`;
+                      })
+                      .join('')
+              }
+            </div>
+          </div>`;
+
+        $$('[data-gbf-filter]', stripEl).forEach((btn) => {
           btn.addEventListener('click', () => {
-            ui.gbSelectedExamKey = btn.dataset.gbPickFile;
+            ui.gbFileFilter = btn.dataset.gbfFilter || 'all';
             renderTeacherGradebook(classList);
           });
+        });
+
+        $$('[data-gbf-select]', stripEl).forEach((el) => {
+          el.addEventListener('click', () => {
+            const k = el.dataset.gbfSelect;
+            ui.gbSelectedExamKey = k;
+            Store.markExamFileViewed(k);
+            renderTeacherGradebook(classList);
+          });
+        });
+
+        $$('[data-gbf-view]', stripEl).forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const k = btn.dataset.gbfView;
+            ui.gbSelectedExamKey = k;
+            Store.markExamFileViewed(k);
+            ui.gbPreviewExamKey = ui.gbPreviewExamKey === k ? '' : k;
+            renderTeacherGradebook(classList);
+          });
+        });
+
+        $$('[data-gbf-close-prev]', stripEl).forEach((btn) => {
+          btn.addEventListener('click', () => {
+            ui.gbPreviewExamKey = '';
+            renderTeacherGradebook(classList);
+          });
+        });
+
+        $$('[data-gbf-toggle-view]', stripEl).forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const k = btn.dataset.gbfToggleView;
+            const nowViewed = Store.toggleExamFileViewed(k);
+            renderTeacherGradebook(classList);
+            toast(nowViewed ? '👁️ Đã đánh dấu file là Đã xem.' : '🔴 Đã chuyển file về trạng thái Chưa xem.', 'info');
+          });
+        });
+
+        $$('[data-gbf-sync]', stripEl).forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const k = btn.dataset.gbfSync;
+            ui.gbSelectedExamKey = k;
+            const targetCol = $('#gbTargetColSelect')?.value || 'tx1';
+            const cls = ui.gbClass || 'all';
+            const res = Store.syncExamFileToGradebook(k, targetCol, cls);
+            if (!res.syncedCount) {
+              Store.markExamFileViewed(k);
+              renderTeacherGradebook(classList);
+              return toast(`Chưa có học sinh nào của ${cls === 'all' ? 'các lớp' : 'lớp ' + cls} nộp bài trong file "${res.examTitle}".`, 'warn');
+            }
+            ui.gbLastSyncedKeys = res.updatedKeys || [];
+            ui.gbLastSyncedCol = targetCol;
+            renderTeacherGradebook(classList);
+            toast(`✅ Đã đồng bộ ${res.syncedCount} điểm từ "${res.examTitle}" vào cột ${res.colLabel}! Cô có thể bấm 🗑️ để xóa file cho gọn.`, 'success');
+          });
+        });
+
+        $$('[data-gbf-excel]', stripEl).forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const k = btn.dataset.gbfExcel;
+            ui.gbSelectedExamKey = k;
+            Store.markExamFileViewed(k);
+            exportSingleExamResultFile(k);
+            renderTeacherGradebook(classList);
+          });
+        });
+
+        $$('[data-gbf-pdf]', stripEl).forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const k = btn.dataset.gbfPdf;
+            ui.gbSelectedExamKey = k;
+            Store.markExamFileViewed(k);
+            openSingleExamResultPdf(k);
+            renderTeacherGradebook(classList);
+          });
+        });
+
+        $$('[data-gbf-del]', stripEl).forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const k = btn.dataset.gbfDel;
+            const title = btn.dataset.gbfTitle || k;
+            if (!confirm(`Xóa file điểm "${title}" khỏi danh sách?\n\n(Lưu ý: Các điểm đã đồng bộ vào Sổ điểm vẫn được GIỮ NGUYÊN 100%, không bị mất!)`)) return;
+            Store.deleteExamResultFile(k);
+            if (ui.gbSelectedExamKey === k) ui.gbSelectedExamKey = '';
+            if (ui.gbPreviewExamKey === k) ui.gbPreviewExamKey = '';
+            renderTeacherGradebook(classList);
+            toast(`🗑️ Đã xóa file điểm "${title}" (điểm trong Sổ điểm vẫn được giữ nguyên)!`, 'success');
+          });
+        });
+
+        $('#gbDeleteSyncedFilesBtn', stripEl)?.addEventListener('click', () => {
+          if (!confirm(`Xóa gọn toàn bộ ${cntSynced} file đã đồng bộ vào Sổ điểm?\n\n(Tất cả điểm số đã ghi trong Sổ điểm vẫn giữ nguyên 100%!)`)) return;
+          const n = Store.deleteExamResultFilesBulk('synced');
+          ui.gbPreviewExamKey = '';
+          renderTeacherGradebook(classList);
+          toast(`🧹 Đã dọn sạch ${n} file đã đồng bộ (Sổ điểm giữ nguyên 100%)!`, 'success');
+        });
+
+        $('#gbDeleteEmptyFilesBtn', stripEl)?.addEventListener('click', () => {
+          if (!confirm(`Dọn sạch toàn bộ ${cntEmpty} file chưa có học sinh nộp (0 HS)?`)) return;
+          const n = Store.deleteExamResultFilesBulk('empty');
+          ui.gbPreviewExamKey = '';
+          renderTeacherGradebook(classList);
+          toast(`🧹 Đã dọn gọn ${n} file 0 HS!`, 'success');
         });
       }
     }
@@ -9387,8 +9598,8 @@
     toast(`⬇️ Đã tải Sổ điểm: ${filename}`, 'success');
   }
 
-  function exportSingleExamResultFile() {
-    const examKey = $('#gbExamFileSelect')?.value || ui.gbSelectedExamKey;
+  function exportSingleExamResultFile(explicitExamKey) {
+    const examKey = (typeof explicitExamKey === 'string' && explicitExamKey) || $('#gbExamFileSelect')?.value || ui.gbSelectedExamKey;
     const files = Store.getExamResultFiles();
     const file = files.find((f) => f.examKey === examKey);
     if (!file) return toast('Chưa có file kết quả đề thi để tải.', 'warn');
@@ -9416,8 +9627,8 @@
     toast(`📥 Đã tải Excel "${file.examTitle}" (${clsLabel})!`, 'success');
   }
 
-  function openSingleExamResultPdf() {
-    const examKey = $('#gbExamFileSelect')?.value || ui.gbSelectedExamKey;
+  function openSingleExamResultPdf(explicitExamKey) {
+    const examKey = (typeof explicitExamKey === 'string' && explicitExamKey) || $('#gbExamFileSelect')?.value || ui.gbSelectedExamKey;
     const files = Store.getExamResultFiles();
     const file = files.find((f) => f.examKey === examKey);
     if (!file) return toast('Chưa có file kết quả đề thi để xuất PDF.', 'warn');
@@ -14182,6 +14393,10 @@
     });
     $('#gbExamFileSelect')?.addEventListener('change', (e) => {
       ui.gbSelectedExamKey = e.target.value;
+      if (e.target.value) Store.markExamFileViewed(e.target.value);
+      renderTeacherGradebook(Store.getUniqueClasses());
+    });
+    $('#gbTargetColSelect')?.addEventListener('change', () => {
       renderTeacherGradebook(Store.getUniqueClasses());
     });
     $('#gbSearchInput')?.addEventListener('input', (e) => {
@@ -14203,8 +14418,8 @@
       renderTeacherGradebook(Store.getUniqueClasses());
       toast(`✅ Đã đồng bộ ${res.syncedCount} điểm từ "${res.examTitle}" vào cột ${res.colLabel}!`, 'success');
     });
-    $('#gbDownloadExamFileBtn')?.addEventListener('click', exportSingleExamResultFile);
-    $('#gbDownloadExamPdfBtn')?.addEventListener('click', openSingleExamResultPdf);
+    $('#gbDownloadExamFileBtn')?.addEventListener('click', () => exportSingleExamResultFile());
+    $('#gbDownloadExamPdfBtn')?.addEventListener('click', () => openSingleExamResultPdf());
     $('#gbDownloadExcelBtn')?.addEventListener('click', exportGradebookExcel);
 
     // ==================== SỰ KIỆN KHO GAME HỌC TẬP ====================
