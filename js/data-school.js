@@ -712,6 +712,7 @@ window.SchoolStore = (function () {
       date: today,
       startTime: startTimeStr,
       time: timeStr,
+      createdAtMs: Date.now(),
       violationCount: Number(meta.violationCount || 0)
     };
     state.examLogs.unshift(logEntry);

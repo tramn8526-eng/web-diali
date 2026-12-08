@@ -12437,51 +12437,74 @@
   function populateLiveMonitorFilters() {
     Store.reloadFromStorage();
     const st = Store.getState();
-    const exams = st.customExams || [];
     const examSel = $('#lmExamSelect');
     if (examSel) {
+      const normTitle = (t) => stripAccents(String(t || '')).trim().toLowerCase();
+      const delAssignSet = new Set(st.deletedAssignmentIds || []);
+      const delExamSet = new Set(st.deletedExamIds || []);
+      const clearedAt = Number(st.liveMonitorClearedAt || 0);
+      const nowMs = Date.now();
       const seenKeys = new Set(['all']);
-      const opts = [{ key: 'all', title: 'Tất cả bài kiểm tra / đề thi (Đang diễn ra)', totalQ: 28 }];
-      exams.forEach((ex) => {
-        const k = 'custom-exam-' + ex.id;
-        if (!seenKeys.has(k)) {
-          seenKeys.add(k);
-          opts.push({
-            key: k,
-            title: ex.title,
-            totalQ: (ex.part1 || []).length + (ex.part2 || []).length + (ex.part3 || []).length
-          });
-        }
-      });
-      // Đưa thêm toàn bộ nhiệm vụ / bài kiểm tra cô đã giao
+      const seenTitles = new Set();
+      const openOpts = [];
+
+      // 1. CHỈ liệt kê các bài kiểm tra ĐANG MỞ (không hiện bài đã xóa, đã đóng hết hạn, hay Bài học lý thuyết)
       (st.assignments || []).forEach((as) => {
+        if (!as || !as.id || delAssignSet.has(as.id)) return;
+        if (as.itemCategory === 'lesson' || as.type === 'ly-thuyet') return;
+        const win = getAssignmentWindowStatus(as);
+        if (win.state !== 'open') return;
         const k = 'assign-' + as.id;
-        if (!seenKeys.has(k)) {
-          seenKeys.add(k);
-          opts.push({
-            key: k,
-            title: as.title,
-            totalQ: 28
-          });
-        }
+        const nt = normTitle(as.title);
+        if (seenKeys.has(k) || (nt && seenTitles.has(nt))) return;
+        seenKeys.add(k);
+        if (nt) seenTitles.add(nt);
+        openOpts.push({
+          key: k,
+          title: as.title,
+          totalQ: as.matrixSnapshot ? calcMatrixTotals(as.matrixSnapshot.rows).totalQ : 28
+        });
       });
-      // Đưa thêm các đề đang có học sinh thi trực tiếp hoặc vừa nộp (cục bộ + Cloud/API)
+
+      // 2. Bổ sung đề đang có học sinh LÀM TRỰC TIẾP ngay lúc này (chưa bị xóa, chưa quá hạn 2 giờ, sau mốc Dọn phiên cũ)
       const cloudLiveRows = window.GeoLiveCloud && window.GeoLiveCloud.getCachedRows ? window.GeoLiveCloud.getCachedRows() : [];
-      [...(st.liveSessions || []), ...(st.examLogs || []), ...cloudLiveRows].forEach((row) => {
-        const ek = row && (row.examKey || row.exam_key);
-        const et = row && (row.examTitle || row.exam_title);
-        const tc = row && (row.totalCount || row.total_count);
-        if (ek && !seenKeys.has(ek)) {
-          seenKeys.add(ek);
-          opts.push({
-            key: ek,
-            title: et || ek,
-            totalQ: tc || 28
-          });
-        }
+      [...(st.liveSessions || []), ...cloudLiveRows].forEach((row) => {
+        if (!row) return;
+        const isWorking = (row.status || 'in_progress') === 'in_progress';
+        if (!isWorking) return;
+        const updMs = row.updated_at ? Date.parse(row.updated_at) : Number(row.lastActiveAt || row.startedAt || 0);
+        if (clearedAt && updMs && updMs < clearedAt) return;
+        if (updMs && nowMs - updMs > 2 * 3600 * 1000) return;
+        const ek = String(row.examKey || row.exam_key || '');
+        const et = String(row.examTitle || row.exam_title || '');
+        if (!ek) return;
+        if (ek.startsWith('assign-') && delAssignSet.has(ek.slice(7))) return;
+        if (ek.startsWith('custom-exam-') && delExamSet.has(ek.slice(12))) return;
+        if (ek === 'mock-18-4-6' && delExamSet.has('__builtin_mock__')) return;
+        const nt = normTitle(et || ek);
+        if (seenKeys.has(ek) || (nt && seenTitles.has(nt))) return;
+        seenKeys.add(ek);
+        if (nt) seenTitles.add(nt);
+        openOpts.push({
+          key: ek,
+          title: et || ek,
+          totalQ: Number(row.totalCount || row.total_count || 28)
+        });
       });
+
+      const opts = [
+        {
+          key: 'all',
+          title: openOpts.length
+            ? `Tất cả bài kiểm tra đang mở (${openOpts.length} bài)`
+            : 'Chưa có bài kiểm tra nào đang mở',
+          totalQ: 28
+        },
+        ...openOpts
+      ];
+
       if (!lmState.examKey || !opts.some((o) => o.key === lmState.examKey)) {
-        lmState.examKey = 'all';
+        lmState.examKey = openOpts.length === 1 ? openOpts[0].key : 'all';
       }
       examSel.innerHTML = opts
         .map((o) => `<option value="${esc(o.key)}" ${o.key === lmState.examKey ? 'selected' : ''}>${esc(o.title)}</option>`)
@@ -12615,7 +12638,7 @@
     const simBtn = $('#lmSimToggleBtn');
     if (simBtn) {
       simBtn.classList.toggle('is-active', lmState.simMode);
-      simBtn.textContent = lmState.simMode ? '📡 Dữ liệu thực' : '👁️ Xem thử';
+      simBtn.textContent = lmState.simMode ? '🛑 Tắt mô phỏng' : '👁️ Xem thử';
     }
     const modeMeta = window.GeoLiveCloud && window.GeoLiveCloud.getModeMeta
       ? window.GeoLiveCloud.getModeMeta()
@@ -12628,7 +12651,16 @@
     }
     const offlineNotice = $('#lmOfflineNoticeBar');
     if (offlineNotice) {
-      if (!modeMeta.persistent && !lmState.simMode) {
+      if (lmState.simMode) {
+        offlineNotice.classList.remove('hidden');
+        offlineNotice.innerHTML = `
+          <span>🎭 <strong>Đang bật CHẾ ĐỘ XEM THỬ MÔ PHỎNG (28 học sinh giả lập):</strong> Các thẻ đang tự nhảy số để cô xem thử giao diện — <strong>không phải học sinh thật</strong>. Bấm nút bên phải để quay về dữ liệu thật của lớp.</span>
+          <button type="button" class="btn btn-danger-solid btn-sm" id="lmExitSimBannerBtn">🛑 Tắt mô phỏng — Xem dữ liệu thật</button>`;
+        $('#lmExitSimBannerBtn', offlineNotice)?.addEventListener('click', () => {
+          lmState.simMode = false;
+          renderLiveMonitorBoard();
+        });
+      } else if (!modeMeta.persistent) {
         offlineNotice.classList.remove('hidden');
         if (modeMeta.mode === 'vercel-memory') {
           offlineNotice.innerHTML = `
@@ -12754,14 +12786,18 @@
       const mergedWorkingMap = new Map();
       const mergedSubmittedMap = new Map();
 
+      const clearedAtCloud = Number(st.liveMonitorClearedAt || 0);
       cloudRows.forEach((cr) => {
+        const crUpdMs = cr && cr.updated_at ? Date.parse(cr.updated_at) : 0;
+        if (clearedAtCloud && crUpdMs && crUpdMs < clearedAtCloud) return;
+        if (cr.status !== 'submitted' && crUpdMs && nowTs - crUpdMs > 2 * 3600 * 1000) return;
         if (!matchesSelectedExam(cr.exam_key, cr.exam_title)) {
           if (cr.status !== 'submitted') otherExamsActiveCount++;
           return;
         }
         const key = cr.student_id || cr.account_id;
         if (!key) return;
-        if (cr.status === 'submitted') {
+        if (cr.status === 'submitted' || cr.auto_locked || cr.has_submitted) {
           if (!mergedSubmittedMap.has(key)) {
             mergedSubmittedMap.set(key, {
               studentId: cr.student_id,
@@ -12771,7 +12807,7 @@
               examKey: cr.exam_key || '',
               examTitle: cr.exam_title || activeTitle,
               elapsedSec: Number(cr.elapsed_sec || 60),
-              score: Number(cr.live_score || 0),
+              score: Number(Math.max(Number(cr.live_score || 0), Number(cr.best_submitted_score || 0)).toFixed(2)),
               violationCount: Number(cr.violation_count || 0),
               deviceInfo: cr.device_info || '',
               time: cr.updated_at ? new Date(cr.updated_at).toTimeString().slice(0, 5) : '',
@@ -12802,8 +12838,12 @@
         }
       });
 
+      const clearedAt = Number(st.liveMonitorClearedAt || 0);
       const rawLive = (st.liveSessions || []).filter((s) => {
         if (s.status !== 'in_progress') return false;
+        const ts = Number(s.lastActiveAt || s.startedAt || 0);
+        if (clearedAt && ts && ts < clearedAt) return false;
+        if (ts && nowTs - ts > 2 * 3600 * 1000) return false;
         if (!matchesSelectedExam(s.examKey, s.examTitle)) {
           otherExamsActiveCount++;
           return false;
@@ -12837,7 +12877,14 @@
       });
       workingRows = Array.from(mergedWorkingMap.values());
 
-      const rawLogs = (st.examLogs || []).filter((lg) => matchesSelectedExam(lg.examKey, lg.examTitle));
+      const rawLogs = (st.examLogs || []).filter((lg) => {
+        if (!matchesSelectedExam(lg.examKey, lg.examTitle)) return false;
+        if (clearedAt > 0) {
+          const logMs = Number(lg.createdAtMs || 0) || parseLocalDateTimeMs(lg.date, lg.time || '00:00');
+          if (!logMs || logMs < clearedAt) return false;
+        }
+        return true;
+      });
       rawLogs.forEach((lg) => {
         const key = lg.studentId || lg.accountId;
         if (!key || mergedSubmittedMap.has(key)) return;
@@ -15760,16 +15807,24 @@
     $('#lmExportExcelBtn')?.addEventListener('click', exportLiveMonitorExcel);
     $('#lmExportPdfBtn')?.addEventListener('click', openLiveMonitorPdfReport);
     $('#lmClearSessionsBtn')?.addEventListener('click', async () => {
-      if (!window.confirm('Cô muốn xóa toàn bộ các phiên ĐANG LÀM BÀI cũ trên bảng Giám sát để mở ca thi mới?\n(Điểm các bài đã nộp vẫn được giữ nguyên trong Sổ điểm.)')) {
+      if (!window.confirm('Cô muốn dọn sạch toàn bộ màn hình Giám sát (tắt mô phỏng & xóa hết phiên cũ trên cả máy cô và Cloud) để bắt đầu ca thi mới?\n\n(Điểm các bài đã nộp vẫn được giữ nguyên 100% trong Sổ điểm và File kết quả!)')) {
         return;
       }
+      // 1. Tắt ngay chế độ xem thử mô phỏng nếu đang bật
+      lmState.simMode = false;
+      // 2. Xóa sạch phiên cục bộ + đánh dấu mốc dọn để ẩn hết bài nộp cũ trên bảng Giám sát
       Store.clearAllLiveSessions();
+      const stClear = Store.getState();
+      stClear.liveMonitorClearedAt = Date.now();
+      Store.save();
+      // 3. Xóa sạch phiên trên máy chủ Cloud / Upstash Redis
       if (window.GeoLiveCloud && window.GeoLiveCloud.clearAllSessions) {
         await window.GeoLiveCloud.clearAllSessions();
       }
       lmState.lastSeenVioTotal = 0;
-      renderLiveMonitorBoard();
-      toast('🧹 Đã dọn sạch phiên cũ! Phòng thi sẵn sàng cho ca thi mới.', 'success');
+      populateLiveMonitorFilters();
+      renderLiveMonitorBoard(true);
+      toast('🧹 Đã dọn sạch toàn bộ màn hình Giám sát về 0! (Điểm trong Sổ điểm vẫn được giữ nguyên 100%.)', 'success');
     });
 
     // Nhận lệnh Giám thị trực tiếp trên thiết bị Học sinh (Nhắc nhở / Buộc nộp bài)

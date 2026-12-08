@@ -459,6 +459,7 @@ window.GeoLiveCloud = (function () {
 
   async function clearAllSessions() {
     cachedRows = [];
+    lastFetchTs = 0;
     const cfg = getConfig();
     if (cfg.url && cfg.key) {
       try {
@@ -468,6 +469,9 @@ window.GeoLiveCloud = (function () {
         });
       } catch (_) {}
       return true;
+    }
+    if (vercelApiState === 'unknown') {
+      await probeVercelApi();
     }
     if (vercelApiState === 'available') {
       try {
