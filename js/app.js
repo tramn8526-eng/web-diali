@@ -3067,7 +3067,7 @@
             <span class="sci-count-pill">${totalCount} đề</span>
           </div>
           <div class="exam-status-legend">
-            ${isTeacher ? '<button type="button" class="btn btn-outline btn-sm" id="fullExamGotoUploadBtn">⬆️ Tải đề Word</button>' : ''}
+            ${isTeacher ? '<button type="button" class="btn btn-outline btn-sm" id="fullExamGotoUploadBtn">⬆️ Tải đề Word</button>' : '<button type="button" class="btn btn-outline btn-sm" id="fullExamSyncCloudBtn" title="Cập nhật danh sách đề mới nhất từ Giáo viên">🔄 Đồng bộ đề mới</button>'}
             <span class="exam-legend-pill is-todo">● Chưa làm</span>
             <span class="exam-legend-pill is-done">✓ Đã làm</span>
           </div>
@@ -3108,6 +3108,9 @@
     $('#fullExamGotoUploadBtn', wrap)?.addEventListener('click', () => {
       ui.teacherSub = 'upload-exam';
       navigate('giao-vien');
+    });
+    $('#fullExamSyncCloudBtn', wrap)?.addEventListener('click', () => {
+      if (typeof syncStudentFromTeacherCloud === 'function') syncStudentFromTeacherCloud(true);
     });
     $$('[data-pick-full-exam]', wrap).forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -14230,11 +14233,7 @@
     });
     $('[data-strip-sync-now]', strip)?.addEventListener('click', async () => {
       Store.reloadFromStorage();
-      await Store.syncPublishedData();
-      await Store.pullCloudSchoolData(true);
-      renderHeader();
-      renderCurrentView();
-      toast('🔄 Đã kiểm tra và đồng bộ bài giao mới nhất từ cô Trâm!', 'success');
+      await syncStudentFromTeacherCloud(true);
     });
   }
 
@@ -15911,8 +15910,48 @@
         'success'
       );
     };
-    $('#publishWebDataBtn')?.addEventListener('click', exportPublishedWebData);
-    $('#publishWebDataCardBtn')?.addEventListener('click', exportPublishedWebData);
+    $('#teacherSyncCloudNowBtn')?.addEventListener('click', async () => {
+      const btn = $('#teacherSyncCloudNowBtn');
+      const oldTxt = btn ? btn.textContent : '';
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '⏳ Đang đồng bộ...';
+      }
+      try {
+        const pushed = await Store.pushCloudSchoolData();
+        if (typeof syncCloudSubmissionsToTeacher === 'function') {
+          await syncCloudSubmissionsToTeacher(false, false);
+        }
+        const stNow = Store.getState();
+        const exCnt = (stNow.customExams || []).length;
+        const asCnt = (stNow.assignments || []).length;
+        const lesCnt = (stNow.customLessons || []).length;
+        renderHeader();
+        renderTeacher();
+        toast(
+          pushed
+            ? `✅ Đã đồng bộ 2 chiều GV ↔ HS thành công! Hiện có ${asCnt} bài giao · ${exCnt} đề luyện tập · ${lesCnt} bài học (các đề cô đã xóa sẽ tự biến mất trên máy HS).`
+            : '⚠️ Chưa nối được Cloud — cô kiểm tra lại kết nối mạng rồi bấm lại nhé.',
+          pushed ? 'success' : 'warn'
+        );
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = oldTxt || '🔄 Đồng bộ GV ↔ HS';
+        }
+      }
+    });
+    $('#studentSyncRoomBtn')?.addEventListener('click', () => {
+      syncStudentFromTeacherCloud(true);
+    });
+    $('#publishWebDataBtn')?.addEventListener('click', async () => {
+      await Store.pushCloudSchoolData();
+      exportPublishedWebData();
+    });
+    $('#publishWebDataCardBtn')?.addEventListener('click', async () => {
+      await Store.pushCloudSchoolData();
+      exportPublishedWebData();
+    });
 
     $('#exportJsonBtn').addEventListener('click', () => {
       const blob = new Blob([JSON.stringify(Store.getState(), null, 2)], { type: 'application/json' });
@@ -16312,6 +16351,77 @@
     });
   }
 
+  async function syncStudentFromTeacherCloud(showToast = true) {
+    const btn = $('#studentSyncRoomBtn');
+    const oldTxt = btn ? btn.textContent : '';
+    if (btn && showToast) {
+      btn.disabled = true;
+      btn.textContent = '⏳ Đang đồng bộ...';
+    }
+    try {
+      const cr = await Store.pullCloudSchoolData(true);
+      const stNow = Store.getState();
+      const delExSet = new Set(stNow.deletedExamIds || []);
+      const delAsSet = new Set(stNow.deletedAssignmentIds || []);
+      const liveExamIds = new Set((stNow.customExams || []).map((x) => x.id));
+      const liveAsIds = new Set((stNow.assignments || []).map((x) => x.id));
+      let clearedActive = false;
+
+      if (ui.activeAssignmentId && (delAsSet.has(ui.activeAssignmentId) || !liveAsIds.has(ui.activeAssignmentId))) {
+        stopMcqTimer();
+        ui.activeAssignmentId = null;
+        ui.activeCustomExam = null;
+        ui.mcqList = [];
+        ui.mockTfList = [];
+        ui.mockSaList = [];
+        clearedActive = true;
+      } else if (
+        ui.activeCustomExam &&
+        !ui.activeAssignmentId &&
+        !String(ui.activeCustomExam.id || '').startsWith('arch-') &&
+        (delExSet.has(ui.activeCustomExam.id) || !liveExamIds.has(ui.activeCustomExam.id))
+      ) {
+        stopMcqTimer();
+        ui.activeCustomExam = null;
+        ui.mcqList = [];
+        ui.mockTfList = [];
+        ui.mockSaList = [];
+        clearedActive = true;
+      } else if (ui.isFullMock && !ui.activeCustomExam && !ui.activeAssignmentId && delExSet.has('__builtin_mock__')) {
+        stopMcqTimer();
+        ui.isFullMock = false;
+        ui.mcqList = [];
+        clearedActive = true;
+      }
+
+      renderHeader();
+      renderStudentAssignedExamsStrip();
+      renderStudentAssignedExamsStrip('#homeAssignedExamsCard');
+      renderFullExamSelector();
+      renderTeacherExamsBanner();
+      if (ui.route === 'de-thi') renderFullExamPage();
+      else renderCurrentView();
+
+      if (showToast) {
+        const curStu = Store.getCurrentStudent();
+        const myAsCnt = curStu ? (stNow.assignments || []).filter((a) => Store.assignmentAppliesToStudent(a, curStu)).length : 0;
+        const exCnt = (stNow.customExams || []).length;
+        toast(
+          cr && cr.synced
+            ? `✅ Đã đồng bộ mới nhất từ Giáo viên: ${myAsCnt} bài giao · ${exCnt} đề luyện tập${clearedActive ? ' (đã gỡ đề cô vừa xóa)' : ''}!`
+            : `✅ Danh sách hiện đã mới nhất (${myAsCnt} bài giao · ${exCnt} đề luyện tập).`,
+          'success'
+        );
+      }
+      return Boolean(cr && cr.synced);
+    } finally {
+      if (btn && showToast) {
+        btn.disabled = false;
+        btn.textContent = oldTxt || '🔄 Đồng bộ từ GV';
+      }
+    }
+  }
+
   function init() {
     bindGlobalEvents();
     populateMcqTopics();
@@ -16349,15 +16459,35 @@
         }
         return;
       }
-      if (ui.mcqMode === 'exam' && !ui.mcqSubmitted && ui.examLockEngaged) return;
+      const hasTypedAnswers =
+        Object.keys(ui.mcqAnswers || {}).length > 0 ||
+        Object.keys(ui.mockTfAnswers || {}).length > 0 ||
+        Object.keys(ui.mockSaAnswers || {}).length > 0;
+      if (ui.mcqMode === 'exam' && !ui.mcqSubmitted && ui.examLockEngaged && hasTypedAnswers) return;
       const cloudRes = await Store.pullCloudSchoolData(false);
       if (cloudRes && cloudRes.synced) {
-        const delSet = new Set(Store.getState().deletedExamIds || []);
-        if (ui.activeCustomExam && delSet.has(ui.activeCustomExam.id)) {
+        const stAfter = Store.getState();
+        const delSet = new Set(stAfter.deletedExamIds || []);
+        const delAsSet = new Set(stAfter.deletedAssignmentIds || []);
+        const liveExIds = new Set((stAfter.customExams || []).map((x) => x.id));
+        const liveAsIds = new Set((stAfter.assignments || []).map((x) => x.id));
+        if (ui.activeAssignmentId && (delAsSet.has(ui.activeAssignmentId) || !liveAsIds.has(ui.activeAssignmentId))) {
+          stopMcqTimer();
+          ui.activeAssignmentId = null;
+          ui.activeCustomExam = null;
+          ui.mcqList = [];
+        } else if (
+          ui.activeCustomExam &&
+          !ui.activeAssignmentId &&
+          !String(ui.activeCustomExam.id || '').startsWith('arch-') &&
+          (delSet.has(ui.activeCustomExam.id) || !liveExIds.has(ui.activeCustomExam.id))
+        ) {
+          stopMcqTimer();
           ui.activeCustomExam = null;
           ui.mcqList = [];
         }
-        if (ui.isFullMock && !ui.activeCustomExam && delSet.has('__builtin_mock__')) {
+        if (ui.isFullMock && !ui.activeCustomExam && !ui.activeAssignmentId && delSet.has('__builtin_mock__')) {
+          stopMcqTimer();
           ui.isFullMock = false;
           ui.mcqList = [];
         }

@@ -1681,7 +1681,12 @@ window.SchoolStore = (function () {
         (Array.isArray(pub.customSaBank) && pub.customSaBank.length > 0) ||
         (Array.isArray(pub.customMatrices) && pub.customMatrices.length > 0);
 
-      if (!hasStudents && !hasLessons && !hasExams && !hasClasses && !hasAssignments && !hasDeletes && !hasBanks) {
+      const isCloudSrc = loadedFrom.includes('Cloud') || loadedFrom.includes('Live API');
+      const hasCloudAuthoritative =
+        isCloudSrc &&
+        (Array.isArray(pub.customExams) || Array.isArray(pub.assignments) || Array.isArray(pub.customLessons));
+
+      if (!hasStudents && !hasLessons && !hasExams && !hasClasses && !hasAssignments && !hasDeletes && !hasBanks && !hasCloudAuthoritative) {
         return { synced: false, count: 0, loadedFrom: '' };
       }
 
@@ -1791,9 +1796,13 @@ window.SchoolStore = (function () {
         state.deletedAssignmentIds = Array.from(new Set([...(state.deletedAssignmentIds || []), ...pub.deletedAssignmentIds]));
       }
 
-      // 3b. Gộp Bài Lý thuyết Word đã tải lên (bỏ qua bài GV đã chủ động xóa)
+      // 3b. Gộp Bài Lý thuyết Word đã tải lên (trên máy HS lấy danh sách chuẩn từ Cloud GV để xóa đề/bài đồng bộ 100%)
+      const isCloudAuthoritativeForStudent =
+        (loadedFrom.includes('Cloud') || loadedFrom.includes('Live API')) && state.role !== 'teacher';
       const delL = new Set(state.deletedLessonIds || []);
-      if (hasLessons) {
+      if (isCloudAuthoritativeForStudent && Array.isArray(pub.customLessons)) {
+        state.customLessons = pub.customLessons.filter((l) => l && !delL.has(l.id));
+      } else if (hasLessons) {
         const localMap = new Map((state.customLessons || []).filter((l) => !delL.has(l.id)).map((l) => [l.id, l]));
         pub.customLessons.forEach((l) => {
           if (l && !delL.has(l.id)) localMap.set(l.id, l);
@@ -1803,9 +1812,11 @@ window.SchoolStore = (function () {
         state.customLessons = (state.customLessons || []).filter((l) => !delL.has(l.id));
       }
 
-      // 4. Gộp Đề thi Word 18-4-6 & Ngân hàng câu hỏi / Ma trận đã tải lên (bỏ qua đề GV đã chủ động xóa)
+      // 4. Đồng bộ Đề thi Word 18-4-6 & Ngân hàng câu hỏi / Ma trận (trên máy HS đồng bộ chuẩn xác 100% theo Cloud GV, kể cả khi GV xóa hết về 0 đề!)
       const delE = new Set(state.deletedExamIds || []);
-      if (hasExams) {
+      if (isCloudAuthoritativeForStudent && Array.isArray(pub.customExams)) {
+        state.customExams = pub.customExams.filter((e) => e && !delE.has(e.id));
+      } else if (hasExams) {
         const localEx = new Map((state.customExams || []).filter((e) => !delE.has(e.id)).map((e) => [e.id, e]));
         pub.customExams.forEach((e) => {
           if (e && !delE.has(e.id)) localEx.set(e.id, e);
@@ -1822,9 +1833,24 @@ window.SchoolStore = (function () {
         }
       });
 
-      // 5. Gộp Bài tập giáo viên giao (bảo toàn lịch sử làm bài của học sinh + cập nhật mới nhất của GV như Mở đáp án / Xóa bài)
+      // 5. Đồng bộ Bài giao (trên máy HS chỉ giữ các bài đang tồn tại trên Cloud GV, bảo toàn lịch sử làm bài của HS cho bài còn mở)
       const delA = new Set(state.deletedAssignmentIds || []);
-      if (hasAssignments) {
+      if (isCloudAuthoritativeForStudent && Array.isArray(pub.assignments)) {
+        const prevMap = new Map((state.assignments || []).filter(Boolean).map((a) => [a.id, a]));
+        state.assignments = pub.assignments
+          .filter((rawA) => rawA && !delA.has(rawA.id))
+          .map((rawA) => {
+            const a = Object.assign({}, rawA);
+            const prev = prevMap.get(a.id);
+            if (prev) {
+              a.completedBy = Array.from(new Set([...(a.completedBy || []), ...(prev.completedBy || [])]));
+              a.attemptsByStudent = Object.assign({}, a.attemptsByStudent || {}, prev.attemptsByStudent || {});
+              a.scoresByStudent = Object.assign({}, a.scoresByStudent || {}, prev.scoresByStudent || {});
+              a.submissionsByStudent = Object.assign({}, a.submissionsByStudent || {}, prev.submissionsByStudent || {});
+            }
+            return a;
+          });
+      } else if (hasAssignments) {
         const localAs = new Map((state.assignments || []).filter((a) => a && !delA.has(a.id)).map((a) => [a.id, a]));
         pub.assignments.forEach((rawA) => {
           if (!rawA || delA.has(rawA.id)) return;
