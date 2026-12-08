@@ -2999,16 +2999,25 @@
     const mockHidden = deletedIds.has('__builtin_mock__');
     const activeId = ui.activeCustomExam ? ui.activeCustomExam.id : ui.isFullMock ? '__builtin_mock__' : '';
 
+    // Khi không còn đề tự tải và đã ẩn đề mẫu -> ẩn thanh danh sách để tránh lặp khung trống
+    if (!exams.length && mockHidden) {
+      wrap.innerHTML = '';
+      return;
+    }
+
     const mockDoneInfo = getStudentExamDoneInfo({ id: '__builtin_mock__', title: 'Đề thi thử TN THPT chuẩn 18–4–6 (35 phút)' });
     const mockIsDone = Boolean(mockDoneInfo);
+    const totalCount = exams.length + (!exams.length && !mockHidden ? 1 : 0);
 
     wrap.innerHTML = `
-      <div class="teacher-exams-banner full-exam-selector-card">
+      <div class="teacher-exams-banner full-exam-selector-card sci-exam-bar">
         <div class="teacher-exams-head">
-          <strong>📚 Danh sách Đề thi trọn bộ 3 phần (${exams.length ? exams.length + ' đề giáo viên đăng' : mockHidden ? '0 đề mẫu' : 'Đề thi thử chuẩn 18–4–6'}):</strong>
+          <div class="sci-sec-title-row">
+            <strong>📂 Đề thi luyện tập</strong>
+            <span class="sci-count-pill">${totalCount} đề</span>
+          </div>
           <div class="exam-status-legend">
-            ${isTeacher ? '<button type="button" class="btn btn-outline btn-sm" id="fullExamGotoUploadBtn">⬆️ Upload đề Word mới</button>' : ''}
-            ${isTeacher && mockHidden && !exams.length ? '<button type="button" class="btn btn-outline btn-sm" id="restoreBuiltinMockBtn">↺ Khôi phục đề mẫu</button>' : ''}
+            ${isTeacher ? '<button type="button" class="btn btn-outline btn-sm" id="fullExamGotoUploadBtn">⬆️ Tải đề Word</button>' : ''}
             <span class="exam-legend-pill is-todo">● Chưa làm</span>
             <span class="exam-legend-pill is-done">✓ Đã làm</span>
           </div>
@@ -3020,15 +3029,15 @@
               const isDone = Boolean(doneInfo);
               const isActive = activeId === ex.id;
               const statusTag = isDone
-                ? `<span class="exam-chip-badge is-done">✓ Đã làm · ${doneInfo.bestScore}đ</span>`
+                ? `<span class="exam-chip-badge is-done">✓ ${doneInfo.bestScore}đ</span>`
                 : `<span class="exam-chip-badge is-todo">Chưa làm</span>`;
               return `
               <span class="exam-chip-group">
                 <button class="btn btn-sm exam-chip-btn ${isDone ? 'exam-chip-done' : 'exam-chip-todo'} ${isActive ? 'is-selected-exam' : ''}" data-pick-full-exam="${esc(ex.id)}" type="button">
-                  <span>${isDone ? '✅' : '📝'} ${esc(ex.title)} (Địa ${esc(ex.grade)} · ${ex.part1.length}-${ex.part2.length}-${ex.part3.length})</span>
+                  <span>${esc(ex.title)} · Địa ${esc(ex.grade)}</span>
                   ${statusTag}
                 </button>
-                ${isTeacher ? `<button type="button" class="exam-chip-del-btn" data-full-del-exam="${esc(ex.id)}" data-full-del-title="${esc(ex.title)}" title="Xóa đề này để upload lại đề khác">🗑️ Xóa</button>` : ''}
+                ${isTeacher ? `<button type="button" class="exam-chip-del-btn" data-full-del-exam="${esc(ex.id)}" data-full-del-title="${esc(ex.title)}" title="Xóa đề này">Xóa</button>` : ''}
               </span>`;
             })
             .join('')}
@@ -3036,18 +3045,12 @@
             !exams.length && !mockHidden
               ? `<span class="exam-chip-group">
                   <button class="btn btn-sm exam-chip-btn ${mockIsDone ? 'exam-chip-done' : 'exam-chip-todo'} ${activeId === '__builtin_mock__' ? 'is-selected-exam' : ''}" data-pick-full-exam="__builtin_mock__" type="button">
-                    <span>${mockIsDone ? '✅' : '🎯'} Đề thi thử TN THPT chuẩn Bộ GD (18-4-6)</span>
-                    ${mockIsDone ? `<span class="exam-chip-badge is-done">✓ Đã làm · ${mockDoneInfo.bestScore}đ</span>` : '<span class="exam-chip-badge is-todo">Chưa làm</span>'}
+                    <span>Đề thi thử chuẩn TN THPT (18–4–6)</span>
+                    ${mockIsDone ? `<span class="exam-chip-badge is-done">✓ ${mockDoneInfo.bestScore}đ</span>` : '<span class="exam-chip-badge is-todo">Chưa làm</span>'}
                   </button>
-                  ${isTeacher ? '<button type="button" class="exam-chip-del-btn" data-del-builtin-mock="1" title="Xóa đề mẫu này khỏi danh sách">🗑️ Xóa</button>' : ''}
+                  ${isTeacher ? '<button type="button" class="exam-chip-del-btn" data-del-builtin-mock="1" title="Xóa đề mẫu này">Xóa</button>' : ''}
                 </span>`
-              : !exams.length && mockHidden
-                ? `<div class="muted small" style="padding:4px 2px;">${
-                    isTeacher
-                      ? 'Đã xóa đề mẫu mặc định. Cô bấm <strong>⬆️ Upload đề Word mới</strong> để tải đề của cô lên, hoặc bấm <strong>↺ Khôi phục đề mẫu</strong>.'
-                      : 'Hiện chưa có đề thi nào trong danh sách. Các em chờ cô Trâm tải đề mới lên nhé!'
-                  }</div>`
-                : ''
+              : ''
           }
         </div>
       </div>`;
@@ -3055,11 +3058,6 @@
     $('#fullExamGotoUploadBtn', wrap)?.addEventListener('click', () => {
       ui.teacherSub = 'upload-exam';
       navigate('giao-vien');
-    });
-    $('#restoreBuiltinMockBtn', wrap)?.addEventListener('click', () => {
-      Store.restoreDeletedExamIds(['__builtin_mock__']);
-      toast('↺ Đã khôi phục Đề thi thử TN THPT chuẩn Bộ GD (18-4-6)!', 'success');
-      renderFullExamPage();
     });
     $$('[data-pick-full-exam]', wrap).forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -3082,7 +3080,7 @@
     $$('[data-del-builtin-mock]', wrap).forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        handleDeleteBuiltinExam('__builtin_mock__', 'Đề thi thử TN THPT chuẩn Bộ GD (18-4-6)');
+        handleDeleteBuiltinExam('__builtin_mock__', 'Đề thi thử chuẩn TN THPT (18–4–6)');
       });
     });
   }
@@ -3090,6 +3088,7 @@
   function renderFullExamPage() {
     renderStudentAssignedExamsStrip();
     const st = Store.getState();
+    const isTeacher = st.role === 'teacher';
     const exams = st.customExams || [];
     const deletedIds = new Set(st.deletedExamIds || []);
     const mockHidden = deletedIds.has('__builtin_mock__');
@@ -3117,15 +3116,34 @@
       } else {
         const ws = $('#fullExamWorkspace');
         if (ws) {
+          const restorableIds = ['arch-2025-mh', 'arch-2024-tn', 'arch-chuyende-tn', 'arch-chuyende-kt', '__builtin_mock__'].filter((id) => deletedIds.has(id));
           ws.innerHTML = `
-            <div class="card" style="padding:28px 20px;text-align:center;">
-              <h3 style="margin:0 0 8px;">📝 Chưa có đề thi đang mở</h3>
-              <p class="muted small" style="margin:0 0 14px;">${
-                st.role === 'teacher'
-                  ? 'Cô đã xóa đề mẫu mặc định. Hãy bấm <strong>⬆️ Upload đề Word mới</strong> hoặc chọn một đề trong Kho đề thi phía trên.'
-                  : 'Cô Trâm đang cập nhật đề thi mới. Các em có thể chọn đề ở Kho đề thi phía trên hoặc chờ nhiệm vụ mới.'
+            <div class="card sci-empty-exam-card">
+              <div class="sci-empty-exam-icon" aria-hidden="true">📝</div>
+              <h3>Chưa có đề luyện tập mở sẵn</h3>
+              <p class="muted small">${
+                isTeacher
+                  ? 'Tải đề thi Word (.docx) mới hoặc khôi phục bộ đề mẫu.'
+                  : 'Chọn bài kiểm tra được giao ở phía trên để bắt đầu làm bài.'
               }</p>
+              ${
+                isTeacher
+                  ? `<div class="btn-row" style="justify-content:center;margin-top:12px;">
+                      <button type="button" class="btn btn-primary btn-sm" id="emptyUploadWordExamBtn">⬆️ Tải đề Word (.docx)</button>
+                      ${restorableIds.length ? '<button type="button" class="btn btn-outline btn-sm" id="emptyRestoreAllExamsBtn">↺ Khôi phục đề mẫu</button>' : ''}
+                    </div>`
+                  : ''
+              }
             </div>`;
+          $('#emptyUploadWordExamBtn', ws)?.addEventListener('click', () => {
+            ui.teacherSub = 'upload-exam';
+            navigate('giao-vien');
+          });
+          $('#emptyRestoreAllExamsBtn', ws)?.addEventListener('click', () => {
+            Store.restoreDeletedExamIds(restorableIds);
+            toast('↺ Đã khôi phục bộ đề mẫu!', 'success');
+            renderFullExamPage();
+          });
         }
       }
     } else {
@@ -11080,7 +11098,7 @@
     const presets = allPresets.filter((p) => !deletedIds.has(p.id));
     const hiddenArchiveIds = allPresets.filter((p) => deletedIds.has(p.id)).map((p) => p.id);
 
-    if (!presets.length && !isTeacher) {
+    if (!presets.length) {
       el.classList.add('hidden');
       el.innerHTML = '';
       return;
@@ -11088,45 +11106,39 @@
     el.classList.remove('hidden');
 
     el.innerHTML = `
-      <div class="card-head wrap-head">
-        <div>
-          <span class="sa-flib-eyebrow">📚 KHO ĐỀ THI CÁC NĂM &amp; ĐỀ MINH HỌA</span>
-          <h3>Kho đề thi chuẩn cấu trúc 18–4–6 (Sẵn sàng thực chiến)</h3>
+      <div class="card-head wrap-head" style="margin-bottom:12px;">
+        <div class="sci-sec-title-row">
+          <h3 style="margin:0;">📚 Kho đề thi chuẩn</h3>
+          <span class="sci-count-pill">${presets.length} đề</span>
         </div>
         ${
           isTeacher
             ? `<div class="btn-row">
-                ${hiddenArchiveIds.length ? `<button type="button" class="btn btn-outline btn-sm" id="archRestorePresetsBtn">↺ Khôi phục (${hiddenArchiveIds.length} đề mẫu)</button>` : ''}
-                <button type="button" class="btn btn-outline btn-sm" id="archUploadWordExamBtn">⬆️ Tải thêm Đề thi Word (.docx)</button>
+                ${hiddenArchiveIds.length ? `<button type="button" class="btn btn-outline btn-sm" id="archRestorePresetsBtn">↺ Khôi phục (${hiddenArchiveIds.length})</button>` : ''}
+                <button type="button" class="btn btn-outline btn-sm" id="archUploadWordExamBtn">⬆️ Tải đề Word</button>
               </div>`
-            : `<span class="pill-soft grade-pill-10">${presets.length} bộ đề luyện + Đề cô Trâm giao</span>`
+            : ''
         }
       </div>
-      ${
-        presets.length
-          ? `<div class="past-exams-grid">
-              ${presets
-                .map(
-                  (p) => `
-                  <article class="past-exam-tile ${p.tone}">
-                    <div class="pe-top">
-                      <span class="pe-year">${esc(p.year)}</span>
-                      <span class="pill-soft grade-pill-11">${esc(p.tag)}</span>
-                    </div>
-                    <h4>${esc(p.title)}</h4>
-                    <p class="small muted">${esc(p.desc)}</p>
-                    <div class="pe-actions">
-                      <button type="button" class="btn btn-primary btn-sm pe-launch-btn" data-launch-archive="${esc(p.id)}">🚀 Làm đề ngay (35p)</button>
-                      ${isTeacher ? `<button type="button" class="btn btn-sm pe-del-btn" data-del-archive="${esc(p.id)}" data-del-archive-title="${esc(p.title)}" title="Xóa đề này khỏi Kho đề thi">🗑️ Xóa</button>` : ''}
-                    </div>
-                  </article>`
-                )
-                .join('')}
-            </div>`
-          : `<div class="muted small" style="padding:14px 12px;background:#f8fafc;border:1.5px dashed #cbd5e1;border-radius:12px;text-align:center;">
-              Đã xóa toàn bộ ${allPresets.length} đề mẫu trong Kho đề thi các năm. Cô có thể bấm <strong>⬆️ Tải thêm Đề thi Word (.docx)</strong> hoặc <strong>↺ Khôi phục (${hiddenArchiveIds.length} đề mẫu)</strong> bất cứ lúc nào.
-            </div>`
-      }`;
+      <div class="past-exams-grid">
+        ${presets
+          .map(
+            (p) => `
+            <article class="past-exam-tile ${p.tone}">
+              <div class="pe-top">
+                <span class="pe-year">${esc(p.year)}</span>
+                <span class="pill-soft grade-pill-11">${esc(p.tag)}</span>
+              </div>
+              <h4>${esc(p.title)}</h4>
+              <p class="small muted">${esc(p.desc)}</p>
+              <div class="pe-actions">
+                <button type="button" class="btn btn-primary btn-sm pe-launch-btn" data-launch-archive="${esc(p.id)}">Làm bài (35p)</button>
+                ${isTeacher ? `<button type="button" class="btn btn-sm pe-del-btn" data-del-archive="${esc(p.id)}" data-del-archive-title="${esc(p.title)}" title="Xóa đề này">Xóa</button>` : ''}
+              </div>
+            </article>`
+          )
+          .join('')}
+      </div>`;
 
     $$('[data-launch-archive]', el).forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -13268,14 +13280,11 @@
     strip.classList.remove('hidden');
     strip.innerHTML = `
       <div class="card-head wrap-head" style="margin-bottom:10px;">
-        <div>
-          <span class="sa-flib-eyebrow">📌 BÀI KIỂM TRA &amp; ĐỀ THI CÔ TRÂM GIAO</span>
-          <h3 style="margin:3px 0 0;">Nhiệm vụ của Lớp ${esc(cur.className)} (${assigned.length} bài)</h3>
+        <div class="sci-sec-title-row">
+          <h3 style="margin:0;">📌 Bài kiểm tra được giao</h3>
+          <span class="sci-count-pill">Lớp ${esc(cur.className)} · ${assigned.length} bài</span>
         </div>
-        <div class="btn-row">
-          <span class="pill-soft grade-pill-10">Đồng bộ tự động từ GV</span>
-          <button type="button" class="btn btn-outline btn-sm" data-strip-sync-now="1" title="Kiểm tra bài giao mới nhất từ cô Trâm">🔄 Cập nhật mới</button>
-        </div>
+        <button type="button" class="btn btn-outline btn-sm" data-strip-sync-now="1" title="Cập nhật danh sách bài giao">🔄 Cập nhật</button>
       </div>
       <div class="assigned-strip-list">
         ${assigned
@@ -13285,31 +13294,35 @@
             const usedAtt = Number((as.attemptsByStudent && as.attemptsByStudent[cur.id]) || (sub ? 1 : 0));
             const maxAtt = Number(as.maxAttempts || 0);
             const outOfAtt = maxAtt > 0 && usedAtt >= maxAtt;
+            const timeMeta =
+              win.state === 'upcoming'
+                ? `Mở: <strong>${formatDateVN(as.startDate || as.createdAt)} ${esc(as.startTime || '07:00')}</strong>`
+                : `Hạn nộp: <strong>${formatDateVN(as.deadline)} ${esc(as.deadlineTime || '23:59')}</strong>`;
             return `
               <div class="assigned-strip-item ${ui.activeAssignmentId === as.id ? 'is-active' : ''}">
                 <div>
                   <strong>${esc(as.title)}</strong>
                   <div class="small muted">
-                    ${as.useMatrix ? '📐 Đề theo Ma trận' : typeLabel(as.type)}
-                    · ⏱️ <strong>${Number(as.durationMinutes || 35)} phút</strong>
-                    · Mở: <strong>${formatDateVN(as.startDate || as.createdAt)} ${esc(as.startTime || '07:00')}</strong> → Đóng: <strong>${formatDateVN(as.deadline)} ${esc(as.deadlineTime || '23:59')}</strong>
+                    ${as.useMatrix ? 'Đề ma trận' : typeLabel(as.type)}
+                    · <strong>${Number(as.durationMinutes || 35)} phút</strong>
+                    · ${timeMeta}
                     ${maxAtt > 0 ? ` · Lượt: <strong>${usedAtt}/${maxAtt}</strong>` : ''}
-                    ${as.enableAntiCheat ? ' · 🛡️ Giám sát 8 lớp' : ''}
-                    ${sub ? (as.revealAnswers ? ' · <strong style="color:#047857;">👁️ Đã công bố đáp án</strong>' : ' · <strong style="color:#b45309;">🔒 Đang khóa đáp án</strong>') : ''}
+                    ${as.enableAntiCheat ? ' · Có giám sát' : ''}
+                    ${sub ? (as.revealAnswers ? ' · <strong style="color:#047857;">Đã mở đáp án</strong>' : ' · <strong style="color:#b45309;">Khóa đáp án</strong>') : ''}
                   </div>
                 </div>
                 <div class="btn-row">
-                  ${sub ? `<button type="button" class="btn btn-outline btn-sm" data-strip-review="${esc(as.id)}">${as.revealAnswers ? '👁️ Xem đáp án & lời giải' : '📄 Xem điểm (' + sub.score + 'đ)'}</button>` : ''}
+                  ${sub ? `<button type="button" class="btn btn-outline btn-sm" data-strip-review="${esc(as.id)}">${as.revealAnswers ? 'Xem đáp án' : 'Xem điểm (' + sub.score + 'đ)'}</button>` : ''}
                   ${
                     !outOfAtt && win.state === 'open'
-                      ? `<button type="button" class="btn btn-primary btn-sm" data-strip-start="${esc(as.id)}">${sub ? '↺ Làm lại' : '🚀 Vào làm bài ngay'}</button>`
+                      ? `<button type="button" class="btn btn-primary btn-sm" data-strip-start="${esc(as.id)}">${sub ? 'Làm lại' : 'Vào làm bài'}</button>`
                       : !sub
                         ? `<span class="pill-soft">${
                             outOfAtt
-                              ? `🚫 Đã hết lượt (${usedAtt}/${maxAtt})`
+                              ? `Hết lượt (${usedAtt}/${maxAtt})`
                               : win.state === 'upcoming'
-                                ? '⏳ Chưa tới giờ mở'
-                                : '⛔ Đã hết hạn'
+                                ? 'Chưa mở'
+                                : 'Hết hạn'
                           }</span>`
                         : ''
                   }

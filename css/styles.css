@@ -14283,6 +14283,55 @@ body:not(.role-teacher) .sys-pillar-card.sp-orange {
   display: none !important;
 }
 
+.sci-sec-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sci-count-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.sci-exam-bar {
+  background: #ffffff !important;
+  border: 1.5px solid #e2e8f0 !important;
+  border-radius: 16px !important;
+  padding: 14px 16px !important;
+  margin-bottom: 16px;
+}
+
+.sci-empty-exam-card {
+  padding: 30px 20px;
+  text-align: center;
+  border: 1.5px dashed #cbd5e1;
+  background: #f8fafc;
+}
+
+.sci-empty-exam-icon {
+  font-size: 1.9rem;
+  margin-bottom: 6px;
+}
+
+.sci-empty-exam-card h3 {
+  margin: 0 0 6px;
+  font-size: 1.05rem;
+  color: #0f172a;
+}
+
+.sci-empty-exam-card p {
+  margin: 0;
+}
+
 .sci-rule-details {
   margin-bottom: 12px;
   padding: 9px 12px;
