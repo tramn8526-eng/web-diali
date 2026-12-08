@@ -14279,7 +14279,7 @@ body:not(.role-teacher) .sys-pillar-card.sp-orange {
 }
 
 /* Khung quy ước thu gọn khoa học (<details>) */
-.sci-focus-summary {
+.sci-focus-summary, .mm-studio-card, .mindmap-box, #theoryMindmapAnchor, #smartFlashcardSection, .flashcard-section {
   display: none !important;
 }
 

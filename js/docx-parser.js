@@ -285,7 +285,7 @@ window.DocxParser = (function () {
       summary: 'Nắm vững kiến thức lí thuyết.',
       sections,
       keywords,
-      memoryTip: 'Ôn theo thứ tự: Nhìn Sơ đồ tư duy để nhớ khung ý lớn (Bậc 1) → Ý chính (Bậc 2) → Dùng nút Highlight đánh dấu ý phụ dễ nhầm!',
+      memoryTip: 'Ôn theo thứ tự: Đọc Mục lục nhanh để nhớ khung ý lớn (Bậc 1) → Ý chính (Bậc 2) → Dùng nút Highlight đánh dấu ý phụ dễ nhầm!',
       mindmap: {
         root: title.length > 36 ? title.slice(0, 34) + '…' : title,
         branches

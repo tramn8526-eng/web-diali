@@ -341,9 +341,8 @@
       return;
     }
     if (action === 'theory-mindmap') {
-      ui.theoryViewMode = 'mindmap';
+      ui.theoryViewMode = 'all';
       navigate('ly-thuyet');
-      scrollToAnchorSmooth('theoryMindmapAnchor');
       return;
     }
 
@@ -644,7 +643,7 @@
         icon: MISSION_SVG.theory,
         tone: 'm-sky',
         title: `Hoàn thành 1 bài Lý thuyết kèm kiểm tra (Khối ${cur.grade})`,
-        desc: 'Đọc trọng tâm, xem Sơ đồ tư duy và trả lời đúng câu kiểm tra nhanh cuối bài.',
+        desc: 'Đọc trọng tâm và trả lời đúng câu kiểm tra nhanh cuối bài.',
         curVal: act.studiedTheory ? 1 : 0,
         targetVal: 1,
         progressLabel: act.studiedTheory ? '1/1 bài' : '0/1 bài',
@@ -2541,9 +2540,8 @@
     const prevLesson = activeIdx > 0 ? filtered[activeIdx - 1] : null;
     const nextLesson = activeIdx >= 0 && activeIdx < filtered.length - 1 ? filtered[activeIdx + 1] : null;
 
-    const mode = ui.theoryViewMode || 'all';
+    const mode = ui.theoryViewMode === 'mindmap' ? 'all' : (ui.theoryViewMode || 'all');
     const showContent = mode === 'all' || mode === 'content';
-    const showMindmap = mode === 'all' || mode === 'mindmap';
     const showNotes = mode === 'all' || mode === 'notes';
 
     const tocStripHtml =
@@ -2555,7 +2553,6 @@
                 (it) => `<button class="lesson-toc-chip" data-scroll-sec="${esc(it.id)}" type="button"><span>${it.num}</span> ${esc(it.label)}</button>`
               )
               .join('')}
-            ${showMindmap ? `<button class="lesson-toc-chip is-mm" data-scroll-sec="theoryMindmapAnchor" type="button">🧠 Sơ đồ tư duy</button>` : ''}
           </div>`
         : '';
 
@@ -2601,7 +2598,6 @@
         <div class="lesson-mode-tabs" role="tablist" aria-label="Chế độ xem bài học">
           <button class="lm-tab ${mode === 'all' ? 'active' : ''}" data-tmode="all" type="button">📑 Toàn bộ</button>
           <button class="lm-tab ${mode === 'content' ? 'active' : ''}" data-tmode="content" type="button">📖 Kiến thức</button>
-          <button class="lm-tab ${mode === 'mindmap' ? 'active' : ''}" data-tmode="mindmap" type="button">🧠 Sơ đồ tư duy</button>
           <button class="lm-tab ${mode === 'notes' ? 'active' : ''}" data-tmode="notes" type="button">📝 Ghi chú</button>
         </div>
         <div class="lesson-tool-right">
@@ -2641,12 +2637,10 @@
           showContent || showNotes
             ? `<div class="memory-tip-box">
                 <h4>💡 Mẹo nhớ nhanh</h4>
-                <p style="margin:0;">${esc(lesson.memoryTip || 'Gạch chân các từ khóa quan trọng và liên hệ trực tiếp với Atlat Địa lí Việt Nam.')}</p>
+                <p style="margin:0;">${esc((lesson.memoryTip || 'Gạch chân các từ khóa quan trọng và liên hệ trực tiếp với Atlat Địa lí Việt Nam.').replace(/Nhìn\s+Sơ\s+đồ\s+tư\s+duy\s+để\s+nhớ/gi, 'Đọc Mục lục nhanh để nhớ'))}</p>
               </div>`
             : ''
         }
-
-        ${showMindmap ? `<div id="theoryMindmapAnchor">${mmHtml}</div>` : ''}
 
         ${
           showNotes
@@ -2849,7 +2843,6 @@
     };
     $('#practiceNowBtn')?.addEventListener('click', (e) => goPractice(e.currentTarget));
     $('#practiceNowBtnBottom')?.addEventListener('click', (e) => goPractice(e.currentTarget));
-    renderSmartFlashcards();
   }
 
   // ==================== 3. TRẮC NGHIỆM & THI THỬ ====================
@@ -7937,7 +7930,7 @@
       return;
     }
     card.classList.remove('hidden');
-    const { sectionsHtml, mmHtml } = buildTheoryBodyHtml(draft, new Set(), false);
+    const { sectionsHtml } = buildTheoryBodyHtml(draft, new Set(), false);
     stage.innerHTML = `
       <div data-grade-theme="${esc(draft.grade)}">
         <div style="margin-bottom:12px;">
@@ -7947,10 +7940,8 @@
             ${(draft.keywords || []).map((k) => `<span class="keyword-chip">★ ${esc(k)}</span>`).join('')}
           </div>
         </div>
-        ${mmHtml}
         ${sectionsHtml}
       </div>`;
-    bindMindmapInteractions(stage);
   }
 
   function renderExamUploadPreview() {
@@ -8419,7 +8410,7 @@
     if (upThWrap) {
       const customL = st.customLessons || [];
       upThWrap.innerHTML = !customL.length
-        ? '<p class="muted small">Chưa có bài Lý thuyết nào tải lên. Chọn file Word <code>.docx</code> ở bên trái để tự động trình bày phân bậc &amp; Sơ đồ tư duy.</p>'
+        ? '<p class="muted small">Chưa có bài Lý thuyết nào tải lên. Chọn file Word <code>.docx</code> ở bên trái để tự động trình bày phân bậc khoa học.</p>'
         : customL
             .map(
               (l) => `
@@ -8427,7 +8418,7 @@
                 <div>
                   <span class="pill-soft ${gradePillClass(l.grade)}">Địa ${esc(l.grade)}</span>
                   <strong style="margin-left:6px;">${esc(l.title)}</strong>
-                  <div class="muted small">${l.sections.length} ý lớn · Sơ đồ tư duy sẵn sàng</div>
+                  <div class="muted small">${l.sections.length} phần kiến thức</div>
                 </div>
                 <div class="btn-row">
                   <button class="btn btn-outline btn-sm" data-view-custom-lesson="${esc(l.id)}" type="button">👁️ Xem</button>
@@ -10251,7 +10242,6 @@
         <div class="ecd-quick-links">
           <button type="button" class="ecd-cta-btn is-primary" id="ecdGoDaily10Btn">${d10Done ? '✅ Đã xong 10 câu hôm nay' : '🔟 Làm 10 câu Địa lí hôm nay'}</button>
           <button type="button" class="ecd-cta-btn is-arena" id="ecdGoArenaBtn">⚔️ Đấu trường Địa lí</button>
-          <button type="button" class="ecd-cta-btn is-fc" id="ecdGoFlashcardBtn">🃏 Flashcard 3D</button>
         </div>
       </div>
       <div class="ecd-clock" aria-label="Đồng hồ đếm ngược">
@@ -10289,13 +10279,6 @@
       handleNavAction('td-challenges');
       setTimeout(() => {
         const box = $('#geoArenaCard');
-        if (box) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 120);
-    });
-    $('#ecdGoFlashcardBtn', el)?.addEventListener('click', () => {
-      navigate('ly-thuyet');
-      setTimeout(() => {
-        const box = $('#smartFlashcardSection');
         if (box) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }, 120);
     });
@@ -10695,7 +10678,11 @@
 
   function renderSmartFlashcards() {
     const el = $('#smartFlashcardSection');
-    if (!el) return;
+    if (el) {
+      el.innerHTML = '';
+      el.style.display = 'none';
+    }
+    return;
     if (!xState.fcDeck.length || xState.fcDeckGrade !== xState.fcGrade) {
       xState.fcDeck = buildFlashcardsForGrade(xState.fcGrade);
       xState.fcDeckGrade = xState.fcGrade;
@@ -14086,7 +14073,7 @@
           title: $('#upTheoryTitle').value.trim()
         });
         renderTheoryUploadPreview();
-        toast(`Đã đọc file Word "${file.name}" và dựng Sơ đồ tư duy thành công!`, 'success');
+        toast(`Đã đọc file Word "${file.name}" và phân bậc bài học thành công!`, 'success');
       } catch (err) {
         toast(err.message || 'Không đọc được file .docx!', 'warn');
       }
@@ -14101,7 +14088,7 @@
         title: $('#upTheoryTitle').value.trim() || 'Bài giảng Lý thuyết Địa lí ' + $('#upTheoryGrade').value
       });
       renderTheoryUploadPreview();
-      toast('Đã tạo bản xem trước phân bậc & Sơ đồ tư duy!', 'success');
+      toast('Đã tạo bản xem trước phân bậc bài học!', 'success');
     });
 
     $('#demoTheoryLoadBtn')?.addEventListener('click', () => {
