@@ -1376,9 +1376,10 @@ window.SchoolStore = (function () {
           web: Boolean(advancedMonitor.web !== false),
           app: Boolean(advancedMonitor.app !== false),
           scanApps: Boolean(advancedMonitor.scanApps !== false),
-          scanTabScreen: Boolean(advancedMonitor.scanTabScreen !== false)
+          scanTabScreen: Boolean(advancedMonitor.scanTabScreen !== false),
+          scanScreenshot: Boolean(advancedMonitor.scanScreenshot !== false)
         }
-      : { web: true, app: true, scanApps: true, scanTabScreen: true };
+      : { web: true, app: true, scanApps: true, scanTabScreen: true, scanScreenshot: true };
     const cleanGbCol = GRADEBOOK_COLS.some((c) => c.key === gradebookCol) ? gradebookCol : 'tx1';
     const as = {
       id: 'as-' + Date.now(),
@@ -2544,7 +2545,20 @@ window.SchoolStore = (function () {
     });
 
     // B. Tiếp nhận BÀI ĐÃ NỘP từ điện thoại HS vào examLogs, examResultFiles và assignments
-    const submitted = cloudRows.filter((r) => r && r.status === 'submitted');
+    // Chống sót học sinh bị tự động khóa ở lỗi cuối nhưng gói 'submitted' bị rớt mạng 4G:
+    // chấp nhận cả status === 'submitted', auto_locked === true, has_submitted === true, hoặc violation_count >= ngưỡng khóa của bài giao!
+    const submitted = cloudRows.filter((r) => {
+      if (!r) return false;
+      if (r.status === 'submitted' || r.auto_locked || r.has_submitted) return true;
+      const exKeyTmp = String(r.exam_key || '');
+      const exTitleTmp = String(r.exam_title || '');
+      const asMatch = (state.assignments || []).find(
+        (as) => exKeyTmp === 'assign-' + as.id || normT(as.title) === normT(exTitleTmp)
+      );
+      const lockLim = asMatch && asMatch.enableAntiCheat !== false ? Number(asMatch.antiCheatMaxLock || 0) : 0;
+      if (lockLim > 0 && Number(r.violation_count || 0) >= lockLim) return true;
+      return false;
+    });
     submitted.forEach((cr) => {
       const stu = stuById.get(cr.student_id) || stuByAcc.get(String(cr.account_id || ''));
       const stuId = (stu && stu.id) || cr.student_id;
@@ -2555,7 +2569,7 @@ window.SchoolStore = (function () {
 
       const exKey = String(cr.exam_key || 'cloud-exam');
       const exTitle = String(cr.exam_title || 'Bài kiểm tra Địa lí');
-      const score = Number(Number(cr.live_score || 0).toFixed(2));
+      const score = Number(Math.max(Number(cr.live_score || 0), Number(cr.best_submitted_score || 0)).toFixed(2));
       const elapsedSec = Math.max(5, Math.round(Number(cr.elapsed_sec || 60)));
       const vioCount = Math.max(0, Number(cr.violation_count || 0));
       const dtIso = cr.updated_at || new Date().toISOString();

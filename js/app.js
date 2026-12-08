@@ -3223,14 +3223,29 @@
     return { p1: 4.5, p2: 4.0, p3: 1.5 };
   }
 
+  function normalizeMcqAnswerIndex(ans) {
+    if (typeof ans === 'number' && Number.isFinite(ans)) return ans;
+    const s = String(ans ?? '').trim().toUpperCase();
+    if (s === 'A' || s === '0') return 0;
+    if (s === 'B' || s === '1') return 1;
+    if (s === 'C' || s === '2') return 2;
+    if (s === 'D' || s === '3') return 3;
+    const n = Number(s);
+    return Number.isFinite(n) ? n : -1;
+  }
+
   function computeWeightedExamScore(mcqList, tfList, saList) {
     const w = getActiveScoreWeights();
     const p1List = mcqList || [];
     const p2List = tfList || [];
     const p3List = saList || [];
 
-    const p1Ans = p1List.filter((q) => ui.mcqAnswers[q.id] !== undefined).length;
-    const p1Right = p1List.filter((q) => ui.mcqAnswers[q.id] === q.answer).length;
+    const p1Ans = p1List.filter((q) => ui.mcqAnswers[q.id] !== undefined && ui.mcqAnswers[q.id] !== null).length;
+    const p1Right = p1List.filter((q) => {
+      const picked = ui.mcqAnswers[q.id];
+      if (picked === undefined || picked === null) return false;
+      return Number(picked) === normalizeMcqAnswerIndex(q.answer);
+    }).length;
     const part1 = p1List.length ? (p1Right / p1List.length) * w.p1 : 0;
 
     let p2Ans = 0;
@@ -3461,6 +3476,23 @@
       });
       if (saved && saved.savedAtMs) ui.lastDraftSavedAt = saved.savedAtMs;
     }
+    // Lưu nháp đề & đáp án bài giao để HS trên điện thoại không bao giờ bị mất bài làm về 0 điểm nếu lỡ tải lại trang
+    if (ui.activeAssignmentId && curStu && ui.activeCustomExam) {
+      try {
+        localStorage.setItem(
+          `geo_assign_draft_${curStu.id}_${ui.activeAssignmentId}`,
+          JSON.stringify({
+            examObj: ui.activeCustomExam,
+            mcqAnswers: ui.mcqAnswers || {},
+            mockTfAnswers: ui.mockTfAnswers || {},
+            mockSaAnswers: ui.mockSaAnswers || {},
+            startedAt: ui.mcqStartTime || Date.now(),
+            timeLeft: ui.mcqTimeLeft || 0,
+            savedAt: Date.now()
+          })
+        );
+      } catch (_) {}
+    }
     Store.upsertLiveExamSession({
       examKey: getActiveExamKey(),
       examTitle: getActiveExamTitle(),
@@ -3508,10 +3540,11 @@
         web: as.advancedMonitor.web !== false,
         app: as.advancedMonitor.app !== false,
         scanApps: as.advancedMonitor.scanApps !== false,
-        scanTabScreen: as.advancedMonitor.scanTabScreen !== false
+        scanTabScreen: as.advancedMonitor.scanTabScreen !== false,
+        scanScreenshot: as.advancedMonitor.scanScreenshot !== false
       };
     }
-    return { web: true, app: true, scanApps: true, scanTabScreen: true };
+    return { web: true, app: true, scanApps: true, scanTabScreen: true, scanScreenshot: true };
   }
 
   function isExamMonitoringActive() {
@@ -3643,22 +3676,24 @@
     ui.examViolationEvents = [...rec.events];
     ui.examViolationRecordId = rec.id;
 
-    syncLiveExamSession({
-      leftTabSince: Date.now(),
-      violationCount: rec.count,
-      lastViolationReason: reason,
-      deviceInfo,
-      fullscreenActive: isFullscreenActive()
-    });
-    updateViolationBannerInDom();
-    renderNotifications();
-
     if (willAutoLock) {
+      // Không gửi gói in_progress trước khi nộp để tránh race-condition 4G ghi đè ngược trạng thái 'submitted'
+      updateViolationBannerInDom();
+      renderNotifications();
       ui.examAutoLocked = true;
       showViolationModal(rec, reason, true);
       toast(`🔒 ĐÃ KHÓA & TỰ ĐỘNG NỘP BÀI DO VI PHẠM ${rec.count}/${maxLock} LẦN!`, 'warn');
       submitMcqExam(true);
     } else {
+      syncLiveExamSession({
+        leftTabSince: Date.now(),
+        violationCount: rec.count,
+        lastViolationReason: reason,
+        deviceInfo,
+        fullscreenActive: isFullscreenActive()
+      });
+      updateViolationBannerInDom();
+      renderNotifications();
       showViolationModal(rec, reason, false);
       toast(`🚨 BÁO ĐỎ PHẠM QUY (${rec.count}${maxLock > 0 ? '/' + maxLock : ''} lần)! Đã gửi biên bản về Giáo viên.`, 'warn');
     }
@@ -4256,7 +4291,8 @@
 
     let correctMcq = 0;
     ui.mcqList.forEach((q) => {
-      const ok = ui.mcqAnswers[q.id] === q.answer;
+      const picked = ui.mcqAnswers[q.id];
+      const ok = picked !== undefined && picked !== null && Number(picked) === normalizeMcqAnswerIndex(q.answer);
       if (ok) correctMcq++;
       recordTopicStat(q.topic, ok);
     });
@@ -4265,6 +4301,7 @@
     let partsBreakdown = null;
     let totalRightCount = correctMcq;
     let totalItemCount = ui.mcqList.length;
+    let actualAnsweredCount = ui.mcqList.filter((q) => ui.mcqAnswers[q.id] !== undefined && ui.mcqAnswers[q.id] !== null).length;
 
     if (ui.isFullMock) {
       // Tính điểm theo tỉ lệ 3 phần cấu trúc đề 2018 do GV chia (mặc định 4,5 – 4,0 – 1,5 = 10,0 điểm)
@@ -4274,6 +4311,7 @@
       scoreOn10 = wRes.scoreOn10;
       totalRightCount = wRes.p1Right + wRes.tfFullRight + wRes.p3Right;
       totalItemCount = ui.mcqList.length + tfList.length + saList.length;
+      actualAnsweredCount = wRes.p1Ans + wRes.p2Ans + wRes.p3Ans;
       partsBreakdown = [
         { label: `Phần 1 · Trắc nghiệm (${wRes.p1Right}/${ui.mcqList.length} câu)`, score: wRes.part1, max: wRes.weights.p1 },
         { label: `Phần 2 · Đúng / Sai (${tfList.length} câu · 4 ý/câu)`, score: wRes.part2, max: wRes.weights.p2 },
@@ -4308,9 +4346,13 @@
       }
     }
     Store.clearLiveExamSession(null, activeExamKey);
+    // Xóa nháp bài giao sau khi đã nộp thành công
+    if (ui.activeAssignmentId && curStu) {
+      try { localStorage.removeItem(`geo_assign_draft_${curStu.id}_${ui.activeAssignmentId}`); } catch (_) {}
+    }
     try {
       if (window.GeoLiveCloud && window.GeoLiveCloud.pushSession && curStu && Store.getState().role !== 'teacher') {
-        window.GeoLiveCloud.pushSession({
+        const submitPayload = {
           studentId: curStu.id,
           accountId: curStu.accountId,
           studentName: curStu.name,
@@ -4318,7 +4360,9 @@
           examKey: activeExamKey,
           examTitle,
           status: 'submitted',
-          answeredCount: totalItemCount,
+          hasSubmitted: true,
+          bestSubmittedScore: scoreOn10,
+          answeredCount: actualAnsweredCount,
           totalCount: totalItemCount,
           liveScore: scoreOn10,
           violationCount: ui.examViolationCount || 0,
@@ -4330,6 +4374,16 @@
           autoLocked: Boolean(autoLocked || ui.examAutoLocked),
           startedAt: ui.mcqStartTime || Date.now(),
           elapsedSec
+        };
+        // Gửi ngay + tự động thử lại nếu mạng 4G điện thoại chập chờn để đảm bảo 100% điểm về GV
+        Promise.resolve(window.GeoLiveCloud.pushSession(submitPayload)).then((ok) => {
+          if (!ok) {
+            setTimeout(() => {
+              Promise.resolve(window.GeoLiveCloud.pushSession(submitPayload)).then((ok2) => {
+                if (!ok2) setTimeout(() => window.GeoLiveCloud.pushSession(submitPayload), 3500);
+              });
+            }, 1500);
+          }
         });
       }
     } catch (_) {}
@@ -8793,9 +8847,9 @@
                 <span class="pill-soft" style="background:#ecfdf5;color:#047857;">⚖️ Điểm 3 phần: ${esc(scoreSplitLabel)}</span>
                 <span class="pill-soft" style="background:#f0fdfa;color:#0f766e;">⏱️ ${durMin} phút</span>
                 <span class="pill-soft" style="background:#eef2ff;color:#3730a3;">📒 Sổ điểm: ${esc(gbLabel)}</span>
-                <span class="pill-soft" style="background:#eff6ff;color:#1d4ed8;">🔁 ${as.allowRetake === false || maxAtt === 1 ? 'Chỉ làm 1 lần' : maxAtt > 0 ? `Tối đa ${maxAtt} lần` : 'Làm lại tự do'}</span>
-                <span class="pill-soft" style="${as.allowViewScore === false ? 'background:#fef2f2;color:#991b1b;' : 'background:#ecfdf5;color:#065f46;'}">${as.allowViewScore === false ? '🔒 Điểm chỉ về Sổ điểm GV' : '👁️ HS được xem điểm'}</span>
-                ${as.enableAntiCheat ? `<span class="pill-soft pill-danger">🛡️ Giám sát Web/App/AI${Number(as.antiCheatMaxLock || 0) > 0 ? ` (khóa ${as.antiCheatMaxLock} lỗi)` : ''}</span>` : ''}
+                <span class="pill-soft" style="background:#eff6ff;color:#1d4ed8;">🔁 ${as.allowRetake === false || maxAtt === 1 ? 'Làm lại: 0 lần (chỉ 1 lượt)' : maxAtt > 0 ? `Làm lại: ${Math.max(1, maxAtt - 1)} lần (${maxAtt} lượt)` : 'Làm lại: Không giới hạn'}</span>
+                <span class="pill-soft" style="${as.allowViewScore === false ? 'background:#fef2f2;color:#991b1b;' : 'background:#ecfdf5;color:#065f46;'}">${as.allowViewScore === false ? '🔒 Xem điểm: KHÔNG (về Sổ điểm GV)' : '👁️ Xem điểm: CÓ'}</span>
+                ${as.enableAntiCheat ? `<span class="pill-soft pill-danger">🛡️ Giám sát Web/App/AI${!as.advancedMonitor || as.advancedMonitor.scanScreenshot !== false ? '/Chụp MH' : ''}${Number(as.antiCheatMaxLock || 0) > 0 ? ` (khóa ${as.antiCheatMaxLock} lỗi)` : ''}</span>` : ''}
                 <span class="pill-soft" style="${as.revealAnswers ? 'background:#dcfce7;color:#15803d;' : 'background:#fef3c7;color:#92400e;'}">${as.revealAnswers ? '👁️ Đã mở đáp án' : '🔒 Khóa đáp án'}</span>
               </div>
               <div class="muted small" style="margin:4px 0;">
@@ -13728,8 +13782,23 @@
     }
 
     const mx = freshAs.matrixSnapshot || bmState.activeMatrix || getDefaultPresetMatrix();
-    const examObj =
-      freshAs.deliveryMode === 'fixed_preview' && freshAs.fixedExamSnapshot && (freshAs.fixedExamSnapshot.part1 || []).length
+    const draftKey = curStu && !isTeacher ? `geo_assign_draft_${curStu.id}_${freshAs.id}` : '';
+    let restoredDraft = null;
+    if (draftKey) {
+      try {
+        const rawDraft = localStorage.getItem(draftKey);
+        if (rawDraft) {
+          const parsedDraft = JSON.parse(rawDraft);
+          if (parsedDraft && parsedDraft.examObj && Date.now() - Number(parsedDraft.savedAt || 0) < 4 * 3600 * 1000) {
+            restoredDraft = parsedDraft;
+          }
+        }
+      } catch (_) {}
+    }
+
+    const examObj = restoredDraft
+      ? restoredDraft.examObj
+      : freshAs.deliveryMode === 'fixed_preview' && freshAs.fixedExamSnapshot && (freshAs.fixedExamSnapshot.part1 || []).length
         ? JSON.parse(JSON.stringify(freshAs.fixedExamSnapshot))
         : assembleStrictNoRepeatExamFromMatrix(mx, {
             questionSource: freshAs.questionSource || 'teacher_priority',
@@ -13750,12 +13819,15 @@
     ui.mcqList = examObj.part1 || [];
     ui.mockTfList = examObj.part2 || [];
     ui.mockSaList = examObj.part3 || [];
-    ui.mcqAnswers = {};
-    ui.mockTfAnswers = {};
-    ui.mockSaAnswers = {};
+    ui.mcqAnswers = restoredDraft ? Object.assign({}, restoredDraft.mcqAnswers || {}) : {};
+    ui.mockTfAnswers = restoredDraft ? JSON.parse(JSON.stringify(restoredDraft.mockTfAnswers || {})) : {};
+    ui.mockSaAnswers = restoredDraft ? Object.assign({}, restoredDraft.mockSaAnswers || {}) : {};
     ui.mcqSubmitted = false;
-    ui.mcqStartTime = Date.now();
-    ui.mcqTimeLeft = Math.max(5, Number(freshAs.durationMinutes || 35)) * 60;
+    const totalDurSec = Math.max(5, Number(freshAs.durationMinutes || 35)) * 60;
+    ui.mcqStartTime = restoredDraft && restoredDraft.startedAt ? Number(restoredDraft.startedAt) : Date.now();
+    ui.mcqTimeLeft = restoredDraft
+      ? Math.max(10, totalDurSec - Math.floor((Date.now() - ui.mcqStartTime) / 1000))
+      : totalDurSec;
     ui.activeAttemptId = 'att-' + Date.now();
 
     if (freshAs.enableAntiCheat === false || isTeacher) {
@@ -14802,12 +14874,13 @@
         $('#asMonitorWeb')?.checked ||
         $('#asMonitorApp')?.checked ||
         $('#asScanBackgroundApps')?.checked ||
-        $('#asScanTabScreen')?.checked
+        $('#asScanTabScreen')?.checked ||
+        $('#asScanScreenshot')?.checked
       );
       if ($('#asEnableAntiCheat')) $('#asEnableAntiCheat').checked = anyOn;
       if ($('#asAntiCheatMaxLock')) $('#asAntiCheatMaxLock').disabled = !anyOn;
     };
-    ['#asMonitorWeb', '#asMonitorApp', '#asScanBackgroundApps', '#asScanTabScreen'].forEach((sel) => {
+    ['#asMonitorWeb', '#asMonitorApp', '#asScanBackgroundApps', '#asScanTabScreen', '#asScanScreenshot'].forEach((sel) => {
       $(sel)?.addEventListener('change', syncAdvancedMonitorMaster);
     });
     syncAdvancedMonitorMaster();
@@ -14900,9 +14973,12 @@
 
       const grade = $('#asGrade')?.value || '12';
       const gradebookCol = $('#asGradebookCol')?.value || 'tx1';
-      const allowRetake = Boolean($('#asAllowRetake')?.checked);
-      const allowViewScore = Boolean($('#asAllowViewScore')?.checked);
-      const maxAttempts = allowRetake ? Number($('#asMaxAttempts')?.value ?? 3) : 1;
+      const retakeRadio = document.querySelector('input[name="asRetakeMode"]:checked');
+      const retakeVal = retakeRadio ? retakeRadio.value : '0';
+      const allowRetake = retakeVal !== '0';
+      const maxAttempts = retakeVal === '0' ? 1 : retakeVal === '1' ? 2 : retakeVal === '2' ? 3 : 0;
+      const viewScoreRadio = document.querySelector('input[name="asViewScoreMode"]:checked');
+      const allowViewScore = viewScoreRadio ? viewScoreRadio.value === 'yes' : Boolean($('#asAllowViewScore')?.checked);
 
       const useMatrix = $('#asUseMatrix') ? Boolean($('#asUseMatrix').checked) : true;
       const mxId = $('#asMatrixSelect')?.value || '__current__';
@@ -14927,7 +15003,8 @@
       const monitorApp = Boolean($('#asMonitorApp')?.checked);
       const scanApps = Boolean($('#asScanBackgroundApps')?.checked);
       const scanTabScreen = Boolean($('#asScanTabScreen')?.checked);
-      const enableAntiCheat = Boolean(monitorWeb || monitorApp || scanApps || scanTabScreen);
+      const scanScreenshot = Boolean($('#asScanScreenshot')?.checked);
+      const enableAntiCheat = Boolean(monitorWeb || monitorApp || scanApps || scanTabScreen || scanScreenshot);
       const antiCheatMaxLock = enableAntiCheat ? Number($('#asAntiCheatMaxLock')?.value ?? 3) : 0;
       const hideAnswers = Boolean($('#asHideAnswersUntilReveal')?.checked);
 
@@ -14938,7 +15015,7 @@
         scoreWeights: { p1, p2, p3 },
         allowRetake,
         allowViewScore,
-        advancedMonitor: { web: monitorWeb, app: monitorApp, scanApps, scanTabScreen },
+        advancedMonitor: { web: monitorWeb, app: monitorApp, scanApps, scanTabScreen, scanScreenshot },
         targetClasses: selectedClasses,
         className: selectedClasses.includes('Tất cả') ? 'Tất cả' : selectedClasses.join(', '),
         type: useMatrix ? 'de-thi' : ($('#asType')?.value || 'de-thi'),
@@ -14963,16 +15040,18 @@
       });
       $('#asTitle').value = '';
       if ($('#asNote')) $('#asNote').value = '';
-      if ($('#asAllowRetake')) $('#asAllowRetake').checked = false;
-      if ($('#asAllowViewScore')) $('#asAllowViewScore').checked = false;
-      $('#asRetakeLimitWrap')?.classList.add('hidden');
+      const defRetake = document.querySelector('input[name="asRetakeMode"][value="0"]');
+      if (defRetake) defRetake.checked = true;
+      const defViewNo = document.querySelector('input[name="asViewScoreMode"][value="no"]');
+      if (defViewNo) defViewNo.checked = true;
       ui.asPreviewExam = null;
       $('#asMatrixExamPreview')?.classList.add('hidden');
       renderHeader();
       renderTeacher();
       const gbNames = { tx1: 'TX 1', tx2: 'TX 2', tx3: 'TX 3', tx4: 'TX 4', tx5: 'TX 5', gk: 'GIỮA KÌ', ck: 'CUỐI KÌ' };
+      const retakeDesc = retakeVal === '0' ? 'Làm lại: 0 lần' : retakeVal === 'unlimited' ? 'Làm lại: Không giới hạn' : `Làm lại: ${retakeVal} lần`;
       toast(
-        `✅ Đã lưu & giao bài thành công cho ${selectedClasses.includes('Tất cả') ? 'tất cả các lớp' : selectedClasses.join(', ')} · Tự gửi điểm về Sổ điểm (${gbNames[gradebookCol] || 'TX 1'}) · ${allowViewScore ? 'HS được xem điểm' : 'Điểm chỉ hiện ở Sổ điểm GV'}!`,
+        `✅ Đã lưu & giao bài thành công cho ${selectedClasses.includes('Tất cả') ? 'tất cả các lớp' : selectedClasses.join(', ')} · ${retakeDesc} · Xem điểm: ${allowViewScore ? 'CÓ' : 'KHÔNG'} · Sổ điểm: ${gbNames[gradebookCol] || 'TX 1'}!`,
         'success'
       );
     });
@@ -15078,15 +15157,28 @@
       }
     });
 
+    let lastMobileBlurTs = 0;
     window.addEventListener('blur', () => {
       const mFlags = getActiveMonitorFlags();
-      if (isExamMonitoringActive() && mFlags.scanApps !== false) {
+      if (!isExamMonitoringActive()) return;
+      if (isMobileDevice()) lastMobileBlurTs = Date.now();
+      if (mFlags.scanApps !== false) {
         triggerExamViolation('Mở ứng dụng chạy nền / AI / Zalo / Facebook / TikTok hoặc cửa sổ nổi ngoài màn hình thi', 'app_background');
+      } else if (isMobileDevice() && mFlags.scanScreenshot !== false) {
+        // Nếu GV chỉ bật Quét chụp màn hình -> đợi kiểm tra nhịp chớp focus < 950ms
       }
     });
 
     window.addEventListener('focus', () => {
+      const mFlags = getActiveMonitorFlags();
       if (isExamMonitoringActive()) {
+        if (isMobileDevice() && mFlags.scanScreenshot !== false && lastMobileBlurTs > 0) {
+          const dt = Date.now() - lastMobileBlurTs;
+          lastMobileBlurTs = 0;
+          if (dt > 30 && dt < 950 && !document.hidden) {
+            triggerExamViolation('📸 Phát hiện nghi vấn Chụp màn hình / Quay màn hình trên điện thoại khi đang thi', 'screenshot');
+          }
+        }
         ui.examLastTickMs = Date.now();
         syncLiveExamSession({ leftTabSince: null, fullscreenActive: isFullscreenActive() });
       }
@@ -15153,9 +15245,25 @@
     });
     document.addEventListener('keydown', (e) => {
       if (!isExamMonitoringActive()) return;
+      const mFlags = getActiveMonitorFlags();
       const key = String(e.key || '').toLowerCase();
       const mod = e.ctrlKey || e.metaKey;
       const blockedModKeys = ['c', 'v', 'x', 'a', 'p', 's', 'u', 'f', 't', 'n', 'w'];
+      // 1. Quét Chụp màn hình / Quay màn hình đa nền tảng (PrintScreen, Win+Shift+S, Cmd+Shift+3/4/5, Ctrl+Shift+S, Win+G)
+      const isScreenshotKey =
+        key === 'printscreen' ||
+        e.code === 'PrintScreen' ||
+        (e.metaKey && e.shiftKey && ['s', '3', '4', '5'].includes(key)) ||
+        (e.ctrlKey && e.shiftKey && key === 's') ||
+        (e.metaKey && key === 'g');
+      if (isScreenshotKey && mFlags.scanScreenshot !== false) {
+        e.preventDefault();
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText('');
+        } catch (_) {}
+        triggerExamViolation(`📸 Phát hiện thao tác Chụp màn hình / Quay màn hình (${e.key || 'PrintScreen'}) trong giờ thi`, 'screenshot');
+        return;
+      }
       const isDevTools =
         key === 'f12' ||
         (mod && e.shiftKey && ['i', 'j', 'c', 'k'].includes(key));
@@ -15171,11 +15279,12 @@
     });
     document.addEventListener('keyup', (e) => {
       if (!isExamMonitoringActive()) return;
-      if (e.key === 'PrintScreen') {
+      const mFlags = getActiveMonitorFlags();
+      if ((e.key === 'PrintScreen' || e.code === 'PrintScreen') && mFlags.scanScreenshot !== false) {
         try {
           if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText('');
         } catch (_) {}
-        triggerExamViolation('Phát hiện nhấn phím Chụp màn hình (PrintScreen) khi đang thi', 'copy_shortcut');
+        triggerExamViolation('📸 Phát hiện nhấn phím Chụp màn hình (PrintScreen) khi đang thi', 'screenshot');
       }
     });
 

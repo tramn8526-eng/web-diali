@@ -249,6 +249,8 @@ window.GeoLiveCloud = (function () {
       device_info: String(row.deviceInfo || ''),
       fullscreen_active: Boolean(row.fullscreenActive),
       auto_locked: Boolean(row.autoLocked),
+      has_submitted: Boolean(row.hasSubmitted || row.status === 'submitted' || row.autoLocked),
+      best_submitted_score: Number(Number(row.bestSubmittedScore || (row.status === 'submitted' ? row.liveScore : 0) || 0).toFixed(2)),
       started_at: Number(row.startedAt || Date.now()),
       elapsed_sec: Math.max(0, Math.round(Number(row.elapsedSec) || 0)),
       updated_at: new Date().toISOString()
