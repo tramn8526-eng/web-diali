@@ -323,7 +323,8 @@ window.SchoolStore = (function () {
       customLessons: [],
       customExams: [],
       deletedLessonIds: [],
-      deletedExamIds: [],
+      deletedExamIds: ['arch-2025-mh', 'arch-2024-tn', 'arch-chuyende-tn', 'arch-chuyende-kt', '__builtin_mock__'],
+      deletedExamIdsUpdatedAt: 0,
       deletedAssignmentIds: [],
       customMcqBank: [],
       customTfBank: [],
@@ -1085,16 +1086,18 @@ window.SchoolStore = (function () {
     if (Array.isArray(state.deletedExamIds)) {
       state.deletedExamIds = state.deletedExamIds.filter((x) => x !== examObj.id);
     }
+    state.deletedExamIdsUpdatedAt = Date.now();
     state.customExams.unshift(examObj);
     save();
     broadcastMonitorUpdate('school_data_update', examObj.id);
-    scheduleCloudSchoolPublish();
+    pushCloudSchoolData();
     return examObj;
   }
 
   function deleteCustomExam(id, customTitle = '') {
     if (!Array.isArray(state.deletedExamIds)) state.deletedExamIds = [];
     if (id && !state.deletedExamIds.includes(id)) state.deletedExamIds.push(id);
+    state.deletedExamIdsUpdatedAt = Date.now();
     const removed = (state.customExams || []).find((e) => e.id === id);
     state.customExams = (state.customExams || []).filter((e) => e.id !== id);
     if (state.contentApprovals && id) delete state.contentApprovals['exam:' + id];
@@ -1104,7 +1107,7 @@ window.SchoolStore = (function () {
     }
     save();
     broadcastMonitorUpdate('school_data_update', id);
-    scheduleCloudSchoolPublish();
+    pushCloudSchoolData();
   }
 
   function restoreDeletedExamIds(ids) {
@@ -1113,9 +1116,10 @@ window.SchoolStore = (function () {
       ? new Set(ids)
       : new Set(['arch-2025-mh', 'arch-2024-tn', 'arch-chuyende-tn', 'arch-chuyende-kt', '__builtin_mock__']);
     state.deletedExamIds = state.deletedExamIds.filter((x) => !target.has(x));
+    state.deletedExamIdsUpdatedAt = Date.now();
     save();
     broadcastMonitorUpdate('school_data_update', 'restore_exams');
-    scheduleCloudSchoolPublish();
+    pushCloudSchoolData();
   }
 
   function addBankBatch(kind, items, meta = {}) {
@@ -1569,6 +1573,7 @@ window.SchoolStore = (function () {
       customSaBank: state.customSaBank || [],
       customMatrices: state.customMatrices || [],
       deletedExamIds: state.deletedExamIds || [],
+      deletedExamIdsUpdatedAt: Number(state.deletedExamIdsUpdatedAt) || Date.now(),
       deletedLessonIds: state.deletedLessonIds || [],
       deletedAssignmentIds: state.deletedAssignmentIds || [],
       cloudSyncConfig: state.cloudSyncConfig || null,
@@ -1710,10 +1715,18 @@ window.SchoolStore = (function () {
         state.deletedLessonIds = Array.from(new Set([...(state.deletedLessonIds || []), ...pub.deletedLessonIds]));
       }
       if (Array.isArray(pub.deletedExamIds)) {
-        // Nếu gói đồng bộ đến từ Cloud trực tiếp mới nhất của GV, tôn trọng chính xác trạng thái xóa/khôi phục từ GV
-        state.deletedExamIds = loadedFrom.includes('Cloud') || loadedFrom.includes('Live API')
-          ? Array.from(new Set(pub.deletedExamIds))
-          : Array.from(new Set([...(state.deletedExamIds || []), ...pub.deletedExamIds]));
+        const isCloudSrc = loadedFrom.includes('Cloud') || loadedFrom.includes('Live API');
+        const pubDelTs = Number(pub.deletedExamIdsUpdatedAt) || (pub.publishedAt ? Date.parse(pub.publishedAt) || 0 : 0);
+        const curDelTs = Number(state.deletedExamIdsUpdatedAt) || 0;
+        if (isCloudSrc && pubDelTs >= curDelTs) {
+          // Tôn trọng chính xác trạng thái xóa/khôi phục mới nhất từ GV trên Cloud
+          state.deletedExamIds = Array.from(new Set(pub.deletedExamIds));
+          state.deletedExamIdsUpdatedAt = pubDelTs || Date.now();
+        } else {
+          // Gói cũ hơn hoặc từ file tĩnh -> chỉ bổ sung ID đã xóa, tuyệt đối không làm sống lại đề GV đã xóa
+          state.deletedExamIds = Array.from(new Set([...(state.deletedExamIds || []), ...pub.deletedExamIds]));
+          if (pubDelTs > curDelTs) state.deletedExamIdsUpdatedAt = pubDelTs;
+        }
       }
       if (Array.isArray(pub.deletedAssignmentIds)) {
         state.deletedAssignmentIds = Array.from(new Set([...(state.deletedAssignmentIds || []), ...pub.deletedAssignmentIds]));
@@ -1954,6 +1967,7 @@ window.SchoolStore = (function () {
       customSaBank: state.customSaBank || [],
       customMatrices: state.customMatrices || [],
       deletedExamIds: state.deletedExamIds || [],
+      deletedExamIdsUpdatedAt: Number(state.deletedExamIdsUpdatedAt) || Date.now(),
       deletedLessonIds: state.deletedLessonIds || [],
       deletedAssignmentIds: state.deletedAssignmentIds || [],
       assignments: state.assignments || [],
@@ -2018,6 +2032,7 @@ window.SchoolStore = (function () {
         if (Array.isArray(parsed.deletedAssignmentIds)) state.deletedAssignmentIds = parsed.deletedAssignmentIds;
         if (Array.isArray(parsed.customExams)) state.customExams = parsed.customExams;
         if (Array.isArray(parsed.deletedExamIds)) state.deletedExamIds = parsed.deletedExamIds;
+        if (parsed.deletedExamIdsUpdatedAt) state.deletedExamIdsUpdatedAt = Number(parsed.deletedExamIdsUpdatedAt) || 0;
         if (Array.isArray(parsed.customLessons)) state.customLessons = parsed.customLessons;
         if (Array.isArray(parsed.deletedLessonIds)) state.deletedLessonIds = parsed.deletedLessonIds;
         if (Array.isArray(parsed.customMcqBank)) state.customMcqBank = parsed.customMcqBank;

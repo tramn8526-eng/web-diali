@@ -298,6 +298,29 @@
     $$('.nav-pillar.open').forEach((p) => p.classList.remove('open'));
     window.scrollTo({ top: 0, behavior: 'smooth' });
     renderCurrentView();
+
+    // Khi HS mở Phòng thi / Trắc nghiệm / Lý thuyết / Trang chủ -> tự động kéo đồng bộ tức thì từ GV (xóa đề, giao bài)
+    if (
+      Store.getState().role !== 'teacher' &&
+      (route === 'de-thi' || route === 'trac-nghiem' || route === 'ly-thuyet' || route === 'home') &&
+      !(ui.mcqMode === 'exam' && !ui.mcqSubmitted && ui.examLockEngaged)
+    ) {
+      Store.pullCloudSchoolData(true).then((cr) => {
+        if (cr && cr.synced) {
+          const delSet = new Set(Store.getState().deletedExamIds || []);
+          if (ui.activeCustomExam && delSet.has(ui.activeCustomExam.id)) {
+            ui.activeCustomExam = null;
+            ui.mcqList = [];
+          }
+          if (ui.isFullMock && !ui.activeCustomExam && delSet.has('__builtin_mock__')) {
+            ui.isFullMock = false;
+            ui.mcqList = [];
+          }
+          renderHeader();
+          renderCurrentView();
+        }
+      });
+    }
   }
 
   function scrollToAnchorSmooth(id) {
@@ -2892,18 +2915,25 @@
 
   function handleDeleteUploadedExam(examId, examTitle = '') {
     if (!examId) return;
-    Store.deleteCustomExam(examId);
+    Store.deleteCustomExam(examId, examTitle);
     if (ui.activeCustomExam && ui.activeCustomExam.id === examId) {
       ui.activeCustomExam = null;
       ui.mcqList = [];
       ui.mockTfList = [];
       ui.mockSaList = [];
     }
-    toast(`🗑️ Đã xóa đề "${examTitle || 'đã chọn'}"! Cô có thể upload lại đề mới ngay.`, 'warn');
     renderTeacherExamsBanner();
     renderFullExamSelector();
     if (ui.route === 'giao-vien') renderTeacher();
     else if (ui.route === 'de-thi') renderFullExamPage();
+    Store.pushCloudSchoolData().then((ok) => {
+      toast(
+        ok
+          ? `🗑️ Đã xóa đề "${examTitle || 'đã chọn'}" và đồng bộ ngay sang máy học sinh!`
+          : `🗑️ Đã xóa đề "${examTitle || 'đã chọn'}" trên máy cô.`,
+        ok ? 'success' : 'warn'
+      );
+    });
   }
 
   function renderTeacherExamsBanner() {
@@ -2979,7 +3009,14 @@
     const wasActiveBuiltinMock = examId === '__builtin_mock__' && ui.isFullMock && !ui.activeCustomExam;
     const wasActiveArchive = ui.activeCustomExam && ui.activeCustomExam.id === examId;
     if (wasActiveBuiltinMock || wasActiveArchive) {
-      stopExamTimer();
+      if (ui.mcqTimerId) {
+        clearInterval(ui.mcqTimerId);
+        ui.mcqTimerId = null;
+      }
+      if (ui.examWatchdogId) {
+        clearInterval(ui.examWatchdogId);
+        ui.examWatchdogId = null;
+      }
       ui.activeCustomExam = null;
       ui.isFullMock = false;
       ui.mcqList = [];
@@ -2990,7 +3027,14 @@
     if (ui.route === 'de-thi') {
       renderFullExamPage();
     }
-    toast(`🗑️ Đã xóa đề "${label}"! Cô nhớ xuất school-data.json trong Quản trị để đồng bộ xóa sang máy học sinh.`, 'success');
+    Store.pushCloudSchoolData().then((ok) => {
+      toast(
+        ok
+          ? `🗑️ Đã xóa đề "${label}" và đồng bộ ngay sang máy học sinh!`
+          : `🗑️ Đã xóa đề "${label}" trên máy cô.`,
+        'success'
+      );
+    });
   }
 
   function renderFullExamSelector() {
@@ -14431,6 +14475,23 @@
       } else if (!document.hidden && isExamMonitoringActive()) {
         ui.examLastTickMs = Date.now();
         syncLiveExamSession({ leftTabSince: null, fullscreenActive: isFullscreenActive() });
+      } else if (!document.hidden && Store.getState().role !== 'teacher') {
+        // Khi HS mở lại Zalo/Safari -> tự động đồng bộ bài giao & danh sách đề mới nhất từ GV
+        Store.pullCloudSchoolData(true).then((cr) => {
+          if (cr && cr.synced) {
+            const delSet = new Set(Store.getState().deletedExamIds || []);
+            if (ui.activeCustomExam && delSet.has(ui.activeCustomExam.id)) {
+              ui.activeCustomExam = null;
+              ui.mcqList = [];
+            }
+            if (ui.isFullMock && !ui.activeCustomExam && delSet.has('__builtin_mock__')) {
+              ui.isFullMock = false;
+              ui.mcqList = [];
+            }
+            renderHeader();
+            renderCurrentView();
+          }
+        });
       }
     });
 
@@ -15265,18 +15326,26 @@
       }
     });
 
-    // Tự động kiểm tra bài giao / đề thi / lệnh mở đáp án mới từ cô Trâm mỗi 15 giây (khi không khóa thi giữa chừng)
+    // Tự động kiểm tra bài giao / đề thi / lệnh xóa đề mới từ cô Trâm mỗi 6 giây (khi không khóa thi giữa chừng)
     setInterval(async () => {
       if (document.hidden) return;
       if (Store.getState().role === 'teacher') return;
       if (ui.mcqMode === 'exam' && !ui.mcqSubmitted && ui.examLockEngaged) return;
       const cloudRes = await Store.pullCloudSchoolData(false);
       if (cloudRes && cloudRes.synced) {
+        const delSet = new Set(Store.getState().deletedExamIds || []);
+        if (ui.activeCustomExam && delSet.has(ui.activeCustomExam.id)) {
+          ui.activeCustomExam = null;
+          ui.mcqList = [];
+        }
+        if (ui.isFullMock && !ui.activeCustomExam && delSet.has('__builtin_mock__')) {
+          ui.isFullMock = false;
+          ui.mcqList = [];
+        }
         renderHeader();
         renderCurrentView();
-        toast('🔄 Đã tự động đồng bộ bài giao & đề thi mới nhất từ cô Trâm!', 'info');
       }
-    }, 15000);
+    }, 6000);
   }
 
   document.addEventListener('DOMContentLoaded', init);
