@@ -622,13 +622,17 @@ window.SchoolStore = (function () {
 
     const prevAvg = Number(st.avgScore || 0);
     const hadLowScoreBefore = (state.examLogs || []).some((lg) => lg.studentId === st.id && Number(lg.score) < 5);
+    const linkedAs = meta.assignmentId ? (state.assignments || []).find((a) => a.id === meta.assignmentId) : null;
+    const hideScoreFromStu = Boolean(linkedAs && linkedAs.allowViewScore === false && !linkedAs.revealAnswers);
     st.weeklyPoints += taskXp;
     st.monthlyPoints += taskXp;
     st.completedCount += 1;
-    st.avgScore = Number(((st.avgScore * 3 + scoreOn10) / 4).toFixed(1));
-    if (scoreOn10 > st.bestLessonScore || (scoreOn10 === st.bestLessonScore && elapsedSec < st.bestLessonTimeSec)) {
-      st.bestLessonScore = Number(scoreOn10.toFixed(2));
-      st.bestLessonTimeSec = Math.max(10, Math.round(elapsedSec));
+    if (!hideScoreFromStu) {
+      st.avgScore = Number(((st.avgScore * 3 + scoreOn10) / 4).toFixed(1));
+      if (scoreOn10 > st.bestLessonScore || (scoreOn10 === st.bestLessonScore && elapsedSec < st.bestLessonTimeSec)) {
+        st.bestLessonScore = Number(scoreOn10.toFixed(2));
+        st.bestLessonTimeSec = Math.max(10, Math.round(elapsedSec));
+      }
     }
     let completedOnTime = false;
     state.assignments.forEach((as) => {

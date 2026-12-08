@@ -1160,7 +1160,9 @@
                 <div class="btn-row">
                   ${
                     sub
-                      ? `<button class="btn btn-outline btn-sm" data-review-assign="${esc(as.id)}" type="button">${as.revealAnswers ? '👁️ Xem đáp án' : '🔒 Đã nộp (' + sub.score + 'đ)'}</button>`
+                      ? as.allowViewScore !== false || as.revealAnswers || Store.getState().role === 'teacher'
+                        ? `<button class="btn btn-outline btn-sm" data-review-assign="${esc(as.id)}" type="button">${as.revealAnswers ? '👁️ Xem đáp án' : '🔒 Đã nộp (' + sub.score + 'đ)'}</button>`
+                        : '<span class="pill-soft grade-pill-10">✅ Đã nộp · Điểm về Sổ điểm GV</span>'
                       : ''
                   }
                   ${
@@ -3834,6 +3836,59 @@
     const st = Store.getState();
     const studentLabel = st.role === 'teacher' ? 'Cô Trâm (Xem thử bài thi)' : `${cur.name} · Lớp ${cur.className}`;
 
+    // Nếu Giáo viên cài đặt "Học sinh được xem điểm: KHÔNG" -> tuyệt đối KHÔNG lộ điểm số, số câu đúng/sai hay chi tiết từng phần!
+    if (opts.hideScore) {
+      if (confettiLayer) confettiLayer.innerHTML = '';
+      const vioHtml =
+        Number(opts.violationCount || 0) > 0
+          ? `<div style="margin-top:10px;padding:10px 12px;border-radius:11px;background:#fef2f2;border:1.5px solid #fca5a5;color:#991b1b;font-size:0.84rem;font-weight:700;">
+               🚨 Hệ thống ghi nhận ${opts.violationCount} lần vi phạm quy chế thi và đã gửi biên bản trực tiếp về Giáo viên (Cô Trâm).
+             </div>`
+          : '';
+      body.innerHTML = `
+        <div class="score-popup-hero" style="background:linear-gradient(135deg,#0f766e 0%,#0d9488 55%,#14b8a6 100%);padding:26px 20px 22px;">
+          <div class="score-stage-foreground">
+            <span class="score-popup-eyebrow">✅ ĐÃ GHI NHẬN BÀI LÀM</span>
+            <h3 class="score-popup-title" style="margin:6px 0 6px;">Nộp bài thành công!</h3>
+            <p style="margin:0;opacity:0.92;font-size:0.88rem;">${esc(opts.examTitle || 'Bài kiểm tra Địa lí')}</p>
+          </div>
+        </div>
+        <div class="score-popup-content">
+          <div class="score-student-strip">
+            <span>🎓 <strong>${esc(studentLabel)}</strong></span>
+            <span class="pill-soft grade-pill-10">🔒 Gửi về Sổ điểm GV</span>
+          </div>
+          <div class="score-stats-4grid" style="grid-template-columns:repeat(2,minmax(0,1fr));">
+            <div class="score-stat-tile st-time">
+              <small>Thời gian làm bài</small>
+              <strong>${formatTime(opts.elapsedSec || 0)}</strong>
+            </div>
+            <div class="score-stat-tile st-right">
+              <small>Trạng thái nộp bài</small>
+              <strong>Đã lưu thành công</strong>
+            </div>
+          </div>
+          <div style="margin-top:10px;padding:12px 14px;border-radius:12px;background:#f0fdf4;border:1.5px solid #bbf7d0;color:#166534;font-size:0.86rem;line-height:1.5;">
+            <strong>🔒 Điểm số đang được ẩn theo cài đặt của Giáo viên.</strong><br/>
+            Bài làm của em đã được chấm tự động và gửi thẳng về <strong>Sổ điểm của Cô Trâm</strong>. Em không cần thao tác gì thêm.
+          </div>
+          ${vioHtml}
+          <div class="score-popup-actions" style="margin-top:14px;">
+            <button class="btn btn-primary btn-full-span" id="scoreReviewAnswersBtn" type="button">✅ Đã hiểu — Đóng thông báo</button>
+            ${opts.canRetry ? '<button class="btn btn-outline btn-full-span" id="scoreRetryExamBtn" type="button">↺ Làm lại đề này</button>' : ''}
+          </div>
+        </div>`;
+      modal.classList.remove('hidden');
+      $('#scoreReviewAnswersBtn', body)?.addEventListener('click', () => {
+        modal.classList.add('hidden');
+      });
+      $('#scoreRetryExamBtn', body)?.addEventListener('click', () => {
+        modal.classList.add('hidden');
+        if (typeof opts.onRetry === 'function') opts.onRetry();
+      });
+      return;
+    }
+
     let tier = 'try';
     let rankLabel = 'Cần cố gắng thêm';
     let headline = '💪 Cố lên nào, em làm được!';
@@ -4216,7 +4271,7 @@
 
         <div class="score-popup-actions">
           <button class="btn btn-primary btn-full-span" id="scoreReviewAnswersBtn" type="button">🔍 Xem chi tiết bài làm &amp; lời giải</button>
-          <button class="btn btn-outline" id="scoreRetryExamBtn" type="button">↺ Làm lại đề này</button>
+          ${opts.canRetry !== false ? '<button class="btn btn-outline" id="scoreRetryExamBtn" type="button">↺ Làm lại đề này</button>' : ''}
           <button class="btn btn-warm" id="scoreGoLeaderboardBtn" type="button">🏆 Xem Bảng Vàng</button>
         </div>
       </div>
@@ -4416,10 +4471,22 @@
       });
       renderStudentAssignedExamsStrip();
     }
+    const activeAsAfter = getActiveAssignmentObj();
+    const canSeeScoreAfter = !activeAsAfter || activeAsAfter.allowViewScore !== false || Store.getState().role === 'teacher';
+    const usedAttAfter = curStu && activeAsAfter && activeAsAfter.attemptsByStudent ? Number(activeAsAfter.attemptsByStudent[curStu.id] || 0) : 0;
+    const canRetryAfter =
+      !activeAsAfter ||
+      (activeAsAfter.allowRetake !== false &&
+        (Number(activeAsAfter.maxAttempts || 0) === 0 || usedAttAfter < Number(activeAsAfter.maxAttempts)));
+
     toast(
-      ui.examViolationCount > 0
-        ? `Đã nộp bài: ${scoreOn10}/10đ (🚨 Có ${ui.examViolationCount} lần phạm quy — đã gửi về Giáo viên)`
-        : `Đã chấm bài: ${scoreOn10}/10 điểm (+${res.earned}đ BXH${res.completedOnTime ? ', +2đ đúng hạn!' : ''})`,
+      !canSeeScoreAfter
+        ? ui.examViolationCount > 0
+          ? `✅ Đã nộp bài (🚨 Có ${ui.examViolationCount} lần phạm quy) — Bài làm & điểm đã gửi về Sổ điểm Giáo viên!`
+          : '✅ Đã nộp bài thành công! Điểm số đã được tự động gửi về Sổ điểm của Giáo viên.'
+        : ui.examViolationCount > 0
+          ? `Đã nộp bài: ${scoreOn10}/10đ (🚨 Có ${ui.examViolationCount} lần phạm quy — đã gửi về Giáo viên)`
+          : `Đã chấm bài: ${scoreOn10}/10 điểm (+${res.earned}đ BXH${res.completedOnTime ? ', +2đ đúng hạn!' : ''})`,
       ui.examViolationCount > 0 ? 'warn' : 'success'
     );
     renderHeader();
@@ -4431,6 +4498,8 @@
     openScoreCelebrationModal({
       examTitle,
       scoreOn10,
+      hideScore: !canSeeScoreAfter,
+      canRetry: canRetryAfter,
       rightLabel: `${totalRightCount}/${totalItemCount}`,
       wrongLabel: `${Math.max(0, totalItemCount - totalRightCount)} câu`,
       elapsedSec,
@@ -4439,7 +4508,8 @@
       violationCount: ui.examViolationCount,
       parts: partsBreakdown,
       onRetry: () => {
-        if (ui.activeCustomExam) startCustomWordExam(ui.activeCustomExam);
+        if (activeAsAfter) startAssignedMatrixExam(activeAsAfter);
+        else if (ui.activeCustomExam) startCustomWordExam(ui.activeCustomExam);
         else startMcqSession(ui.isFullMock);
       }
     });
@@ -4727,7 +4797,7 @@
         </div>
         <div class="btn-row">
           ${!ui.mcqSubmitted ? '<button class="btn btn-orange" id="submitExamBtnBottom" type="button">✔ Nộp bài</button>' : ''}
-          <button class="btn btn-orange" id="mcqReportResultBtn" type="button">📊 Báo kết quả</button>
+          ${canSeeScore || Store.getState().role === 'teacher' ? '<button class="btn btn-orange" id="mcqReportResultBtn" type="button">📊 Báo kết quả</button>' : ''}
         </div>
       </div>`;
 
@@ -6368,7 +6438,13 @@
                 </div>
               </div>
               <div class="btn-row">
-                ${sub ? `<button class="btn btn-outline btn-sm" data-review-assign="${esc(as.id)}" type="button">${as.revealAnswers ? '👁️ Xem đáp án' : '📄 Xem điểm (' + sub.score + 'đ)'}</button>` : ''}
+                ${
+                  sub
+                    ? as.allowViewScore !== false || as.revealAnswers || Store.getState().role === 'teacher'
+                      ? `<button class="btn btn-outline btn-sm" data-review-assign="${esc(as.id)}" type="button">${as.revealAnswers ? '👁️ Xem đáp án' : '📄 Xem điểm (' + sub.score + 'đ)'}</button>`
+                      : '<span class="pill-soft grade-pill-10">✅ Đã nộp · Điểm về Sổ điểm GV</span>'
+                    : ''
+                }
                 ${
                   !outOfAttempts && win.state === 'open'
                     ? `<button class="btn btn-primary btn-sm" ${as.useMatrix || as.type === 'de-thi' ? `data-start-assign="${esc(as.id)}"` : `data-goto="${esc(as.type)}"`} type="button">${sub ? 'Làm lại' : 'Vào làm bài'}</button>`
@@ -6874,21 +6950,31 @@
         (f) => f.studentId === cur.id || f.accountId === cur.accountId
       );
       const myHistory = Array.isArray(cur.history) ? cur.history : [];
+      const hiddenTitles = new Set(
+        (st.assignments || [])
+          .filter((a) => a && a.allowViewScore === false && !a.revealAnswers)
+          .map((a) => stripAccents(a.title || '').toLowerCase())
+      );
+      const isHiddenRow = (title) => st.role !== 'teacher' && hiddenTitles.has(stripAccents(title || '').toLowerCase());
       const rows = [];
       myFiles.forEach((f) => {
+        const hideSc = isHiddenRow(f.examTitle);
         rows.push({
           title: f.examTitle || 'Đề thi TN THPT',
           type: 'Đề thi 18–4–6',
-          score: Number(f.score || 0).toFixed(2),
+          score: hideSc ? '🔒 Sổ điểm GV' : Number(f.score || 0).toFixed(2),
+          hideScore: hideSc,
           date: f.submittedAt ? String(f.submittedAt).slice(0, 10) : Store.getToday(),
           time: f.submittedAt && String(f.submittedAt).length > 10 ? String(f.submittedAt).slice(11, 16) : ''
         });
       });
       myHistory.forEach((h) => {
+        const hideSc = isHiddenRow(h.title || h.topic);
         rows.push({
           title: h.title || h.topic || 'Luyện tập Địa lí',
           type: typeLabel(h.type || 'trac-nghiem'),
-          score: Number(h.score || 0).toFixed(2),
+          score: hideSc ? '🔒 Sổ điểm GV' : Number(h.score || 0).toFixed(2),
+          hideScore: hideSc,
           date: h.date || Store.getToday(),
           time: h.time || ''
         });
@@ -6911,7 +6997,7 @@
                       <td>${i + 1}</td>
                       <td><strong>${esc(r.title)}</strong></td>
                       <td><span class="pill-soft grade-pill-11">${esc(r.type)}</span></td>
-                      <td><strong style="color:${Number(r.score) >= 5 ? '#047868' : '#dc2626'};">${esc(r.score)} đ</strong></td>
+                      <td>${r.hideScore ? '<span class="pill-soft grade-pill-10">🔒 Gửi về Sổ điểm GV</span>' : `<strong style="color:${Number(r.score) >= 5 ? '#047868' : '#dc2626'};">${esc(r.score)} đ</strong>`}</td>
                       <td class="muted small">${formatDateVN(r.date)} ${esc(r.time)}</td>
                     </tr>`
                   )
