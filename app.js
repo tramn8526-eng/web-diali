@@ -1890,28 +1890,6 @@
     const showMindmap = mode === 'all' || mode === 'mindmap';
     const showNotes = mode === 'all' || mode === 'notes';
 
-    const stages =
-      focusStages && focusStages.length
-        ? focusStages
-        : (lesson.videoSteps && lesson.videoSteps.length
-            ? lesson.videoSteps.map((vs, idx) => ({
-                secId: '',
-                num: String(idx + 1).padStart(2, '0'),
-                title: vs.title,
-                subTopics: [],
-                keyPoints: [vs.script || displaySummary],
-                totalPoints: 1
-              }))
-            : [
-                {
-                  secId: '',
-                  num: '01',
-                  title: lesson.title,
-                  subTopics: [],
-                  keyPoints: [displaySummary],
-                  totalPoints: 1
-                }
-              ]);
     const tocStripHtml =
       showContent && tocItems && tocItems.length
         ? `<div class="lesson-toc-strip" aria-label="Đi nhanh tới các mục trong bài">
@@ -2183,13 +2161,6 @@
         else arr.push(idx);
         st.highlights[lesson.id] = arr;
         Store.save();
-        renderTheory();
-      });
-    });
-
-    $$('[data-vstep]', detailEl).forEach((el) => {
-      el.addEventListener('click', () => {
-        ui.activeVideoStep = Number(el.dataset.vstep);
         renderTheory();
       });
     });
