@@ -146,6 +146,7 @@ window.GeoV2Core = (function () {
         wrongItems.push({
           id: q.id,
           qType: 'true_false',
+          type: 'dung-sai',
           grade: q.grade || '12',
           topic: q.topic || 'Đúng / Sai',
           stem: q.title || q.stem || 'Câu hỏi Đúng / Sai',
@@ -167,9 +168,12 @@ window.GeoV2Core = (function () {
         wrongItems.push({
           id: q.id,
           qType: 'short_answer',
+          type: 'tra-loi-ngan',
           grade: q.grade || '12',
           topic: q.topic || q.category || 'Trả lời ngắn',
           stem: q.stem,
+          numericAnswer: q.numericAnswer ?? null,
+          studentAnswer: val || '',
           displayAnswer: q.displayAnswer || (q.numericAnswer !== null ? String(q.numericAnswer).replace('.', ',') : ''),
           explanation: (q.steps || []).join(' → ')
         });
@@ -315,6 +319,30 @@ window.GeoV2Core = (function () {
     streak_milestone: 'Thưởng mốc chuỗi học'
   };
 
+  const XP_RANK_TIERS = [
+    { id: 'tan_binh', name: 'Tân binh Địa lí', rangeLabel: '0–199 XP', minXp: 0, maxXp: 199, tone: 'slate', color: '#64748b', bg: '#e2e8f0', border: '#cbd5e1' },
+    { id: 'nha_tham_hiem', name: 'Nhà thám hiểm', rangeLabel: '200–499 XP', minXp: 200, maxXp: 499, tone: 'green', color: '#16a34a', bg: '#dcfce7', border: '#86efac' },
+    { id: 'chuyen_gia_ban_do', name: 'Chuyên gia bản đồ', rangeLabel: '500–999 XP', minXp: 500, maxXp: 999, tone: 'blue', color: '#2563eb', bg: '#dbeafe', border: '#93c5fd' },
+    { id: 'bac_thay_so_lieu', name: 'Bậc thầy số liệu', rangeLabel: '1.000–1.999 XP', minXp: 1000, maxXp: 1999, tone: 'purple', color: '#7c3aed', bg: '#ede9fe', border: '#c4b5fd' },
+    { id: 'chien_binh_dia_li', name: 'Chiến binh Địa lí', rangeLabel: '2.000–3.999 XP', minXp: 2000, maxXp: 3999, tone: 'orange', color: '#ea580c', bg: '#ffedd5', border: '#fdba74' },
+    { id: 'geo_master', name: 'GEO MASTER', rangeLabel: 'Từ 4.000 XP', minXp: 4000, maxXp: Infinity, tone: 'gold', color: '#b45309', bg: '#fef3c7', border: '#fcd34d' }
+  ];
+
+  function getStudentRank(totalXp) {
+    const xp = Math.max(0, Math.round(Number(totalXp) || 0));
+    let idx = 0;
+    for (let i = 0; i < XP_RANK_TIERS.length; i++) {
+      if (xp >= XP_RANK_TIERS[i].minXp) idx = i;
+    }
+    const current = XP_RANK_TIERS[idx];
+    const next = XP_RANK_TIERS[idx + 1] || null;
+    const xpToNext = next ? Math.max(0, next.minXp - xp) : 0;
+    const progressPct = next
+      ? Math.min(100, Math.max(0, Math.round(((xp - current.minXp) / Math.max(1, next.minXp - current.minXp)) * 100)))
+      : 100;
+    return { xp, current, next, xpToNext, progressPct, index: idx };
+  }
+
   function ensureV2State(state) {
     if (!Array.isArray(state.xpLedger)) state.xpLedger = [];
     if (!Array.isArray(state.validAttendance)) state.validAttendance = []; // [{ studentId, date, source }]
@@ -322,6 +350,10 @@ window.GeoV2Core = (function () {
     if (!state.mistakeBook || typeof state.mistakeBook !== 'object') state.mistakeBook = {};
     if (!state.favoriteQuestions || typeof state.favoriteQuestions !== 'object') state.favoriteQuestions = {};
     if (!state.studentGoals || typeof state.studentGoals !== 'object') state.studentGoals = {};
+    if (!state.studentSurveys || typeof state.studentSurveys !== 'object') state.studentSurveys = {};
+    if (!Array.isArray(state.questionReports)) state.questionReports = [];
+    if (!Array.isArray(state.arenaMatches)) state.arenaMatches = [];
+    if (!state.daily10Done || typeof state.daily10Done !== 'object') state.daily10Done = {};
     if (!Array.isArray(state.auditLogs)) state.auditLogs = [];
     if (!state.alertDispositions || typeof state.alertDispositions !== 'object') state.alertDispositions = {};
     if (!Array.isArray(state.reminderDedupKeys)) state.reminderDedupKeys = [];
@@ -329,10 +361,111 @@ window.GeoV2Core = (function () {
     if (!state.v2Settings || typeof state.v2Settings !== 'object') {
       state.v2Settings = {
         examDurationMinutes: (window.GEO_V2_CONFIG && window.GEO_V2_CONFIG.DEFAULT_EXAM_MINUTES) || 35,
-        dailyXpCap: (window.GEO_V2_CONFIG && window.GEO_V2_CONFIG.DAILY_XP_CAP) || 100
+        dailyXpCap: (window.GEO_V2_CONFIG && window.GEO_V2_CONFIG.DAILY_XP_CAP) || 100,
+        examTargetDate: '2027-06-26'
       };
+    } else if (!state.v2Settings.examTargetDate) {
+      state.v2Settings.examTargetDate = '2027-06-26';
     }
     return state;
+  }
+
+  function toggleFavoriteQuestion(state, studentId, qInput) {
+    ensureV2State(state);
+    const qId = typeof qInput === 'string' ? qInput : qInput && qInput.id;
+    if (!studentId || !qId) return { saved: false, list: [] };
+    if (!Array.isArray(state.favoriteQuestions[studentId])) state.favoriteQuestions[studentId] = [];
+    const list = state.favoriteQuestions[studentId];
+    const idx = list.findIndex((x) => (typeof x === 'string' ? x : x && x.id) === qId);
+    if (idx >= 0) {
+      list.splice(idx, 1);
+      return { saved: false, list };
+    }
+    const qObj = typeof qInput === 'object' && qInput ? qInput : { id: qId };
+    list.unshift({
+      id: qId,
+      grade: qObj.grade || '12',
+      topic: qObj.topic || 'Địa lí THPT',
+      stem: qObj.stem || '',
+      options: qObj.options || [],
+      answer: qObj.answer,
+      explanation: qObj.explanation || '',
+      savedAt: getVietnamDate()
+    });
+    return { saved: true, list };
+  }
+
+  function submitQuestionReport(state, { studentId, studentName, className, questionId, stem, prompt, reason, note }) {
+    ensureV2State(state);
+    const qText = String(prompt || stem || '').slice(0, 180);
+    const entry = {
+      id: 'qr-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+      studentId: studentId || '',
+      studentName: studentName || 'Học sinh',
+      className: className || '',
+      questionId: questionId || '',
+      stem: qText,
+      prompt: qText,
+      reason: reason || 'Đề chưa rõ',
+      note: String(note || '').trim(),
+      status: 'open',
+      date: getVietnamDate(),
+      time: getVietnamTimeStr()
+    };
+    state.questionReports.unshift(entry);
+    if (state.questionReports.length > 300) state.questionReports = state.questionReports.slice(0, 300);
+    return entry;
+  }
+
+  function resolveQuestionReport(state, reportId) {
+    ensureV2State(state);
+    const item = state.questionReports.find((r) => r.id === reportId);
+    if (!item) return false;
+    item.status = 'resolved';
+    item.resolvedAt = getVietnamDate();
+    appendAuditLog(state, 'Giáo viên', 'RESOLVE_QUESTION_REPORT', `Đã xử lí phản hồi lỗi câu hỏi ${item.questionId} (${item.reason})`);
+    return true;
+  }
+
+  function pickDaily10Questions(allMcq, dateIso = null) {
+    const list = Array.isArray(allMcq) ? [...allMcq] : [];
+    if (list.length <= 10) return list;
+    const seedStr = String(dateIso || getVietnamDate());
+    let seed = 0;
+    for (let i = 0; i < seedStr.length; i++) seed = (seed * 31 + seedStr.charCodeAt(i)) >>> 0;
+    const rng = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    for (let i = list.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [list[i], list[j]] = [list[j], list[i]];
+    }
+    return list.slice(0, 10);
+  }
+
+  function buildPersonalizedStudyPlan(goal = 8, dailyMinutes = 30, weakArea = 'Đúng – Sai') {
+    const g = Number(goal || 8);
+    const mins = Number(dailyMinutes || 30);
+    const tier =
+      g >= 9
+        ? { badge: 'Lộ trình Thủ khoa (9–10đ)', focus: 'Nắm tuyệt đối 18 câu TN, ăn trọn 4/4 ý Đúng – Sai và không mất điểm tính toán 4 ô.' }
+        : g >= 8
+        ? { badge: 'Lộ trình Khá Giỏi (8+ điểm)', focus: 'Vững lý thuyết Địa 12, thành thạo Atlat + 14 công thức tính toán và luyện đề chuẩn 35 phút.' }
+        : g >= 7
+        ? { badge: 'Lộ trình Vững vàng (7+ điểm)', focus: 'Củng cố kiến thức trọng tâm Địa 12, đọc chuẩn Atlat 2025 và ăn chắc 3/4 ý Đúng – Sai.' }
+        : { badge: 'Lộ trình Chắc gốc (5–6đ)', focus: 'Học chắc từ khóa trọng tâm trong Kho kiến thức, đọc Atlat trực tiếp và làm đúng nhóm câu Nhận biết – Thông hiểu.' };
+
+    return {
+      badge: tier.badge,
+      focus: tier.focus,
+      steps: [
+        `⏱️ Mỗi ngày dành ${mins} phút: làm trọn bộ "Mỗi ngày 10 câu Địa lí" để giữ chuỗi chuyên cần.`,
+        `🎯 Ưu tiên khắc phục điểm yếu (${weakArea}): luyện tối thiểu 1 lượt/ngày và lưu câu sai vào Sổ tay 1–3–7 ngày.`,
+        `📘 Cuối ngày ôn nhanh từ khóa trọng tâm và ghi chú bài học trong mục Lý thuyết Địa lí 10 · 11 · 12.`,
+        `📝 Cuối tuần bấm giờ làm 1 Đề thi thử 18–4–6 trọn bộ và xem Báo cáo cá nhân.`
+      ]
+    };
   }
 
   function recordQualifyingAttendance(state, studentId, qualifyingSource, dateOverride = null) {
@@ -468,7 +601,273 @@ window.GeoV2Core = (function () {
       .sort((a, b) => b.totalIndex - a.totalIndex);
   }
 
-  // ==================== 5. MISTAKE BOOK (SPACED REPETITION 1 -> 3 -> 7 DAYS) ====================
+  // ==================== 4B. 6 HẠNG MỤC VINH DANH ĐA CHIỀU (TUẦN / THÁNG) ====================
+  function computeHonorAwards(state, opts = {}) {
+    ensureV2State(state);
+    const period = opts.period === 'month' ? 'month' : 'week';
+    const classFilter = opts.classFilter && opts.classFilter !== 'ALL' ? opts.classFilter : 'ALL';
+    const allStudents = (state.students || []).filter((s) => classFilter === 'ALL' || s.className === classFilter);
+    const examLogs = state.examLogs || [];
+    const mistakeBook = state.mistakeBook || {};
+    const theoryLogs = state.theoryLogs || [];
+
+    const calcSimpleStreak = (dates) => {
+      if (!Array.isArray(dates) || !dates.length) return 0;
+      const set = new Set(dates);
+      let s = 0;
+      const base = getVietnamDate();
+      for (let i = 0; i < 60; i++) {
+        const d = addDaysIso(base, -i);
+        if (set.has(d)) s++;
+        else if (i > 0) break;
+      }
+      return s;
+    };
+
+    const enriched = allStudents.map((s) => {
+      const xpSum = getStudentXpSummary(state, s.id);
+      const periodPts = period === 'month' ? Number(s.monthlyPoints || 0) : Number(s.weeklyPoints || 0);
+      const scoreXp = Math.max(periodPts, xpSum.totalXp);
+      const attCount = (s.attendanceDates || []).length;
+      const streak = calcSimpleStreak(s.attendanceDates || []);
+      const myLogs = examLogs.filter((lg) => lg.studentId === s.id);
+      const myMistakes = mistakeBook[s.id] || [];
+      const fixedMistakes = myMistakes.filter((m) => m.status === 'mastered').length;
+      const myTheory = theoryLogs.filter((lg) => lg.studentId === s.id).length;
+
+      let progressDelta = 0;
+      if (myLogs.length >= 2) {
+        const latest = Number(myLogs[0].score || 0);
+        const oldest = Number(myLogs[myLogs.length - 1].score || 0);
+        progressDelta = Math.max(0, Number((latest - oldest).toFixed(2)));
+      } else {
+        const best = Number(s.bestLessonScore || 0);
+        const avg = Number(s.avgScore || 0);
+        progressDelta = best > avg ? Number((best - avg).toFixed(2)) : 0;
+      }
+
+      const effortScore = Number(s.completedCount || 0) * 3 + fixedMistakes * 5 + myTheory * 2 + myLogs.length * 2;
+      const bestScore = Number(s.bestLessonScore || s.avgScore || 0);
+      const bestSec = Number(s.bestLessonTimeSec || 9999);
+
+      return {
+        student: s,
+        scoreXp,
+        periodPts,
+        avgScore: Number(s.avgScore || 0),
+        attCount,
+        streak,
+        progressDelta,
+        effortScore,
+        fixedMistakes,
+        completedCount: Number(s.completedCount || 0),
+        bestScore,
+        bestSec
+      };
+    });
+
+    const pickTop = (sorter, preferDistinctFrom = new Set()) => {
+      if (!enriched.length) return null;
+      const sorted = [...enriched].sort(sorter);
+      const distinct = sorted.find((x) => !preferDistinctFrom.has(x.student.id));
+      return distinct || sorted[0];
+    };
+
+    const usedIds = new Set();
+
+    // 1. TOP MASTER — Kết quả học tập xuất sắc
+    const master = pickTop((a, b) => b.scoreXp - a.scoreXp || b.avgScore - a.avgScore);
+    if (master) usedIds.add(master.student.id);
+
+    // 2. TOP CHUYÊN CẦN — Duy trì học tập đều đặn
+    const diligent = pickTop((a, b) => b.streak - a.streak || b.attCount - a.attCount || b.scoreXp - a.scoreXp, usedIds);
+    if (diligent) usedIds.add(diligent.student.id);
+
+    // 3. TOP BỨT PHÁ — Có mức tiến bộ nổi bật
+    const breakthrough = pickTop(
+      (a, b) => b.progressDelta - a.progressDelta || b.bestScore - a.bestScore || b.effortScore - a.effortScore,
+      usedIds
+    );
+    if (breakthrough) usedIds.add(breakthrough.student.id);
+
+    // 4. TOP NỖ LỰC — Tích cực luyện tập và sửa lỗi
+    const effort = pickTop(
+      (a, b) => b.effortScore - a.effortScore || b.fixedMistakes - a.fixedMistakes || b.completedCount - a.completedCount,
+      usedIds
+    );
+    if (effort) usedIds.add(effort.student.id);
+
+    // 5. TOP TỐC ĐỘ — Hoàn thành nhanh với độ chính xác cao
+    const speedPool = enriched.filter((x) => x.bestScore >= 6.5 && x.bestSec < 9000);
+    const speedSorted = (speedPool.length ? speedPool : enriched).sort(
+      (a, b) => a.bestSec - b.bestSec || b.bestScore - a.bestScore
+    );
+    const speed = speedSorted.find((x) => !usedIds.has(x.student.id)) || speedSorted[0] || null;
+
+    // 6. LỚP HỌC XUẤT SẮC — Tỉ lệ hoàn thành nhiệm vụ cao
+    const classList = calcClassCompetition(state);
+    const bestClass =
+      classFilter !== 'ALL'
+        ? classList.find((c) => c.className === classFilter) || classList[0]
+        : classList[0] || null;
+
+    return [
+      {
+        id: 'top_master',
+        title: 'TOP MASTER',
+        criteria: 'Kết quả học tập xuất sắc',
+        tone: 'gold',
+        winnerName: master ? master.student.name : 'Chưa có dữ liệu',
+        winnerSub: master ? `Lớp ${master.student.className}` : '—',
+        metricText: master ? `${master.scoreXp.toLocaleString('vi-VN')} XP · ĐTB ${master.avgScore}đ` : 'Đang cập nhật'
+      },
+      {
+        id: 'top_diligent',
+        title: 'TOP CHUYÊN CẦN',
+        criteria: 'Duy trì học tập đều đặn',
+        tone: 'orange',
+        winnerName: diligent ? diligent.student.name : 'Chưa có dữ liệu',
+        winnerSub: diligent ? `Lớp ${diligent.student.className}` : '—',
+        metricText: diligent ? `Chuỗi ${diligent.streak} ngày · ${diligent.attCount} ngày học` : 'Đang cập nhật'
+      },
+      {
+        id: 'top_breakthrough',
+        title: 'TOP BỨT PHÁ',
+        criteria: 'Có mức tiến bộ nổi bật',
+        tone: 'blue',
+        winnerName: breakthrough ? breakthrough.student.name : 'Chưa có dữ liệu',
+        winnerSub: breakthrough ? `Lớp ${breakthrough.student.className}` : '—',
+        metricText: breakthrough
+          ? breakthrough.progressDelta > 0
+            ? `Tiến bộ +${breakthrough.progressDelta.toFixed(1).replace('.', ',')}đ · Cao nhất ${breakthrough.bestScore}đ`
+            : `Đạt ${breakthrough.bestScore}đ · Bứt phá tích cực`
+          : 'Đang cập nhật'
+      },
+      {
+        id: 'top_effort',
+        title: 'TOP NỖ LỰC',
+        criteria: 'Tích cực luyện tập và sửa lỗi',
+        tone: 'teal',
+        winnerName: effort ? effort.student.name : 'Chưa có dữ liệu',
+        winnerSub: effort ? `Lớp ${effort.student.className}` : '—',
+        metricText: effort
+          ? `${effort.completedCount} bài luyện${effort.fixedMistakes ? ` · Sửa ${effort.fixedMistakes} lỗi` : ' · Rèn luyện bền bỉ'}`
+          : 'Đang cập nhật'
+      },
+      {
+        id: 'top_speed',
+        title: 'TOP TỐC ĐỘ',
+        criteria: 'Hoàn thành nhanh với độ chính xác cao',
+        tone: 'purple',
+        winnerName: speed ? speed.student.name : 'Chưa có dữ liệu',
+        winnerSub: speed ? `Lớp ${speed.student.className}` : '—',
+        metricText: speed
+          ? speed.bestSec < 9000
+            ? `${Math.floor(speed.bestSec / 60)}p ${speed.bestSec % 60}s · ${speed.bestScore}đ`
+            : `Đạt ${speed.bestScore}đ · Xử lí nhanh`
+          : 'Đang cập nhật'
+      },
+      {
+        id: 'top_class',
+        title: 'LỚP HỌC XUẤT SẮC',
+        criteria: 'Tỉ lệ hoàn thành nhiệm vụ cao',
+        tone: 'emerald',
+        winnerName: bestClass ? `Tập thể lớp ${bestClass.className}` : 'Chưa có lớp',
+        winnerSub: bestClass ? `Sĩ số ${bestClass.memberCount} học sinh` : '—',
+        metricText: bestClass
+          ? bestClass.insufficientData
+            ? `Sẵn sàng thi đua (${bestClass.memberCount} HS)`
+            : `Hoàn thành ${bestClass.onTimeRate}% · Chỉ số ${bestClass.totalIndex}/100`
+          : 'Đang cập nhật'
+      }
+    ];
+  }
+
+  // ==================== 5. SMART MISTAKE BOOK (7 CAUSES + SPACED REPETITION 1 -> 3 -> 7 DAYS) ====================
+  const MISTAKE_CAUSES = [
+    {
+      label: 'Chưa thuộc kiến thức',
+      tone: 'rose',
+      tip: 'Ôn lại ý trọng tâm và từ khóa bài học tương ứng trong Kho kiến thức.'
+    },
+    {
+      label: 'Nhầm lẫn khái niệm',
+      tone: 'purple',
+      tip: 'Ghi chú đối chiếu 2 khái niệm gần nghĩa (VD: cơ cấu vs tốc độ tăng trưởng, nội lực vs ngoại lực).'
+    },
+    {
+      label: 'Đọc sai đề',
+      tone: 'amber',
+      tip: 'Gạch chân từ khóa bẫy ("không đúng", "ngoại trừ", "chủ yếu nhất", "hàng đầu") trước khi chọn đáp án.'
+    },
+    {
+      label: 'Sai công thức',
+      tone: 'blue',
+      tip: 'Tra lại Thư viện 14 Công thức Địa lí để nhớ chắc tử số, mẫu số và công thức quy đổi.'
+    },
+    {
+      label: 'Sai đơn vị',
+      tone: 'orange',
+      tip: 'Kiểm tra kỹ nghìn/triệu/tỉ, tấn → tạ (×10), ‰ → % (÷10), km² → ha (×100) trước khi bấm máy.'
+    },
+    {
+      label: 'Sai cách làm tròn',
+      tone: 'cyan',
+      tip: 'Đọc kỹ yêu cầu làm tròn hàng đơn vị hay 1 chữ số thập phân; chú ý quy tắc phiếu tô tối đa 4 kí tự.'
+    },
+    {
+      label: 'Chưa biết phân tích số liệu',
+      tone: 'teal',
+      tip: 'Thực hành đọc bảng số liệu theo 3 bước: nhận xét tổng quát → so sánh tăng/giảm (hiệu & lần) → rút ra xu hướng.'
+    }
+  ];
+
+  function classifyMistakeReason(w) {
+    if (!w) return 'Chưa thuộc kiến thức';
+    if (w.reason && MISTAKE_CAUSES.some((c) => c.label === w.reason)) return w.reason;
+    const stemLow = String(w.stem || '').toLowerCase();
+    const type = String(w.type || '').toLowerCase();
+
+    // Phân loại thông minh cho Trả lời ngắn có số liệu
+    if (type === 'tra-loi-ngan' || type === 'sa') {
+      const expNum = Number(w.numericAnswer);
+      const parsedStu = normalizeShortAnswer(w.studentAnswer);
+      const stuNum = parsedStu.valid ? parsedStu.numeric : null;
+      if (!Number.isNaN(expNum) && expNum !== 0 && stuNum !== null) {
+        const ratio = Math.abs(stuNum / expNum);
+        if (
+          Math.abs(ratio - 10) < 0.15 ||
+          Math.abs(ratio - 0.1) < 0.015 ||
+          Math.abs(ratio - 100) < 1.5 ||
+          Math.abs(ratio - 0.01) < 0.002 ||
+          Math.abs(ratio - 1000) < 15 ||
+          Math.abs(ratio - 0.001) < 0.0002
+        ) {
+          return 'Sai đơn vị';
+        }
+        const diff = Math.abs(stuNum - expNum);
+        if (diff > 0 && diff <= Math.max(0.6, Math.abs(expNum) * 0.03)) {
+          return 'Sai cách làm tròn';
+        }
+      }
+      if (stemLow.includes('bảng') || stemLow.includes('biểu đồ') || stemLow.includes('nhận xét')) {
+        return 'Chưa biết phân tích số liệu';
+      }
+      return 'Sai công thức';
+    }
+
+    if (stemLow.includes('không đúng') || stemLow.includes('không phải') || stemLow.includes('ngoại trừ') || stemLow.includes('chủ yếu nhất')) {
+      return 'Đọc sai đề';
+    }
+    if (stemLow.includes('bảng số liệu') || stemLow.includes('biểu đồ') || stemLow.includes('cho bảng') || stemLow.includes('tỉ trọng')) {
+      return 'Chưa biết phân tích số liệu';
+    }
+    if (type === 'dung-sai' || type === 'tf') {
+      return 'Nhầm lẫn khái niệm';
+    }
+    return 'Chưa thuộc kiến thức';
+  }
+
   function recordMistakes(state, studentId, wrongItems, dateOverride = null) {
     ensureV2State(state);
     if (!studentId || !Array.isArray(wrongItems) || !wrongItems.length) return;
@@ -479,16 +878,26 @@ window.GeoV2Core = (function () {
     wrongItems.forEach((w) => {
       const idx = list.findIndex((m) => m.id === w.id);
       const nextDate = addDaysIso(today, 1);
+      const autoReason = classifyMistakeReason(w);
       if (idx >= 0) {
-        list[idx].consecutiveCorrect = 0;
-        list[idx].status = 'reviewing';
-        list[idx].nextReviewDate = nextDate;
-        list[idx].lastWrongDate = today;
+        list[idx] = {
+          ...list[idx],
+          ...w,
+          reason: list[idx].reason || autoReason,
+          wrongCount: (list[idx].wrongCount || 1) + 1,
+          consecutiveCorrect: 0,
+          reviewStage: 1,
+          status: 'reviewing',
+          nextReviewDate: nextDate,
+          lastWrongDate: today
+        };
       } else {
         list.unshift({
           ...w,
-          reason: '',
+          reason: autoReason,
+          wrongCount: 1,
           consecutiveCorrect: 0,
+          reviewStage: 1,
           status: 'reviewing',
           nextReviewDate: nextDate,
           lastWrongDate: today
@@ -502,14 +911,17 @@ window.GeoV2Core = (function () {
     const today = dateOverride || getVietnamDate();
     const list = state.mistakeBook[studentId] || [];
     const item = list.find((m) => m.id === questionId);
-    if (!item) return { mastered: false, xpGranted: 0 };
+    if (!item) return { mastered: false, xpGranted: 0, nextIntervalDays: 1, consecutiveCorrect: 0 };
 
     if (isCorrect) {
       const att = recordQualifyingAttendance(state, studentId, 'mistake_review', today);
       item.consecutiveCorrect = (item.consecutiveCorrect || 0) + 1;
-      if (item.consecutiveCorrect >= 2) {
+      item.lastReviewDate = today;
+
+      if (item.consecutiveCorrect >= 3) {
         item.status = 'mastered';
-        item.nextReviewDate = addDaysIso(today, 7);
+        item.reviewStage = 'mastered';
+        item.nextReviewDate = addDaysIso(today, 30);
         const xp = grantXpEvent(state, {
           studentId,
           eventKey: `mistake_fix:${studentId}:${questionId}`,
@@ -518,16 +930,50 @@ window.GeoV2Core = (function () {
           bypassCap: false,
           dateOverride: today
         });
-        return { mastered: true, xpGranted: xp.granted, attendanceXp: att.xpGranted || 0 };
-      } else {
-        item.nextReviewDate = addDaysIso(today, 3);
-        return { mastered: false, xpGranted: 0, attendanceXp: att.xpGranted || 0 };
+        return {
+          mastered: true,
+          xpGranted: xp.granted,
+          attendanceXp: att.xpGranted || 0,
+          nextIntervalDays: 0,
+          consecutiveCorrect: item.consecutiveCorrect
+        };
       }
+      if (item.consecutiveCorrect === 2) {
+        item.status = 'reviewing';
+        item.reviewStage = 7;
+        item.nextReviewDate = addDaysIso(today, 7);
+        return {
+          mastered: false,
+          xpGranted: 0,
+          attendanceXp: att.xpGranted || 0,
+          nextIntervalDays: 7,
+          consecutiveCorrect: 2
+        };
+      }
+      item.status = 'reviewing';
+      item.reviewStage = 3;
+      item.nextReviewDate = addDaysIso(today, 3);
+      return {
+        mastered: false,
+        xpGranted: 0,
+        attendanceXp: att.xpGranted || 0,
+        nextIntervalDays: 3,
+        consecutiveCorrect: 1
+      };
     } else {
       item.consecutiveCorrect = 0;
+      item.reviewStage = 1;
+      item.wrongCount = (item.wrongCount || 1) + 1;
       item.status = 'reviewing';
       item.nextReviewDate = addDaysIso(today, 1);
-      return { mastered: false, xpGranted: 0 };
+      item.lastWrongDate = today;
+      return {
+        mastered: false,
+        xpGranted: 0,
+        attendanceXp: 0,
+        nextIntervalDays: 1,
+        consecutiveCorrect: 0
+      };
     }
   }
 
@@ -757,12 +1203,22 @@ window.GeoV2Core = (function () {
     finalizeDraftIdempotent,
     clearDraft,
     ensureV2State,
+    toggleFavoriteQuestion,
+    submitQuestionReport,
+    resolveQuestionReport,
+    pickDaily10Questions,
+    buildPersonalizedStudyPlan,
     XP_REWARD_TABLE,
     XP_SOURCE_LABELS,
+    XP_RANK_TIERS,
+    getStudentRank,
     recordQualifyingAttendance,
     grantXpEvent,
     getStudentXpSummary,
     calcClassCompetition,
+    computeHonorAwards,
+    MISTAKE_CAUSES,
+    classifyMistakeReason,
     recordMistakes,
     reviewMistakeResult,
     validateExcelImportRows,

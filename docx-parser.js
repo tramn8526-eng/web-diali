@@ -140,6 +140,33 @@ window.DocxParser = (function () {
     });
   }
 
+  // Trích các phương án A. B. C. D. nằm trên 1 dòng hoặc nhiều dòng (dùng chung cho Đề thi & Ngân hàng TN)
+  function extractInlineMcqOptions(para) {
+    const text = para.rawText || para.text || '';
+    const regex = /(?:^|\s)\*?([A-D])[\.\)]\s+/g;
+    const matches = [];
+    let m;
+    while ((m = regex.exec(text)) !== null) {
+      const letterIdx = m.index + m[0].indexOf(m[1]);
+      matches.push({ letter: m[1], start: letterIdx, contentStart: m.index + m[0].length, isStar: m[0].includes('*') });
+    }
+    if (!matches.length) return null;
+
+    const results = [];
+    for (let i = 0; i < matches.length; i++) {
+      const cur = matches[i];
+      const nextStart = i + 1 < matches.length ? matches[i + 1].start : text.length;
+      const optText = text.slice(cur.contentStart, nextStart).trim();
+      const isUnderlined = cur.isStar || spanHasUnderline(para, cur.start, nextStart);
+      results.push({
+        idx: 'ABCD'.indexOf(cur.letter),
+        text: optText,
+        underlined: isUnderlined
+      });
+    }
+    return results;
+  }
+
   // ==================== 1. PHÂN TÍCH BÀI LÝ THUYẾT TỪ WORD ====================
   function detectTheoryLevel(p, hasRomanHeadings) {
     const st = (p.style || '').toLowerCase();
@@ -258,7 +285,7 @@ window.DocxParser = (function () {
       summary: 'Nắm vững kiến thức lí thuyết.',
       sections,
       keywords,
-      memoryTip: 'Ôn theo thứ tự: Nhìn Sơ đồ tư duy để nhớ khung ý lớn (Bậc 1) → Ý chính (Bậc 2) → Dùng nút Highlight đánh dấu ý phụ dễ nhầm!',
+      memoryTip: 'Ôn theo thứ tự: Đọc Mục lục nhanh để nhớ khung ý lớn (Bậc 1) → Ý chính (Bậc 2) → Dùng nút Highlight đánh dấu ý phụ dễ nhầm!',
       mindmap: {
         root: title.length > 36 ? title.slice(0, 34) + '…' : title,
         branches
@@ -347,33 +374,6 @@ window.DocxParser = (function () {
         });
       }
       curQ = null;
-    }
-
-    // Trích các phương án A. B. C. D. nằm trên 1 dòng hoặc nhiều dòng
-    function extractInlineMcqOptions(para) {
-      const text = para.rawText;
-      const regex = /(?:^|\s)([A-D])[\.\)]\s+/g;
-      const matches = [];
-      let m;
-      while ((m = regex.exec(text)) !== null) {
-        const letterIdx = m.index + m[0].indexOf(m[1]);
-        matches.push({ letter: m[1], start: letterIdx, contentStart: m.index + m[0].length });
-      }
-      if (!matches.length) return null;
-
-      const results = [];
-      for (let i = 0; i < matches.length; i++) {
-        const cur = matches[i];
-        const nextStart = i + 1 < matches.length ? matches[i + 1].start : text.length;
-        const optText = text.slice(cur.contentStart, nextStart).trim();
-        const isUnderlined = spanHasUnderline(para, cur.start, nextStart);
-        results.push({
-          idx: 'ABCD'.indexOf(cur.letter),
-          text: optText,
-          underlined: isUnderlined
-        });
-      }
-      return results;
     }
 
     paragraphs.forEach((p) => {
@@ -653,12 +653,533 @@ window.DocxParser = (function () {
     URL.revokeObjectURL(url);
   }
 
+  // ==================== 4. PARSER NGÂN HÀNG CÂU HỎI RIÊNG TỪNG DẠNG & MA TRẬN ĐỀ ====================
+  function paragraphsFromPlainText(rawText) {
+    return String(rawText || '')
+      .split(/\r?\n/)
+      .map((line) => line.replace(/\u00A0/g, ' ').trim())
+      .filter(Boolean)
+      .map((t) => ({
+        text: t,
+        rawText: t,
+        style: '',
+        ilvl: -1,
+        runs: [{ text: t, start: 0, end: t.length, bold: false, underline: false }],
+        hasUnderline: false,
+        isAllBold: false
+      }));
+  }
+
+  function detectLevelTag(text, fallback = 'Thông hiểu') {
+    const raw = String(text || '');
+    const m = raw.match(/[\[\(]\s*(NB|TH|VD|VDC|Nhận\s*biết|Thông\s*hiểu|Vận\s*dụng(?:\s*cao)?)\s*[\]\)]/i);
+    if (!m) return { level: fallback, clean: raw.trim() };
+    const code = stripAccents(m[1]);
+    let level = fallback;
+    if (code === 'nb' || code.includes('nhan biet')) level = 'Nhận biết';
+    else if (code === 'th' || code.includes('thong hieu')) level = 'Thông hiểu';
+    else if (code === 'vd' || code === 'vdc' || code.includes('van dung')) level = 'Vận dụng';
+    return { level, clean: raw.replace(m[0], '').replace(/\s{2,}/g, ' ').trim() };
+  }
+
+  function parseMcqBank(paragraphs, meta = {}) {
+    const grade = String(meta.grade || '12');
+    const topic = String(meta.topic || 'Ngân hàng giáo viên').trim();
+    const defaultLevel = meta.level || 'Thông hiểu';
+    const batchId = meta.batchId || 'bmcq-' + Date.now();
+    const items = [];
+    let cur = null;
+
+    const flush = () => {
+      if (!cur) return;
+      if (cur.stem && cur.options.filter(Boolean).length >= 2) {
+        while (cur.options.length < 4) cur.options.push('(Đang cập nhật)');
+        items.push({
+          id: `${batchId}-${items.length + 1}`,
+          batchId,
+          grade,
+          topic,
+          level: cur.level || defaultLevel,
+          stem: cur.stem.trim(),
+          options: cur.options.slice(0, 4).map((o) => String(o || '').trim()),
+          answer: cur.answer >= 0 && cur.answer <= 3 ? cur.answer : 0,
+          explanation: cur.explanation || 'Đáp án chuẩn theo bộ câu hỏi giáo viên tải lên.',
+          source: 'teacher_bank'
+        });
+      }
+      cur = null;
+    };
+
+    (paragraphs || []).forEach((p) => {
+      const t = (p.text || '').trim();
+      if (!t) return;
+      const qMatch = t.match(/^(?:Câu|Cau|Bài|Bai)?\s*(\d+)\s*[\.\:\)]\s*(.*)$/i);
+      const isOptLine = /^(\*?\s*[A-Da-d])\s*[\.\)]\s+/.test(t);
+      if (qMatch && !isOptLine && !/^Đáp\s*án/i.test(t) && !/^Lời\s*giải/i.test(t)) {
+        flush();
+        const lv = detectLevelTag(qMatch[2] || '', defaultLevel);
+        cur = { stem: lv.clean, options: [], answer: 0, level: lv.level, explanation: '' };
+        // Kiểm tra nếu lựa chọn A/B/C/D nằm cùng dòng với câu hỏi
+        const inlineOpts = extractInlineMcqOptions(p);
+        if (inlineOpts && inlineOpts.length >= 2) {
+          const firstPos = p.rawText.search(/\b[A-D]\s*[\.\)]\s+/);
+          if (firstPos > 0) cur.stem = detectLevelTag(p.rawText.slice(0, firstPos).replace(/^(?:Câu|Cau)\s*\d+\s*[\.\:\)]\s*/i, ''), defaultLevel).clean;
+          inlineOpts.forEach((o) => {
+            cur.options[o.idx] = o.text.replace(/^\*\s*/, '').trim();
+            if (o.underlined) cur.answer = o.idx;
+          });
+        }
+        return;
+      }
+      if (!cur) return;
+
+      const ansLine = t.match(/^(?:Đáp\s*án|Dap\s*an|DA|Chọn)\s*[:=]\s*([A-D])/i);
+      if (ansLine) {
+        cur.answer = ['A', 'B', 'C', 'D'].indexOf(ansLine[1].toUpperCase());
+        return;
+      }
+      const expLine = t.match(/^(?:Lời\s*giải|Giải\s*thích|HD|Hướng\s*dẫn)\s*[:\-]\s*(.+)$/i);
+      if (expLine) {
+        cur.explanation = expLine[1].trim();
+        return;
+      }
+
+      // Kiểm tra lựa chọn đánh dấu *A. hoặc gạch chân
+      const starMatch = t.match(/^\*\s*([A-D])\s*[\.\)]\s*(.+)$/i);
+      if (starMatch) {
+        const idx = ['A', 'B', 'C', 'D'].indexOf(starMatch[1].toUpperCase());
+        if (idx >= 0) {
+          cur.options[idx] = starMatch[2].trim();
+          cur.answer = idx;
+          return;
+        }
+      }
+
+      const opts = extractInlineMcqOptions(p);
+      if (opts && opts.length) {
+        opts.forEach((o) => {
+          const isStar = /^\*/.test(o.text) || new RegExp(`\\*\\s*${['A', 'B', 'C', 'D'][o.idx]}\\s*[\\.\\)]`, 'i').test(t);
+          cur.options[o.idx] = o.text.replace(/^\*\s*/, '').trim();
+          if (o.underlined || isStar) cur.answer = o.idx;
+        });
+      } else if (!cur.options.length) {
+        const lv2 = detectLevelTag(t, cur.level);
+        cur.level = lv2.level;
+        cur.stem += (cur.stem ? ' ' : '') + lv2.clean;
+      }
+    });
+    flush();
+    return items;
+  }
+
+  function parseTfBank(paragraphs, meta = {}) {
+    const grade = String(meta.grade || '12');
+    const topic = String(meta.topic || 'Ngân hàng Đúng – Sai').trim();
+    const defaultLevel = meta.level || 'Thông hiểu';
+    const batchId = meta.batchId || 'btf-' + Date.now();
+    const items = [];
+    let cur = null;
+
+    const flush = () => {
+      if (!cur) return;
+      if (cur.statements.length >= 2) {
+        const keys = ['a', 'b', 'c', 'd'];
+        while (cur.statements.length < 4) {
+          cur.statements.push({ key: keys[cur.statements.length], text: '(Đang cập nhật)', answer: false, explain: '' });
+        }
+        items.push({
+          id: `${batchId}-${items.length + 1}`,
+          batchId,
+          grade,
+          topic,
+          level: cur.level || defaultLevel,
+          title: cur.title || `Câu ${items.length + 1}. ${topic}`,
+          context: cur.context || cur.title || 'Đọc thông tin sau và chọn Đúng / Sai cho mỗi ý:',
+          statements: cur.statements.slice(0, 4),
+          source: 'teacher_bank'
+        });
+      }
+      cur = null;
+    };
+
+    (paragraphs || []).forEach((p) => {
+      const t = (p.text || '').trim();
+      if (!t) return;
+      const qMatch = t.match(/^(?:Câu|Cau)\s*(\d+)\s*[\.\:\)]\s*(.*)$/i);
+      if (qMatch) {
+        flush();
+        const lv = detectLevelTag(qMatch[2] || '', defaultLevel);
+        cur = {
+          title: lv.clean || `Câu ${qMatch[1]}`,
+          context: lv.clean || '',
+          level: lv.level,
+          statements: []
+        };
+        return;
+      }
+      if (!cur) return;
+      const stMatch = t.match(/^(\*?\s*[a-dA-D])\s*[\)\.]\s*(.+)$/);
+      if (stMatch) {
+        const key = stMatch[1].replace(/^\*\s*/, '').toLowerCase();
+        let stText = stMatch[2].trim();
+        let isTrue = Boolean(p.hasUnderline) || /^\*/.test(stMatch[1].trim());
+        const explicitTrue = stText.match(/[\[\(]\s*(Đ|Đúng|D|Dung|True|T)\s*[\]\)]\s*$/i);
+        const explicitFalse = stText.match(/[\[\(]\s*(S|Sai|False|F)\s*[\]\)]\s*$/i);
+        if (explicitTrue) {
+          isTrue = true;
+          stText = stText.replace(explicitTrue[0], '').trim();
+        } else if (explicitFalse) {
+          isTrue = false;
+          stText = stText.replace(explicitFalse[0], '').trim();
+        }
+        cur.statements.push({
+          key,
+          text: stText,
+          answer: isTrue,
+          explain: isTrue ? 'Đúng (theo đáp án ngân hàng giáo viên).' : 'Sai (theo đáp án ngân hàng giáo viên).'
+        });
+      } else if (!cur.statements.length) {
+        cur.context += (cur.context ? '\n' : '') + t;
+      }
+    });
+    flush();
+    return items;
+  }
+
+  function parseSaBank(paragraphs, meta = {}) {
+    const grade = String(meta.grade || '12');
+    const topic = String(meta.topic || 'Ngân hàng Trả lời ngắn').trim();
+    const category = String(meta.category || 'Tính toán Địa lí').trim();
+    const defaultLevel = meta.level || 'Vận dụng';
+    const batchId = meta.batchId || 'bsa-' + Date.now();
+    const items = [];
+    let cur = null;
+
+    const flush = () => {
+      if (!cur) return;
+      if (cur.stem) {
+        const rawAns = String(cur.shortAnswer || '0').trim().replace(/\s+/g, '').slice(0, 4);
+        const num = parseFloat(rawAns.replace(',', '.'));
+        const disp = rawAns.replace('.', ',');
+        const dotForm = rawAns.replace(',', '.');
+        items.push({
+          id: `${batchId}-${items.length + 1}`,
+          batchId,
+          grade,
+          topic,
+          category,
+          level: cur.level || defaultLevel,
+          stem: cur.stem.trim(),
+          placeholder: 'Tối đa 4 kí tự (VD: 1,2)',
+          unit: '',
+          numericAnswer: Number.isFinite(num) ? num : null,
+          tolerance: 0.05,
+          acceptedText: [disp, dotForm, rawAns],
+          displayAnswer: disp,
+          steps: [cur.explanation || `Đáp án chuẩn ngân hàng giáo viên: ${disp} (tối đa 4 kí tự).`],
+          source: 'teacher_bank'
+        });
+      }
+      cur = null;
+    };
+
+    (paragraphs || []).forEach((p) => {
+      const t = (p.text || '').trim();
+      if (!t) return;
+      const qMatch = t.match(/^(?:Câu|Cau|Bài|Bai)\s*(\d+)\s*[\.\:\)]\s*(.*)$/i);
+      if (qMatch) {
+        flush();
+        const lv = detectLevelTag(qMatch[2] || '', defaultLevel);
+        cur = { stem: lv.clean, shortAnswer: '', explanation: '', level: lv.level };
+        const inlineAns = cur.stem.match(/(?:Đáp\s*án|Đáp\s*số|Dap\s*an|Dap\s*so|DA)\s*[:=]\s*([^\s;]+)/i);
+        if (inlineAns) {
+          cur.shortAnswer = inlineAns[1].trim();
+          cur.stem = cur.stem.replace(inlineAns[0], '').trim();
+        }
+        return;
+      }
+      if (!cur) return;
+      const ansMatch = t.match(/(?:Đáp\s*án|Đáp\s*số|Dap\s*an|Dap\s*so|DA)\s*[:=]\s*([^\s;]+)/i);
+      if (ansMatch) {
+        cur.shortAnswer = ansMatch[1].trim();
+        const remain = t.replace(ansMatch[0], '').trim();
+        if (remain) cur.stem += (cur.stem ? ' ' : '') + remain;
+        return;
+      }
+      const expMatch = t.match(/^(?:Lời\s*giải|Giải\s*thích|HD|Hướng\s*dẫn)\s*[:\-]\s*(.+)$/i);
+      if (expMatch) {
+        cur.explanation = expMatch[1].trim();
+        return;
+      }
+      cur.stem += (cur.stem ? ' ' : '') + t;
+    });
+    flush();
+    return items;
+  }
+
+  // Đọc bảng (<w:tbl>) từ file Word Ma trận (.docx)
+  async function readDocxTables(file) {
+    if (typeof window.JSZip === 'undefined') {
+      throw new Error('Thư viện đọc file Word (JSZip) chưa tải xong.');
+    }
+    const buf = await file.arrayBuffer();
+    const zip = await window.JSZip.loadAsync(buf);
+    const docEntry = zip.file('word/document.xml');
+    if (!docEntry) throw new Error('File .docx không hợp lệ.');
+    const xmlStr = await docEntry.async('string');
+    const xml = new DOMParser().parseFromString(xmlStr, 'application/xml');
+    const tblNodes = getAllByLocal(xml, 'tbl');
+    const tables = [];
+    tblNodes.forEach((tbl) => {
+      const trNodes = getAllByLocal(tbl, 'tr');
+      const rows = trNodes.map((tr) => {
+        const tcNodes = getAllByLocal(tr, 'tc');
+        return tcNodes.map((tc) => {
+          const ps = getAllByLocal(tc, 'p');
+          return ps
+            .map((p) =>
+              getAllByLocal(p, 't')
+                .map((n) => n.textContent || '')
+                .join('')
+                .replace(/\u00A0/g, ' ')
+                .trim()
+            )
+            .filter(Boolean)
+            .join(' ');
+        });
+      });
+      if (rows.length) tables.push(rows);
+    });
+    return tables;
+  }
+
+  function toNonNegInt(val) {
+    const m = String(val ?? '').match(/\d+/);
+    return m ? Math.max(0, parseInt(m[0], 10)) : 0;
+  }
+
+  function parseMatrixFromRows(rawRows, meta = {}) {
+    const title = String(meta.title || 'Ma trận đề thi Địa lí THPT').trim();
+    const defaultGrade = String(meta.grade || '12');
+    const parsedRows = [];
+
+    (rawRows || []).forEach((cells) => {
+      if (!Array.isArray(cells) || cells.length < 2) return;
+      const clean = cells.map((c) => String(c ?? '').trim());
+      const joined = stripAccents(clean.join(' '));
+      if (!joined) return;
+      // Bỏ qua dòng tiêu đề hoặc dòng tổng cộng
+      if (
+        /^(stt|tt)?\s*(chu de|chuyen de|noi dung|phan i|muc do|don vi kien thuc)/.test(joined) ||
+        joined.includes('tong so cau') ||
+        joined.includes('tong diem') ||
+        joined.includes('ti le %') ||
+        /^tong\b/.test(stripAccents(clean[0])) ||
+        /^tong\b/.test(stripAccents(clean[1] || ''))
+      ) {
+        return;
+      }
+
+      // Tìm ô tên chuyên đề (ô chữ dài nhất trong 3 cột đầu)
+      let topicIdx = 0;
+      if (/^\d+$/.test(clean[0]) && clean[1] && !/^\d+$/.test(clean[1])) topicIdx = 1;
+      const topic = clean[topicIdx] || '';
+      if (!topic || /^\d+$/.test(topic)) return;
+
+      // Lấy các số phía sau cột chuyên đề
+      const rest = clean.slice(topicIdx + 1);
+      // Nếu có cột Khối (10/11/12) ngay sau chuyên đề
+      let rowGrade = defaultGrade;
+      let numStart = 0;
+      if (rest[0] && /^(10|11|12|khối\s*1[0-2]|lớp\s*1[0-2])$/i.test(rest[0])) {
+        const gm = rest[0].match(/1[0-2]/);
+        if (gm) rowGrade = gm[0];
+        numStart = 1;
+      }
+      const nums = rest.slice(numStart).map((v) => {
+        const s = v.replace(/\s+/g, '');
+        if (!s || s === '-' || s === '—') return 0;
+        const m = s.match(/^\d+$/);
+        return m ? parseInt(m[0], 10) : null;
+      });
+      // Lọc giữ tối đa 9 cột số chuẩn (P1: NB,TH,VD | P2: NB,TH,VD | P3: NB,TH,VD)
+      const pureNums = nums.filter((x) => x !== null);
+      if (!pureNums.length) return;
+
+      let rowObj;
+      if (pureNums.length >= 9) {
+        rowObj = {
+          topic,
+          grade: rowGrade,
+          mcq_nb: pureNums[0], mcq_th: pureNums[1], mcq_vd: pureNums[2],
+          tf_nb: pureNums[3], tf_th: pureNums[4], tf_vd: pureNums[5],
+          sa_nb: pureNums[6], sa_th: pureNums[7], sa_vd: pureNums[8]
+        };
+      } else if (pureNums.length >= 3) {
+        // Bảng rút gọn: [Chuyên đề, Số câu TN, Số câu Đ/S, Số câu TLN]
+        const tn = pureNums[0] || 0;
+        const ds = pureNums[1] || 0;
+        const tln = pureNums[2] || 0;
+        rowObj = {
+          topic,
+          grade: rowGrade,
+          mcq_nb: Math.ceil(tn * 0.5),
+          mcq_th: Math.floor(tn * 0.35),
+          mcq_vd: Math.max(0, tn - Math.ceil(tn * 0.5) - Math.floor(tn * 0.35)),
+          tf_nb: 0, tf_th: ds, tf_vd: 0,
+          sa_nb: 0, sa_th: Math.floor(tln / 2), sa_vd: tln - Math.floor(tln / 2)
+        };
+      } else {
+        rowObj = {
+          topic,
+          grade: rowGrade,
+          mcq_nb: pureNums[0] || 0, mcq_th: pureNums[1] || 0, mcq_vd: 0,
+          tf_nb: 0, tf_th: 0, tf_vd: 0,
+          sa_nb: 0, sa_th: 0, sa_vd: 0
+        };
+      }
+
+      const sumRow =
+        rowObj.mcq_nb + rowObj.mcq_th + rowObj.mcq_vd +
+        rowObj.tf_nb + rowObj.tf_th + rowObj.tf_vd +
+        rowObj.sa_nb + rowObj.sa_th + rowObj.sa_vd;
+      if (sumRow > 0) parsedRows.push(rowObj);
+    });
+
+    return {
+      id: 'mx-' + Date.now(),
+      title,
+      grade: defaultGrade,
+      createdAt: new Date().toISOString().slice(0, 10),
+      rows: parsedRows
+    };
+  }
+
+  async function exportExamToDocx(examObj) {
+    const p = [];
+    const title = (examObj && examObj.title) || 'ĐỀ KIỂM TRA ĐỊA LÍ THPT';
+    const letters = ['A', 'B', 'C', 'D'];
+    p.push(xmlPara(xmlRun(title.toUpperCase(), { bold: true, size: 28 })));
+    p.push(xmlPara(xmlRun('Môn: Địa lí THPT · Thời gian làm bài: 35–50 phút (Đáp án đúng được gạch chân)', { bold: true })));
+
+    const p1 = (examObj && examObj.part1) || [];
+    const p2 = (examObj && examObj.part2) || [];
+    const p3 = (examObj && examObj.part3) || [];
+
+    if (p1.length) {
+      p.push(xmlPara(xmlRun(`PHẦN I. Câu trắc nghiệm nhiều phương án lựa chọn (${p1.length} câu)`, { bold: true })));
+      p1.forEach((q, idx) => {
+        p.push(xmlPara(xmlRun(`Câu ${idx + 1}: ${q.stem}`, { bold: true })));
+        (q.options || []).forEach((op, oi) => {
+          const u = oi === Number(q.answer);
+          p.push(xmlPara(xmlRun(`${letters[oi]}. `, { bold: true, underline: u }) + xmlRun(op, { underline: u })));
+        });
+      });
+    }
+    if (p2.length) {
+      p.push(xmlPara(xmlRun(`PHẦN II. Câu trắc nghiệm đúng sai (${p2.length} câu)`, { bold: true })));
+      p2.forEach((q, idx) => {
+        p.push(xmlPara(xmlRun(`Câu ${idx + 1}: ${q.context || q.title || ''}`, { bold: true })));
+        (q.statements || []).forEach((s) => {
+          p.push(xmlPara(xmlRun(`${s.key}) ${s.text}`, { underline: Boolean(s.answer) })));
+        });
+      });
+    }
+    if (p3.length) {
+      p.push(xmlPara(xmlRun(`PHẦN III. Câu trắc nghiệm trả lời ngắn (${p3.length} câu)`, { bold: true })));
+      p3.forEach((q, idx) => {
+        p.push(xmlPara(xmlRun(`Câu ${idx + 1}: ${q.stem}`, { bold: true })));
+        p.push(xmlPara(xmlRun(`Đáp án: ${q.displayAnswer || (q.acceptedText && q.acceptedText[0]) || ''}`, { bold: true })));
+      });
+    }
+
+    const blob = await buildMinimalDocxBlob(p.join(''));
+    const safeName = stripAccents(title).replace(/[^a-z0-9]+/gi, '_').slice(0, 42) || 'De_Thi_Dia_Li';
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${safeName}.docx`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function downloadSampleBankDocx(kind) {
+    const p = [];
+    if (kind === 'mcq') {
+      p.push(xmlPara(xmlRun('NGÂN HÀNG CÂU HỎI TRẮC NGHIỆM ĐỊA LÍ 12 (MẪU)', { bold: true, size: 28 })));
+      p.push(xmlPara(xmlRun('Câu 1: [NB] Nước ta nằm ở múi giờ số mấy theo giờ quốc tế GMT?', { bold: true })));
+      p.push(xmlPara(xmlRun('A. ', { bold: true }) + xmlRun('Múi giờ số 6')));
+      p.push(xmlPara(xmlRun('B. ', { bold: true, underline: true }) + xmlRun('Múi giờ số 7', { underline: true })));
+      p.push(xmlPara(xmlRun('C. ', { bold: true }) + xmlRun('Múi giờ số 8')));
+      p.push(xmlPara(xmlRun('D. ', { bold: true }) + xmlRun('Múi giờ số 9')));
+      p.push(xmlPara(xmlRun('Lời giải: Việt Nam nằm trọn trong múi giờ số 7 (UTC+7).')));
+      p.push(xmlPara(xmlRun('Câu 2: [TH] Hệ quả của vị trí nằm hoàn toàn trong vùng nội chí tuyến bán cầu Bắc là:', { bold: true })));
+      p.push(xmlPara(xmlRun('A. ', { bold: true, underline: true }) + xmlRun('Tổng bức xạ lớn, hai lần Mặt Trời lên thiên đỉnh trong năm', { underline: true })));
+      p.push(xmlPara(xmlRun('B. ', { bold: true }) + xmlRun('Khí hậu ôn đới quanh năm')));
+      p.push(xmlPara(xmlRun('C. ', { bold: true }) + xmlRun('Không chịu ảnh hưởng của bão nhiệt đới')));
+      p.push(xmlPara(xmlRun('D. ', { bold: true }) + xmlRun('Chỉ có một mùa mưa kéo dài')));
+    } else if (kind === 'tf') {
+      p.push(xmlPara(xmlRun('NGÂN HÀNG CÂU HỎI ĐÚNG / SAI ĐỊA LÍ 12 (MẪU)', { bold: true, size: 28 })));
+      p.push(xmlPara(xmlRun('Câu 1: [TH] Cho thông tin về đặc điểm thiên nhiên nhiệt đới ẩm gió mùa của Việt Nam:', { bold: true })));
+      p.push(xmlPara(xmlRun('a) Nhiệt độ trung bình năm trên toàn quốc đều trên 20°C (trừ vùng núi cao).', { underline: true })));
+      p.push(xmlPara(xmlRun('b) Lượng mưa trung bình năm nước ta rất thấp, phổ biến dưới 500 mm.')));
+      p.push(xmlPara(xmlRun('c) Gió mùa Đông Bắc tạo nên mùa đông lạnh ở miền Bắc.', { underline: true })));
+      p.push(xmlPara(xmlRun('d) Thiên nhiên nước ta đồng nhất hoàn toàn từ Bắc vào Nam.')));
+    } else {
+      p.push(xmlPara(xmlRun('NGÂN HÀNG BÀI TẬP TRẢ LỜI NGẮN ĐỊA LÍ 12 (MẪU)', { bold: true, size: 28 })));
+      p.push(xmlPara(xmlRun('Câu 1: [VD] Biết diện tích đất tự nhiên của một tỉnh là 4 500 km², dân số là 1,35 triệu người. Tính mật độ dân số (người/km², làm tròn hàng đơn vị).', { bold: true })));
+      p.push(xmlPara(xmlRun('Đáp án: 300', { bold: true })));
+      p.push(xmlPara(xmlRun('Câu 2: [VD] Sản lượng lúa cả nước đạt 43,5 triệu tấn, riêng ĐBSCL đạt 24,2 triệu tấn. Tính tỉ trọng của ĐBSCL (%, làm tròn 1 chữ số thập phân).', { bold: true })));
+      p.push(xmlPara(xmlRun('Đáp án: 55,6', { bold: true })));
+    }
+    const blob = await buildMinimalDocxBlob(p.join(''));
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Mau_Ngan_Hang_${kind.toUpperCase()}_DiaLi.docx`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function downloadSampleMatrixDocx() {
+    const mkCell = (txt, bold = false) =>
+      `<w:tc><w:p>${xmlRun(String(txt), { bold })}</w:p></w:tc>`;
+    const mkRow = (arr, bold = false) =>
+      `<w:tr>${arr.map((v) => mkCell(v, bold)).join('')}</w:tr>`;
+    const rowsXml = [
+      mkRow(['STT', 'Chuyên đề / Nội dung', 'Khối', 'TN NB', 'TN TH', 'TN VD', 'Đ/S NB', 'Đ/S TH', 'Đ/S VD', 'TLN NB', 'TLN TH', 'TLN VD'], true),
+      mkRow([1, 'Vị trí địa lí & Phạm vi lãnh thổ', '12', 2, 1, 1, 0, 1, 0, 0, 1, 0]),
+      mkRow([2, 'Thiên nhiên nhiệt đới ẩm gió mùa', '12', 2, 2, 1, 0, 1, 0, 0, 1, 1]),
+      mkRow([3, 'Dân cư & Lao động Việt Nam', '12', 2, 1, 1, 0, 1, 0, 0, 1, 1]),
+      mkRow([4, 'Các ngành & Vùng kinh tế Việt Nam', '12', 2, 2, 1, 0, 0, 1, 0, 0, 1])
+    ].join('');
+    const body =
+      xmlPara(xmlRun('MA TRẬN ĐỀ KIỂM TRA ĐỊA LÍ 12 CHUẨN 18–4–6 (MẪU)', { bold: true, size: 28 })) +
+      `<w:tbl><w:tblPr><w:tblBorders><w:top w:val="single" w:sz="4"/><w:left w:val="single" w:sz="4"/><w:bottom w:val="single" w:sz="4"/><w:right w:val="single" w:sz="4"/><w:insideH w:val="single" w:sz="4"/><w:insideV w:val="single" w:sz="4"/></w:tblBorders></w:tblPr>${rowsXml}</w:tbl>`;
+    const blob = await buildMinimalDocxBlob(body);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'Mau_Ma_Tran_De_Dia_Li_18_4_6.docx';
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   return {
     readDocxFile,
+    readDocxTables,
+    paragraphsFromPlainText,
     parseTheoryFromParagraphs,
     parseTheoryFromPlainText,
     parseExamFromParagraphs,
+    parseMcqBank,
+    parseTfBank,
+    parseSaBank,
+    parseMatrixFromRows,
+    exportExamToDocx,
     downloadSampleExamDocx,
-    downloadSampleTheoryDocx
+    downloadSampleTheoryDocx,
+    downloadSampleBankDocx,
+    downloadSampleMatrixDocx
   };
 })();

@@ -14279,8 +14279,57 @@ body:not(.role-teacher) .sys-pillar-card.sp-orange {
 }
 
 /* Khung quy ước thu gọn khoa học (<details>) */
-.sci-focus-summary {
+.sci-focus-summary, .mm-studio-card, .mindmap-box, #theoryMindmapAnchor, #smartFlashcardSection, .flashcard-section {
   display: none !important;
+}
+
+.sci-sec-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sci-count-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.sci-exam-bar {
+  background: #ffffff !important;
+  border: 1.5px solid #e2e8f0 !important;
+  border-radius: 16px !important;
+  padding: 14px 16px !important;
+  margin-bottom: 16px;
+}
+
+.sci-empty-exam-card {
+  padding: 30px 20px;
+  text-align: center;
+  border: 1.5px dashed #cbd5e1;
+  background: #f8fafc;
+}
+
+.sci-empty-exam-icon {
+  font-size: 1.9rem;
+  margin-bottom: 6px;
+}
+
+.sci-empty-exam-card h3 {
+  margin: 0 0 6px;
+  font-size: 1.05rem;
+  color: #0f172a;
+}
+
+.sci-empty-exam-card p {
+  margin: 0;
 }
 
 .sci-rule-details {
@@ -14328,5 +14377,199 @@ body:not(.role-teacher) .sys-pillar-card.sp-orange {
   .tt-group:last-child {
     border-bottom: none;
     padding-bottom: 0;
+  }
+}
+
+/* ===== SƠ ĐỒ TƯ DUY SVG CÔ ĐỌNG TỪ KHÓA (ĐỒNG BỘ HS & GV) ===== */
+.mm-studio-card {
+  margin: 18px 0;
+  border-radius: 18px;
+  border: 1.5px solid #cde4db;
+  background: #ffffff;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+  overflow: hidden;
+}
+
+.mm-studio-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  background: linear-gradient(90deg, #f0fdfa 0%, #f8fafc 100%);
+  border-bottom: 1px solid #dcebe4;
+}
+
+.mm-studio-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mm-studio-title-group h4 {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: #0f3d33;
+}
+
+.mm-studio-stat {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #ccfbf1;
+  color: #0f766e;
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+.mm-studio-hint {
+  font-size: 0.75rem;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.mm-studio-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.mm-zoom-group {
+  display: inline-flex;
+  align-items: center;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  overflow: hidden;
+}
+
+.mm-zoom-group .mm-tool-btn {
+  border: none;
+  border-radius: 0;
+  padding: 5px 9px;
+}
+
+.mm-zoom-label {
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: #334155;
+  padding: 0 6px;
+  min-width: 40px;
+  text-align: center;
+}
+
+.mm-tool-btn {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #1e293b;
+  padding: 5px 10px;
+  border-radius: 9px;
+  font-family: inherit;
+  font-size: 0.77rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+
+.mm-tool-btn:hover {
+  border-color: #0d9488;
+  color: #0f766e;
+  background: #f0fdfa;
+}
+
+.mm-tool-btn.is-primary {
+  background: linear-gradient(135deg, #0f766e, #0d9488);
+  border-color: #0f766e;
+  color: #ffffff;
+}
+
+.mm-tool-btn.is-primary:hover {
+  background: linear-gradient(135deg, #115e59, #0f766e);
+  color: #ffffff;
+}
+
+.mm-canvas-viewport {
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  padding: 14px 12px 16px;
+  background-color: #fbfdfb;
+  background-image: radial-gradient(#d1e0da 1.1px, transparent 1.1px);
+  background-size: 18px 18px;
+}
+
+.mm-canvas-stage {
+  margin: 0 auto;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.mm-svg-canvas {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  user-select: none;
+}
+
+.mm-svg-branch-node {
+  cursor: pointer;
+  transition: opacity 0.16s ease, filter 0.16s ease;
+}
+
+.mm-svg-branch-node:hover {
+  filter: brightness(0.97) drop-shadow(0 4px 10px rgba(15, 118, 110, 0.22));
+}
+
+.mm-studio-card.is-fullscreen {
+  position: fixed;
+  inset: 14px;
+  z-index: 9999;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px;
+  box-shadow: 0 24px 70px rgba(15, 23, 42, 0.42);
+}
+
+.mm-studio-card.is-fullscreen .mm-canvas-viewport {
+  flex: 1;
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  padding: 20px;
+}
+
+.mm-studio-card.is-fullscreen .mm-svg-canvas {
+  max-width: none;
+}
+
+body.mm-fs-open {
+  overflow: hidden;
+}
+
+@media (max-width: 720px) {
+  .mm-studio-head {
+    padding: 10px 12px;
+  }
+  .mm-studio-hint {
+    display: none;
+  }
+  .mm-canvas-viewport {
+    padding: 10px 8px 12px;
+  }
+  .mm-svg-canvas {
+    min-width: 760px;
+  }
+  .mm-studio-card.is-fullscreen {
+    inset: 6px;
   }
 }
