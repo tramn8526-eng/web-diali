@@ -9,14 +9,21 @@
 window.GeoLiveCloud = (function () {
   const LS_KEY = 'geo_live_cloud_cfg_v1';
   const TABLE = 'geo_live_monitor';
+  const SCHOOL_TABLE = 'geo_school_sync';
+  const SCHOOL_KEY = 'geo_master_school_main';
   const API_URL = '/api/live-monitor';
+  const SCHOOL_API_URL = '/api/school-sync';
 
   let cachedRows = [];
   let lastFetchTs = 0;
+  let lastSchoolUpdatedAt = '';
+  let lastSchoolPullTs = 0;
   let lastError = '';
   let inFlightFetch = null;
   let vercelApiState = 'unknown'; // 'unknown' | 'available' | 'unavailable'
   let vercelBackendType = ''; // 'supabase' | 'redis' | 'memory'
+  let lastProbeTs = 0;
+  let probePromise = null;
   let commandListeners = [];
   let handledCmdTimestamps = {};
 
@@ -89,8 +96,8 @@ window.GeoLiveCloud = (function () {
         mode: m,
         live: true,
         persistent: false,
-        badge: '🟢 Live API',
-        hint: '🟢 Đang chạy tự động qua Vercel Live API (không cần cài đặt). Với phòng thi > 40 HS cùng lúc, nên bấm ☁️ Kết nối Cloud để bền vững 100%.'
+        badge: '🟡 Live API (Tạm)',
+        hint: '⚠️ Vercel Live API đang chạy chế độ BỘ NHỚ TẠM (không bền vững khi >10 HS thi cùng lúc vì Vercel tách nhiều máy chủ). Cô hãy bật Storage → Upstash Redis trên Vercel (1 phút) hoặc bấm ☁️ Kết nối Supabase Cloud!'
       };
     }
     return {
@@ -102,28 +109,40 @@ window.GeoLiveCloud = (function () {
     };
   }
 
-  async function probeVercelApi() {
+  async function probeVercelApi(force = false) {
     if (typeof window === 'undefined' || !/^https?:/i.test(window.location.protocol)) {
       vercelApiState = 'unavailable';
       return false;
     }
-    // Bỏ qua nếu đang chạy preview tĩnh nội bộ không có /api (nhưng vẫn thử 1 lần nhẹ)
-    try {
-      const resp = await fetch(`${API_URL}?ping=1`, { method: 'GET', cache: 'no-store' });
-      if (resp.ok) {
-        const ct = resp.headers.get('content-type') || '';
-        if (ct.includes('application/json')) {
-          const data = await resp.json();
-          if (data && data.ok) {
-            vercelApiState = 'available';
-            vercelBackendType = data.backend || 'memory';
-            return true;
+    const now = Date.now();
+    if (!force && vercelApiState === 'available') return true;
+    if (!force && vercelApiState === 'unavailable' && now - lastProbeTs < 30000) return false;
+    if (probePromise) return probePromise;
+    lastProbeTs = now;
+    probePromise = fetch(`${API_URL}?ping=1`, { method: 'GET', cache: 'no-store' })
+      .then(async (resp) => {
+        if (resp.ok) {
+          const ct = resp.headers.get('content-type') || '';
+          if (ct.includes('application/json')) {
+            const data = await resp.json();
+            if (data && data.ok) {
+              vercelApiState = 'available';
+              vercelBackendType = data.backend || 'memory';
+              return true;
+            }
           }
         }
-      }
-    } catch (_) {}
-    vercelApiState = 'unavailable';
-    return false;
+        vercelApiState = 'unavailable';
+        return false;
+      })
+      .catch(() => {
+        vercelApiState = 'unavailable';
+        return false;
+      })
+      .finally(() => {
+        probePromise = null;
+      });
+    return probePromise;
   }
 
   function saveConfig(url, key) {
@@ -269,7 +288,10 @@ window.GeoLiveCloud = (function () {
       }
     }
 
-    // 2. Vercel Live API
+    // 2. Vercel Live API (nếu chưa probe xong trên 4G điện thoại -> tự probe ngay để không rớt phiên đầu!)
+    if (vercelApiState === 'unknown') {
+      await probeVercelApi();
+    }
     if (vercelApiState === 'available') {
       try {
         const resp = await fetch(API_URL, {
@@ -454,6 +476,86 @@ window.GeoLiveCloud = (function () {
     return false;
   }
 
+  async function pushSchoolData(payload) {
+    if (!payload || typeof payload !== 'object') return false;
+    const nowIso = new Date().toISOString();
+    const cfg = getConfig();
+    if (cfg.url && cfg.key) {
+      try {
+        const resp = await fetch(`${cfg.url}/rest/v1/${SCHOOL_TABLE}?on_conflict=sync_key`, {
+          method: 'POST',
+          headers: headers(cfg.key, { Prefer: 'resolution=merge-duplicates,return=minimal' }),
+          body: JSON.stringify({ sync_key: SCHOOL_KEY, payload, updated_at: nowIso }),
+          keepalive: true
+        });
+        if (resp.ok) {
+          lastSchoolUpdatedAt = nowIso;
+          return true;
+        }
+      } catch (_) {}
+    }
+    if (vercelApiState === 'available') {
+      try {
+        const resp = await fetch(SCHOOL_API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ payload }),
+          keepalive: true
+        });
+        if (resp.ok) {
+          const d = await resp.json().catch(() => ({}));
+          if (d && d.updatedAt) lastSchoolUpdatedAt = d.updatedAt;
+          return true;
+        }
+      } catch (_) {}
+    }
+    return false;
+  }
+
+  async function pullSchoolData(force = false) {
+    const now = Date.now();
+    if (!force && now - lastSchoolPullTs < 8000) return { ok: false, unchanged: true };
+    lastSchoolPullTs = now;
+
+    const cfg = getConfig();
+    if (cfg.url && cfg.key) {
+      try {
+        const resp = await fetch(
+          `${cfg.url}/rest/v1/${SCHOOL_TABLE}?sync_key=eq.${encodeURIComponent(SCHOOL_KEY)}&limit=1`,
+          { method: 'GET', headers: headers(cfg.key) }
+        );
+        if (resp.ok) {
+          const arr = await resp.json();
+          const row = Array.isArray(arr) && arr[0] ? arr[0] : null;
+          if (row && row.payload) {
+            if (!force && lastSchoolUpdatedAt && row.updated_at && row.updated_at <= lastSchoolUpdatedAt) {
+              return { ok: true, unchanged: true, source: 'Supabase Cloud' };
+            }
+            lastSchoolUpdatedAt = row.updated_at || new Date().toISOString();
+            return { ok: true, unchanged: false, payload: row.payload, source: 'Supabase Cloud' };
+          }
+        }
+      } catch (_) {}
+    }
+    if (vercelApiState === 'available') {
+      try {
+        const q = !force && lastSchoolUpdatedAt ? `?since=${encodeURIComponent(lastSchoolUpdatedAt)}` : '';
+        const resp = await fetch(`${SCHOOL_API_URL}${q}`, { method: 'GET', cache: 'no-store' });
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data && data.ok) {
+            if (data.unchanged) return { ok: true, unchanged: true, source: 'Vercel Live API' };
+            if (data.payload) {
+              lastSchoolUpdatedAt = data.updatedAt || new Date().toISOString();
+              return { ok: true, unchanged: false, payload: data.payload, source: 'Vercel Live API' };
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    return { ok: false, unchanged: true };
+  }
+
   function getCachedRows() {
     return cachedRows;
   }
@@ -494,7 +596,16 @@ ALTER TABLE public.geo_live_monitor ADD COLUMN IF NOT EXISTS teacher_command_at 
 ALTER TABLE public.geo_live_monitor ADD COLUMN IF NOT EXISTS teacher_note TEXT DEFAULT '';
 ALTER TABLE public.geo_live_monitor ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "geo_live_monitor_all" ON public.geo_live_monitor;
-CREATE POLICY "geo_live_monitor_all" ON public.geo_live_monitor FOR ALL USING (true) WITH CHECK (true);`;
+CREATE POLICY "geo_live_monitor_all" ON public.geo_live_monitor FOR ALL USING (true) WITH CHECK (true);
+
+CREATE TABLE IF NOT EXISTS public.geo_school_sync (
+  sync_key TEXT PRIMARY KEY,
+  payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+ALTER TABLE public.geo_school_sync ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "geo_school_sync_all" ON public.geo_school_sync;
+CREATE POLICY "geo_school_sync_all" ON public.geo_school_sync FOR ALL USING (true) WITH CHECK (true);`;
   }
 
   // Tự động kiểm tra Vercel Live API (/api/live-monitor) khi tải trang
@@ -514,6 +625,8 @@ CREATE POLICY "geo_live_monitor_all" ON public.geo_live_monitor FOR ALL USING (t
     testConnection,
     pushSession,
     fetchAllSessions,
+    pushSchoolData,
+    pullSchoolData,
     sendTeacherCommand,
     ackTeacherCommand,
     clearAllSessions,

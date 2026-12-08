@@ -1019,7 +1019,9 @@
   }
 
   function renderHome() {
+    Store.reloadFromStorage();
     renderExamCountdown();
+    renderStudentAssignedExamsStrip('#homeAssignedExamsCard');
     renderHomeMissionBoard();
     const st = Store.getState();
     const cur = Store.getCurrentStudent();
@@ -2364,6 +2366,7 @@
   }
 
   function renderTeacherExamsBanner() {
+    renderStudentAssignedExamsStrip('#tracNghiemAssignedStrip');
     const wrap = $('#teacherExamsBannerWrap');
     if (!wrap) return;
     const st = Store.getState();
@@ -2781,7 +2784,7 @@
         }
       }
       // 3. Gửi nhịp tim LIVE định kì 5 giây về Bảng Theo dõi giám sát
-      if (now - (ui.examLastHeartbeatSyncMs || 0) >= 5000) {
+      if (now - (ui.examLastHeartbeatSyncMs || 0) >= 3000) {
         ui.examLastHeartbeatSyncMs = now;
         syncLiveExamSession({ fullscreenActive: isFullscreenActive(), deviceInfo: ui.examDeviceInfo });
       }
@@ -2878,6 +2881,7 @@
   }
 
   function getActiveExamKey() {
+    if (ui.activeAssignmentId) return 'assign-' + ui.activeAssignmentId;
     if (ui.activeCustomExam) return 'custom-exam-' + ui.activeCustomExam.id;
     if (ui.isFullMock) return 'mock-18-4-6';
     const g = $('#mcqGradeFilter')?.value || '12';
@@ -3686,6 +3690,7 @@
     const res = Store.recordPracticeResult(scoreOn10, elapsedSec, 'trac-nghiem', {
       examKey: activeExamKey,
       examTitle,
+      assignmentId: ui.activeAssignmentId || '',
       isFullMock: ui.isFullMock,
       wrongItems: wrongItemsForBook,
       violationCount: ui.examViolationCount
@@ -11101,14 +11106,30 @@
           });
         }
       });
-      // Đưa thêm các đề đang có học sinh thi trực tiếp hoặc vừa nộp (VD: Kho đề thi các năm, Mock 18-4-6)
-      [...(st.liveSessions || []), ...(st.examLogs || [])].forEach((row) => {
-        if (row && row.examKey && !seenKeys.has(row.examKey)) {
-          seenKeys.add(row.examKey);
+      // Đưa thêm toàn bộ nhiệm vụ / bài kiểm tra cô đã giao
+      (st.assignments || []).forEach((as) => {
+        const k = 'assign-' + as.id;
+        if (!seenKeys.has(k)) {
+          seenKeys.add(k);
           opts.push({
-            key: row.examKey,
-            title: row.examTitle || row.examKey,
-            totalQ: row.totalCount || 28
+            key: k,
+            title: as.title,
+            totalQ: 28
+          });
+        }
+      });
+      // Đưa thêm các đề đang có học sinh thi trực tiếp hoặc vừa nộp (cục bộ + Cloud/API)
+      const cloudLiveRows = window.GeoLiveCloud && window.GeoLiveCloud.getCachedRows ? window.GeoLiveCloud.getCachedRows() : [];
+      [...(st.liveSessions || []), ...(st.examLogs || []), ...cloudLiveRows].forEach((row) => {
+        const ek = row && (row.examKey || row.exam_key);
+        const et = row && (row.examTitle || row.exam_title);
+        const tc = row && (row.totalCount || row.total_count);
+        if (ek && !seenKeys.has(ek)) {
+          seenKeys.add(ek);
+          opts.push({
+            key: ek,
+            title: et || ek,
+            totalQ: tc || 28
           });
         }
       });
@@ -11228,7 +11249,7 @@
     drawer.classList.remove('hidden');
   }
 
-  function renderLiveMonitorBoard() {
+  function renderLiveMonitorBoard(skipCloudFetch = false) {
     if (!lmState.open) return;
     Store.reloadFromStorage();
     const st = Store.getState();
@@ -11260,11 +11281,17 @@
     }
     const offlineNotice = $('#lmOfflineNoticeBar');
     if (offlineNotice) {
-      if (!cloudActive && !lmState.simMode) {
+      if (!modeMeta.persistent && !lmState.simMode) {
         offlineNotice.classList.remove('hidden');
-        offlineNotice.innerHTML = `
-          <span>⚠️ <strong>Đang ở chế độ Cục bộ (Offline):</strong> Máy tính cô hiện chỉ thấy bài làm mở trên cùng trình duyệt này. Khi đẩy thư mục <code>api/</code> lên <strong>Vercel</strong> sẽ tự chạy Live API, hoặc cô bấm kết nối <strong>Supabase Cloud miễn phí</strong> để theo dõi bền vững 100+ điện thoại học sinh.</span>
-          <button type="button" class="btn btn-primary btn-sm" id="lmNoticeOpenCloudBtn">☁️ Kết nối Cloud miễn phí</button>`;
+        if (modeMeta.mode === 'vercel-memory') {
+          offlineNotice.innerHTML = `
+            <span>⚠️ <strong>Vercel Live API đang dùng bộ nhớ tạm:</strong> Khi cả lớp (30–55 HS) làm bài cùng lúc trên nhiều điện thoại, Vercel tự tách nhiều máy chủ nên dữ liệu có thể không gộp về cùng 1 nơi! Để giám sát <strong>đủ 100% sĩ số lớp ổn định</strong>, cô hãy bật <strong>Storage → Upstash Redis (Miễn phí)</strong> trên Vercel hoặc bấm nối <strong>Supabase Cloud</strong>.</span>
+            <button type="button" class="btn btn-primary btn-sm" id="lmNoticeOpenCloudBtn">☁️ Kết nối Cloud bền vững ngay</button>`;
+        } else {
+          offlineNotice.innerHTML = `
+            <span>⚠️ <strong>Đang ở chế độ Cục bộ (Offline):</strong> Máy tính cô hiện chỉ thấy bài làm mở trên cùng trình duyệt này. Để giám sát <strong>trực tiếp điện thoại học sinh</strong> gửi về theo thời gian thực, cô hãy kết nối <strong>Supabase Cloud miễn phí</strong> (hoặc bật Upstash Redis trên Vercel).</span>
+            <button type="button" class="btn btn-primary btn-sm" id="lmNoticeOpenCloudBtn">☁️ Kết nối Cloud miễn phí</button>`;
+        }
         $('#lmNoticeOpenCloudBtn', offlineNotice)?.addEventListener('click', openLmCloudDrawer);
       } else {
         offlineNotice.classList.add('hidden');
@@ -11283,69 +11310,88 @@
     }
 
     // Nếu đã kết nối Cloud hoặc Vercel Live API -> kéo dữ liệu mới nhất từ điện thoại học sinh
-    if (cloudActive && !lmState.simMode) {
+    if (cloudActive && !lmState.simMode && !skipCloudFetch) {
       window.GeoLiveCloud.fetchAllSessions().then((rows) => {
-        if (rows && rows.length && lmState.open) {
-          let changedVio = false;
-          let totalVioNow = 0;
-          rows.forEach((cr) => {
-            totalVioNow += Number(cr.violation_count || 0);
-            if (Number(cr.violation_count || 0) > 0 && Array.isArray(cr.violation_events) && cr.violation_events.length) {
-              const sid = cr.student_id;
-              const sessId = 'cloud-' + cr.session_key;
-              if (!Array.isArray(st.examViolations)) st.examViolations = [];
-              let existing = st.examViolations.find((v) => v.sessionId === sessId);
-              if (!existing) {
-                existing = {
-                  id: 'vio-c-' + cr.session_key,
-                  sessionId: sessId,
-                  studentId: sid,
-                  studentName: cr.student_name || 'Học sinh',
-                  accountId: cr.account_id || '',
-                  className: cr.class_name || '12A15',
-                  examTitle: cr.exam_title || 'Đề thi Địa lí',
-                  deviceInfo: cr.device_info || '',
-                  date: (cr.updated_at || Store.getToday()).slice(0, 10),
-                  lastTime: cr.violation_events[cr.violation_events.length - 1]?.time || '',
-                  count: Number(cr.violation_count || 0),
-                  events: cr.violation_events,
-                  examScore: cr.status === 'submitted' ? Number(cr.live_score || 0) : null,
-                  deductedPoints: 0,
-                  finalScore: null,
-                  autoLocked: Boolean(cr.auto_locked),
-                  status: 'pending'
-                };
-                st.examViolations.unshift(existing);
-                changedVio = true;
-              } else if (Number(cr.violation_count || 0) > existing.count || (cr.status === 'submitted' && existing.examScore === null)) {
-                existing.count = Math.max(existing.count, Number(cr.violation_count || 0));
-                existing.events = cr.violation_events;
-                existing.lastTime = cr.violation_events[cr.violation_events.length - 1]?.time || existing.lastTime;
-                if (cr.device_info) existing.deviceInfo = cr.device_info;
-                if (cr.auto_locked) existing.autoLocked = true;
-                if (cr.status === 'submitted') existing.examScore = Number(cr.live_score || 0);
-                changedVio = true;
-              }
+        if (!lmState.open) return;
+        const arr = Array.isArray(rows) ? rows : [];
+        let changedVio = false;
+        let totalVioNow = 0;
+        arr.forEach((cr) => {
+          totalVioNow += Number(cr.violation_count || 0);
+          if (Number(cr.violation_count || 0) > 0 && Array.isArray(cr.violation_events) && cr.violation_events.length) {
+            const sid = cr.student_id;
+            const sessId = 'cloud-' + cr.session_key;
+            if (!Array.isArray(st.examViolations)) st.examViolations = [];
+            let existing = st.examViolations.find((v) => v.sessionId === sessId);
+            if (!existing) {
+              existing = {
+                id: 'vio-c-' + cr.session_key,
+                sessionId: sessId,
+                studentId: sid,
+                studentName: cr.student_name || 'Học sinh',
+                accountId: cr.account_id || '',
+                className: cr.class_name || '12A15',
+                examTitle: cr.exam_title || 'Đề thi Địa lí',
+                deviceInfo: cr.device_info || '',
+                date: (cr.updated_at || Store.getToday()).slice(0, 10),
+                lastTime: cr.violation_events[cr.violation_events.length - 1]?.time || '',
+                count: Number(cr.violation_count || 0),
+                events: cr.violation_events,
+                examScore: cr.status === 'submitted' ? Number(cr.live_score || 0) : null,
+                deductedPoints: 0,
+                finalScore: null,
+                autoLocked: Boolean(cr.auto_locked),
+                status: 'pending'
+              };
+              st.examViolations.unshift(existing);
+              changedVio = true;
+            } else if (Number(cr.violation_count || 0) > existing.count || (cr.status === 'submitted' && existing.examScore === null)) {
+              existing.count = Math.max(existing.count, Number(cr.violation_count || 0));
+              existing.events = cr.violation_events;
+              existing.lastTime = cr.violation_events[cr.violation_events.length - 1]?.time || existing.lastTime;
+              if (cr.device_info) existing.deviceInfo = cr.device_info;
+              if (cr.auto_locked) existing.autoLocked = true;
+              if (cr.status === 'submitted') existing.examScore = Number(cr.live_score || 0);
+              changedVio = true;
             }
-          });
-          if (totalVioNow > lmState.lastSeenVioTotal && lmState.lastSeenVioTotal > 0) {
-            playProctorAlertBeep();
           }
-          lmState.lastSeenVioTotal = totalVioNow;
-          if (changedVio) Store.save();
+        });
+        if (totalVioNow > lmState.lastSeenVioTotal && lmState.lastSeenVioTotal > 0) {
+          playProctorAlertBeep();
+        }
+        lmState.lastSeenVioTotal = totalVioNow;
+        if (changedVio) Store.save();
+        if (arr.length > 0) {
+          populateLiveMonitorFilters();
+          renderLiveMonitorBoard(true);
         }
       });
     }
 
     const exams = st.customExams || [];
+    const assigns = st.assignments || [];
     const selectedExamObj = exams.find((ex) => 'custom-exam-' + ex.id === lmState.examKey) || null;
-    const activeTitle = selectedExamObj ? selectedExamObj.title : 'Tất cả bài kiểm tra / đề thi';
+    const selectedAssignObj = assigns.find((as) => 'assign-' + as.id === lmState.examKey) || null;
+    const activeTitle = selectedExamObj
+      ? selectedExamObj.title
+      : selectedAssignObj
+        ? selectedAssignObj.title
+        : 'Tất cả bài kiểm tra / đề thi';
     const activeTotalQ = selectedExamObj
       ? (selectedExamObj.part1 || []).length + (selectedExamObj.part2 || []).length + (selectedExamObj.part3 || []).length
       : 28;
+    const normTitle = (t) => stripAccents(String(t || '').trim().toLowerCase());
+    const selectedTitleNorm = lmState.examKey && lmState.examKey !== 'all' ? normTitle(activeTitle) : '';
+    const matchesSelectedExam = (ek, et) => {
+      if (!lmState.examKey || lmState.examKey === 'all') return true;
+      if (ek && ek === lmState.examKey) return true;
+      if (selectedTitleNorm && et && normTitle(et) === selectedTitleNorm) return true;
+      return false;
+    };
 
     let workingRows = [];
     let submittedRows = [];
+    let otherExamsActiveCount = 0;
 
     if (lmState.simMode) {
       const sim = buildSimulatedMonitorData(activeTitle, activeTotalQ, lmState.classFilter);
@@ -11361,7 +11407,10 @@
       const mergedSubmittedMap = new Map();
 
       cloudRows.forEach((cr) => {
-        if (lmState.examKey && lmState.examKey !== 'all' && cr.exam_key !== lmState.examKey) return;
+        if (!matchesSelectedExam(cr.exam_key, cr.exam_title)) {
+          if (cr.status !== 'submitted') otherExamsActiveCount++;
+          return;
+        }
         const key = cr.student_id || cr.account_id;
         if (!key) return;
         if (cr.status === 'submitted') {
@@ -11407,7 +11456,10 @@
 
       const rawLive = (st.liveSessions || []).filter((s) => {
         if (s.status !== 'in_progress') return false;
-        if (lmState.examKey && lmState.examKey !== 'all' && s.examKey !== lmState.examKey) return false;
+        if (!matchesSelectedExam(s.examKey, s.examTitle)) {
+          otherExamsActiveCount++;
+          return false;
+        }
         return true;
       });
       rawLive.forEach((s) => {
@@ -11437,14 +11489,7 @@
       });
       workingRows = Array.from(mergedWorkingMap.values());
 
-      const rawLogs = (st.examLogs || []).filter((lg) => {
-        if (lmState.examKey && lmState.examKey !== 'all') {
-          if (lg.examKey === lmState.examKey) return true;
-          if (selectedExamObj && lg.examTitle === selectedExamObj.title) return true;
-          return false;
-        }
-        return true;
-      });
+      const rawLogs = (st.examLogs || []).filter((lg) => matchesSelectedExam(lg.examKey, lg.examTitle));
       rawLogs.forEach((lg) => {
         const key = lg.studentId || lg.accountId;
         if (!key || mergedSubmittedMap.has(key)) return;
@@ -11472,8 +11517,9 @@
     }
 
     if (lmState.classFilter && lmState.classFilter !== 'all') {
-      workingRows = workingRows.filter((r) => r.className === lmState.classFilter);
-      submittedRows = submittedRows.filter((r) => r.className === lmState.classFilter);
+      const targetCls = String(lmState.classFilter).trim().toUpperCase();
+      workingRows = workingRows.filter((r) => String(r.className || '').trim().toUpperCase() === targetCls);
+      submittedRows = submittedRows.filter((r) => String(r.className || '').trim().toUpperCase() === targetCls);
     }
 
     // Lưu snapshot trước khi lọc tìm kiếm/trạng thái để KPI & Xuất Excel luôn đầy đủ
@@ -11520,8 +11566,16 @@
             <div class="lm-empty-ico">📡</div>
             <h4>Chưa có học sinh nào đang làm bài trực tiếp</h4>
             <p>Khi học sinh vào <strong>Luyện tập → Thi thử</strong> và bấm <strong>🔒 Bật Toàn màn hình &amp; Bắt đầu thi</strong>, thẻ tiến độ <strong>LIVE</strong>, thiết bị/HĐH và cảnh báo <strong>RỜI TRANG / LỖI</strong> sẽ hiển thị ngay lập tức tại đây.</p>
-            <button class="btn btn-primary btn-sm" id="lmEmptySimBtn" type="button">👁️ Xem thử phòng thi đang có 28 học sinh</button>
+            <div class="btn-row" style="justify-content:center;">
+              ${otherExamsActiveCount > 0 ? `<button class="btn btn-orange btn-sm" id="lmSwitchAllExamsBtn" type="button">📡 Phát hiện ${otherExamsActiveCount} HS đang thi ở đề khác — Xem Tất cả ngay</button>` : ''}
+              <button class="btn btn-primary btn-sm" id="lmEmptySimBtn" type="button">👁️ Xem thử phòng thi đang có 28 học sinh</button>
+            </div>
           </div>`;
+        $('#lmSwitchAllExamsBtn', gridEl)?.addEventListener('click', () => {
+          lmState.examKey = 'all';
+          if ($('#lmExamSelect')) $('#lmExamSelect').value = 'all';
+          renderLiveMonitorBoard(true);
+        });
         $('#lmEmptySimBtn', gridEl)?.addEventListener('click', () => {
           lmState.simMode = true;
           lmState.simAnchorTs = Date.now();
@@ -12505,6 +12559,12 @@
       }
     }
 
+    if (!freshAs.useMatrix && (freshAs.type === 'ly-thuyet' || freshAs.type === 'dung-sai' || freshAs.type === 'tra-loi-ngan')) {
+      navigate(freshAs.type);
+      toast(`📌 Đã mở nhiệm vụ "${freshAs.title}" (${typeLabel(freshAs.type)}) — Chúc em học tốt!`, 'success');
+      return;
+    }
+
     const mx = freshAs.matrixSnapshot || bmState.activeMatrix || getDefaultPresetMatrix();
     const examObj =
       freshAs.deliveryMode === 'fixed_preview' && freshAs.fixedExamSnapshot && (freshAs.fixedExamSnapshot.part1 || []).length
@@ -12580,13 +12640,14 @@
     $('#fullExamWorkspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
-  function renderStudentAssignedExamsStrip() {
-    const strip = $('#studentAssignedExamsStrip');
+  function renderStudentAssignedExamsStrip(targetSelector = '#studentAssignedExamsStrip') {
+    const strip = $(targetSelector);
     if (!strip) return;
     Store.reloadFromStorage();
     const st = Store.getState();
     const cur = Store.getCurrentStudent();
-    if (!cur) {
+    // Trên Trang chủ (#homeAssignedExamsCard) chỉ hiện cho tài khoản Học sinh để tránh rối màn hình Giáo viên
+    if (!cur || (targetSelector === '#homeAssignedExamsCard' && st.role === 'teacher')) {
       strip.classList.add('hidden');
       return;
     }
@@ -12599,10 +12660,13 @@
     strip.innerHTML = `
       <div class="card-head wrap-head" style="margin-bottom:10px;">
         <div>
-          <span class="sa-flib-eyebrow">📌 BÀI KIỂM TRA &amp; ĐỀ THEO MA TRẬN CÔ TRÂM GIAO</span>
+          <span class="sa-flib-eyebrow">📌 BÀI KIỂM TRA &amp; ĐỀ THI CÔ TRÂM GIAO</span>
           <h3 style="margin:3px 0 0;">Nhiệm vụ của Lớp ${esc(cur.className)} (${assigned.length} bài)</h3>
         </div>
-        <span class="pill-soft grade-pill-10">Câu hỏi rút đúng Ma trận · 0 trùng lặp</span>
+        <div class="btn-row">
+          <span class="pill-soft grade-pill-10">Đồng bộ tự động từ GV</span>
+          <button type="button" class="btn btn-outline btn-sm" data-strip-sync-now="1" title="Kiểm tra bài giao mới nhất từ cô Trâm">🔄 Cập nhật mới</button>
+        </div>
       </div>
       <div class="assigned-strip-list">
         ${assigned
@@ -12617,7 +12681,7 @@
                 <div>
                   <strong>${esc(as.title)}</strong>
                   <div class="small muted">
-                    ${as.useMatrix ? '📐 Theo Ma trận' : typeLabel(as.type)}
+                    ${as.useMatrix ? '📐 Đề theo Ma trận' : typeLabel(as.type)}
                     · ⏱️ <strong>${Number(as.durationMinutes || 35)} phút</strong>
                     · Mở: <strong>${formatDateVN(as.startDate || as.createdAt)} ${esc(as.startTime || '07:00')}</strong> → Đóng: <strong>${formatDateVN(as.deadline)} ${esc(as.deadlineTime || '23:59')}</strong>
                     ${maxAtt > 0 ? ` · Lượt: <strong>${usedAtt}/${maxAtt}</strong>` : ''}
@@ -12629,9 +12693,15 @@
                   ${sub ? `<button type="button" class="btn btn-outline btn-sm" data-strip-review="${esc(as.id)}">${as.revealAnswers ? '👁️ Xem đáp án & lời giải' : '📄 Xem điểm (' + sub.score + 'đ)'}</button>` : ''}
                   ${
                     !outOfAtt && win.state === 'open'
-                      ? `<button type="button" class="btn btn-primary btn-sm" data-strip-start="${esc(as.id)}">${sub ? '↺ Làm lại' : '🚀 Vào làm bài'}</button>`
+                      ? `<button type="button" class="btn btn-primary btn-sm" data-strip-start="${esc(as.id)}">${sub ? '↺ Làm lại' : '🚀 Vào làm bài ngay'}</button>`
                       : !sub
-                        ? `<span class="pill-soft">${win.state === 'upcoming' ? '⏳ Chưa tới giờ mở' : '⛔ Đã hết hạn'}</span>`
+                        ? `<span class="pill-soft">${
+                            outOfAtt
+                              ? `🚫 Đã hết lượt (${usedAtt}/${maxAtt})`
+                              : win.state === 'upcoming'
+                                ? '⏳ Chưa tới giờ mở'
+                                : '⛔ Đã hết hạn'
+                          }</span>`
                         : ''
                   }
                 </div>
@@ -12651,6 +12721,14 @@
         const as = (Store.getState().assignments || []).find((x) => x.id === b.dataset.stripReview);
         if (as) openAssignedExamReview(as);
       });
+    });
+    $('[data-strip-sync-now]', strip)?.addEventListener('click', async () => {
+      Store.reloadFromStorage();
+      await Store.syncPublishedData();
+      await Store.pullCloudSchoolData(true);
+      renderHeader();
+      renderCurrentView();
+      toast('🔄 Đã kiểm tra và đồng bộ bài giao mới nhất từ cô Trâm!', 'success');
     });
   }
 
@@ -12764,12 +12842,20 @@
       $('#loginStudentId').value = '';
       $('#loginStudentPass').value = '';
       $('#accountPanel').classList.add('hidden');
+      Store.reloadFromStorage();
       renderHeader();
       ui.missionTab = 'today';
       navigate('home');
+      Store.pullCloudSchoolData(true).then((cr) => {
+        if (cr && cr.synced) {
+          renderHeader();
+          renderCurrentView();
+        }
+      });
       if (streakRes && !streakRes.already) {
         const bonusTxt = streakRes.bonus7 ? ' + 5đ thưởng mốc 7 ngày!' : '';
-        toast(`🔥 Chào ${student.name}! Tự động giữ chuỗi ngày thứ ${streakRes.streak} (+1đ${bonusTxt})`, 'success');
+        const streakNum = streakRes.streak || Store.calcStreak(student.attendanceDates) || 1;
+        toast(`🔥 Chào ${student.name}! Tự động giữ chuỗi ngày thứ ${streakNum} (+1đ${bonusTxt})`, 'success');
       } else {
         toast(`🎉 Chào mừng ${student.name} (${student.className}) — Chuỗi ${Store.calcStreak(student.attendanceDates)} ngày 🔥!`, 'success');
       }
@@ -13893,8 +13979,9 @@
       }
       if (res.ok) {
         window.GeoLiveCloud.saveConfig(u, k);
+        await Store.pushCloudSchoolData();
         await window.GeoLiveCloud.fetchAllSessions(true);
-        toast('✅ Đã kết nối Cloud Giám sát trực tiếp! Cô hãy bấm "Xuất school-data.json" tải lên GitHub để điện thoại học sinh tự kết nối.', 'success');
+        toast('✅ Đã kết nối Cloud & tự động đẩy toàn bộ bài giao, đề thi lên máy chủ! Cô hãy bấm "Xuất school-data.json" 1 lần tải lên GitHub để điện thoại học sinh tự nhận kết nối.', 'success');
         renderLiveMonitorBoard();
       } else {
         toast(res.message, 'warn');
@@ -14036,13 +14123,27 @@
         handleIncomingTeacherCommand(ev.data);
         return;
       }
+      Store.reloadFromStorage();
       if (lmState.open) {
         populateLiveMonitorFilters();
         renderLiveMonitorBoard();
       }
       if (ui.route === 'giao-vien') {
         renderTeacher();
+      } else if (ui.route === 'home') {
+        renderHome();
+      } else if (ui.route === 'de-thi') {
+        renderStudentAssignedExamsStrip('#studentAssignedExamsStrip');
+        renderPastExamsArchive();
+        renderFullExamSelector();
+      } else if (ui.route === 'trac-nghiem') {
+        renderTeacherExamsBanner();
+      } else if (ui.route === 'hoc-sinh') {
+        renderStudent();
+      } else if (ui.route === 'ly-thuyet') {
+        renderTheory();
       }
+      renderHeader();
       renderNotifications();
     };
     window.addEventListener('storage', handleCrossTabMonitorSync);
@@ -14476,13 +14577,38 @@
     const initialRoute = (window.location.hash || '#home').replace('#', '');
     navigate(initialRoute || 'home');
 
-    // Tự động đồng bộ danh sách tài khoản học sinh, bài Lý thuyết & Đề thi từ data/school-data.json trên Web/Vercel
-    Store.syncPublishedData().then((res) => {
+    // Tự động đồng bộ danh sách tài khoản học sinh, bài Lý thuyết, Đề thi & Nhiệm vụ giao từ Web/Cloud
+    Store.syncPublishedData().then(async (res) => {
       if (res && res.synced) {
         renderHeader();
         renderCurrentView();
       }
+      if (window.GeoLiveCloud && window.GeoLiveCloud.probeVercelApi) {
+        await window.GeoLiveCloud.probeVercelApi();
+      }
+      if (Store.getState().role === 'teacher') {
+        await Store.pushCloudSchoolData();
+      } else {
+        const cloudRes = await Store.pullCloudSchoolData(true);
+        if (cloudRes && cloudRes.synced) {
+          renderHeader();
+          renderCurrentView();
+        }
+      }
     });
+
+    // Tự động kiểm tra bài giao / đề thi / lệnh mở đáp án mới từ cô Trâm mỗi 15 giây (khi không khóa thi giữa chừng)
+    setInterval(async () => {
+      if (document.hidden) return;
+      if (Store.getState().role === 'teacher') return;
+      if (ui.mcqMode === 'exam' && !ui.mcqSubmitted && ui.examLockEngaged) return;
+      const cloudRes = await Store.pullCloudSchoolData(false);
+      if (cloudRes && cloudRes.synced) {
+        renderHeader();
+        renderCurrentView();
+        toast('🔄 Đã tự động đồng bộ bài giao & đề thi mới nhất từ cô Trâm!', 'info');
+      }
+    }, 15000);
   }
 
   document.addEventListener('DOMContentLoaded', init);
