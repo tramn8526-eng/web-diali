@@ -14693,3 +14693,329 @@ body.mm-fs-open {
     inset: 6px;
   }
 }
+
+/* ==================== QUẢN LÍ FILE ĐIỂM KHOA HỌC TRONG SỔ ĐIỂM ==================== */
+.gb-files-strip {
+  display: block !important;
+  margin-top: 14px;
+  padding: 0 !important;
+  background: transparent !important;
+  border: none !important;
+}
+.gb-fm-wrap {
+  border: 1.5px solid #dce8e1;
+  border-radius: 14px;
+  background: #ffffff;
+  overflow: hidden;
+}
+.gb-fm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+}
+.gb-fm-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.gb-fm-tab {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: all 0.14s ease;
+}
+.gb-fm-tab b {
+  background: #f1f5f9;
+  color: #0f172a;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+}
+.gb-fm-tab:hover {
+  border-color: #0f766e;
+}
+.gb-fm-tab.active {
+  background: #0f766e;
+  border-color: #0f766e;
+  color: #ffffff;
+}
+.gb-fm-tab.active b {
+  background: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+}
+.gb-fm-tab.is-new:not(.active) {
+  border-color: #fca5a5;
+  background: #fef2f2;
+  color: #991b1b;
+}
+.gb-fm-tab.is-synced:not(.active) {
+  border-color: #86efac;
+  background: #f0fdf4;
+  color: #166534;
+}
+.gb-fm-bulk {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.gb-fm-bulk-btn {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.gb-fm-bulk-btn:hover {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+.gb-fm-bulk-btn.is-clean {
+  border-color: #f59e0b;
+  background: #fffbeb;
+  color: #92400e;
+}
+.gb-fm-bulk-btn.is-clean:hover {
+  background: #fef3c7;
+  color: #78350f;
+}
+.gb-fm-list {
+  max-height: 320px;
+  overflow-y: auto;
+  divide-y: 1px solid #f1f5f9;
+}
+.gb-fm-item {
+  border-bottom: 1px solid #eef2f7;
+  transition: background 0.14s ease;
+}
+.gb-fm-item:last-child {
+  border-bottom: none;
+}
+.gb-fm-item.is-new {
+  background: #fffbeb;
+}
+.gb-fm-item.is-synced {
+  background: #f6fef9;
+}
+.gb-fm-item.is-empty {
+  background: #fafbfc;
+  opacity: 0.85;
+}
+.gb-fm-item.is-selected {
+  box-shadow: inset 3px 0 0 #0f766e;
+  background: #f0fdfa;
+}
+.gb-fm-row {
+  display: grid;
+  grid-template-columns: 158px minmax(0, 1fr) 92px auto;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+}
+.gb-st-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  border: 1px solid transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gb-st-pill.is-new {
+  background: #fee2e2;
+  color: #991b1b;
+  border-color: #fca5a5;
+}
+.gb-st-pill.is-viewed {
+  background: #e0f2fe;
+  color: #075985;
+  border-color: #7dd3fc;
+}
+.gb-st-pill.is-synced {
+  background: #dcfce7;
+  color: #166534;
+  border-color: #86efac;
+}
+.gb-st-pill.is-empty {
+  background: #f1f5f9;
+  color: #64748b;
+  border-color: #e2e8f0;
+  cursor: default;
+}
+.gb-fm-col-info {
+  min-width: 0;
+  cursor: pointer;
+}
+.gb-fm-title {
+  font-weight: 800;
+  font-size: 0.86rem;
+  color: #0f172a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gb-fm-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 3px;
+  font-size: 0.74rem;
+  color: #64748b;
+}
+.gb-fm-cls-tag {
+  background: #eef2ff;
+  color: #3730a3;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 6px;
+}
+.gb-fm-col-cnt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+.gb-fm-cnt-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  background: #f1f5f9;
+  color: #64748b;
+}
+.gb-fm-cnt-pill.has-data {
+  background: #ffedd5;
+  color: #c2410c;
+}
+.gb-fm-cls-sub {
+  font-size: 0.7rem;
+  color: #0f766e;
+  font-weight: 700;
+}
+.gb-fm-col-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.gb-fm-act {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #1e293b;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 4px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.gb-fm-act:hover,
+.gb-fm-act.active {
+  border-color: #0f766e;
+  background: #f0fdfa;
+  color: #0f766e;
+}
+.gb-fm-act.is-sync {
+  border-color: #0f766e;
+  background: #0f766e;
+  color: #ffffff;
+}
+.gb-fm-act.is-sync:hover {
+  background: #0d625b;
+  color: #ffffff;
+}
+.gb-fm-act.is-del {
+  border-color: #fecaca;
+  color: #dc2626;
+  background: #fff5f5;
+}
+.gb-fm-act.is-del:hover {
+  background: #dc2626;
+  color: #ffffff;
+  border-color: #dc2626;
+}
+.gb-fm-preview {
+  margin: 0 12px 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+}
+.gb-fm-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: #0f172a;
+  margin-bottom: 6px;
+}
+.gb-fm-preview-table-wrap {
+  max-height: 180px;
+  overflow: auto;
+}
+.gb-fm-mini-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+.gb-fm-mini-table th,
+.gb-fm-mini-table td {
+  padding: 5px 8px;
+  border-bottom: 1px solid #eef2f7;
+  text-align: left;
+}
+.gb-fm-mini-table th {
+  background: #f8fafc;
+  color: #475569;
+  font-weight: 700;
+}
+.gb-fm-empty {
+  padding: 14px;
+  font-size: 0.84rem;
+  color: #64748b;
+  text-align: center;
+}
+@media (max-width: 820px) {
+  .gb-fm-row {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .gb-fm-col-cnt {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+  }
+  .gb-fm-col-actions {
+    justify-content: flex-start;
+  }
+  .gb-fm-title {
+    white-space: normal;
+  }
+}
