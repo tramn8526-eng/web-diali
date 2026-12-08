@@ -1542,43 +1542,699 @@
       };
     });
 
-    // Cập nhật Sơ đồ tư duy sinh động từ chính cấu trúc phân cấp chuẩn hóa
-    const mmBranches =
-      lesson.mindmap && lesson.mindmap.branches && lesson.mindmap.branches.length > 1
-        ? lesson.mindmap.branches
-        : normSections.map((sec) => ({
-            title: sec.heading.length > 44 ? sec.heading.slice(0, 42) + '…' : sec.heading,
-            leaves:
-              sec.subgroups.length > 0
-                ? sec.subgroups.map((g) => (g.title.length > 46 ? g.title.slice(0, 44) + '…' : g.title))
-                : sec.bullets.slice(0, 4).map((b) => (b.length > 46 ? b.slice(0, 44) + '…' : b))
-          }));
+    const mmHtml = buildGeoMindmapSvgHtml(lesson, normSections);
 
-    const mmHtml = `
-      <div class="mindmap-box">
-        <div class="card-head" style="margin-bottom:10px;">
-          <h4>🧠 Sơ đồ tư duy phân cấp (Mindmap)</h4>
-          <span class="pill-soft ${gradePillClass(lesson.grade)}">Vuốt ngang trên điện thoại</span>
+    return { sectionsHtml, mmHtml, tocItems, focusStages };
+  }
+
+  // ==================== SƠ ĐỒ TƯ DUY SVG CÔ ĐỌNG TỪ KHÓA (ĐỒNG BỘ HS & GV) ====================
+  const MM_PALETTES = [
+    { main: '#0f766e', stroke: '#14b8a6', light: '#f0fdfa', border: '#5eead4', text: '#115e59', badge: '#0d9488' },
+    { main: '#1d4ed8', stroke: '#3b82f6', light: '#eff6ff', border: '#93c5fd', text: '#1e40af', badge: '#2563eb' },
+    { main: '#c2410c', stroke: '#f97316', light: '#fff7ed', border: '#fdba74', text: '#9a3412', badge: '#ea580c' },
+    { main: '#6d28d9', stroke: '#8b5cf6', light: '#f5f3ff', border: '#c4b5fd', text: '#5b21b6', badge: '#7c3aed' },
+    { main: '#be123c', stroke: '#f43f5e', light: '#fff1f2', border: '#fda4af', text: '#9f1239', badge: '#e11d48' },
+    { main: '#0369a1', stroke: '#0ea5e9', light: '#f0f9ff', border: '#7dd3fc', text: '#075985', badge: '#0284c7' }
+  ];
+
+  function toReadableSentenceCase(str) {
+    const s = String(str || '').trim();
+    if (!s) return '';
+    // Chỉ hạ chữ hoa khi toàn bộ chuỗi đang viết IN HOA (kiểu tiêu đề Word)
+    const letters = s.replace(/[^a-zA-ZÀ-ỹ]/g, '');
+    const upperCount = (letters.match(/[A-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚĂĐĨŨƠƯẠ-Ỹ]/g) || []).length;
+    if (letters.length >= 6 && upperCount / letters.length > 0.78) {
+      let lower = s.toLowerCase();
+      // Giữ nguyên các chữ viết tắt Địa lí thông dụng
+      lower = lower
+        .replace(/\b(vn|eu|asean|apec|wto|gdp|gni|hdi|fdi|tncs|kt\s*-\s*xh|kt–xh|cnc|đna|đbsh|đbscl|tdmnbb|btb|dhntb|đnb)\b/gi, (m) => m.toUpperCase())
+        .replace(/\bviệt nam\b/gi, 'Việt Nam')
+        .replace(/\bđông nam á\b/gi, 'Đông Nam Á')
+        .replace(/\bnhật bản\b/gi, 'Nhật Bản')
+        .replace(/\btrung quốc\b/gi, 'Trung Quốc')
+        .replace(/\bhoa kỳ\b/gi, 'Hoa Kỳ')
+        .replace(/\btrái đất\b/gi, 'Trái Đất')
+        .replace(/\bmặt trời\b/gi, 'Mặt Trời')
+        .replace(/\bthái bình dương\b/gi, 'Thái Bình Dương')
+        .replace(/\bbiển đông\b/gi, 'Biển Đông');
+      return lower.charAt(0).toUpperCase() + lower.slice(1);
+    }
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  }
+
+  function trimAtWordBoundary(text, maxLen) {
+    const s = String(text || '').trim().replace(/[,;:\-–—]+$/, '').trim();
+    if (s.length <= maxLen) return s;
+    let cut = s.slice(0, maxLen);
+    const lastSpace = cut.lastIndexOf(' ');
+    if (lastSpace > Math.floor(maxLen * 0.55)) {
+      cut = cut.slice(0, lastSpace);
+    }
+    // Bỏ liên từ / giới từ lửng ở cuối cụm từ khóa
+    cut = cut.replace(/\s+(?:của|và|với|cho|về|trong|các|những|theo|là|để|từ|trên|đến|tại|như|một|sự|việc|được|có|bị|do|hay|hoặc|nhưng|nên|mà|thuộc|gồm|gắn|nhằm)$/i, '');
+    return cut.replace(/[,;:\-–—(]+$/, '').trim();
+  }
+
+  function condenseMindmapKeyword(raw, maxLen = 46) {
+    let s = String(raw || '')
+      .replace(/^[\-\+•*◦▪=>→–—\s]+/, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!s) return '';
+
+    // Bỏ nhãn a., b., 1., 2. đầu câu nếu phía sau đủ dài
+    const numPrefix = s.match(/^([a-zA-Z0-9]{1,3}[\.\)])\s+(.+)$/);
+    if (numPrefix && numPrefix[2].length >= 8) {
+      s = numPrefix[2].trim();
+    }
+
+    // Nếu câu dạng "Tiêu đề ngắn: nội dung" -> rút gọn vế sau thành ý khóa
+    const colonIdx = s.indexOf(':');
+    if (colonIdx > 1 && colonIdx <= 26) {
+      const head = toReadableSentenceCase(s.slice(0, colonIdx).trim());
+      const rest = s.slice(colonIdx + 1).trim();
+      if (!rest) return trimAtWordBoundary(head, maxLen);
+      const shortRest = condenseMindmapKeyword(rest, Math.max(18, maxLen - head.length - 2));
+      if (!shortRest || shortRest.toLowerCase() === head.toLowerCase()) return trimAtWordBoundary(head, maxLen);
+      const joined = `${head}: ${shortRest.charAt(0).toLowerCase() + shortRest.slice(1)}`;
+      return joined.length <= maxLen + 4 ? joined : trimAtWordBoundary(joined, maxLen);
+    }
+
+    s = toReadableSentenceCase(s);
+
+    // Rút gọn bằng cụm bản lề tiếng Việt (giữ đúng hạt nhân ý chính)
+    if (s.length > maxLen) {
+      const pivotPatterns = [
+        /(?:nổi lên các hình thức|gồm các hình thức|bao gồm các|gồm có)\s+(.+)/i,
+        /(?:góp phần|cho phép|nhằm mục đích|nhằm)\s+(.+)/i,
+        /(?:chuyển dịch theo hướng|phát triển theo hướng)\s+(.+)/i
+      ];
+      for (const rx of pivotPatterns) {
+        const m = s.match(rx);
+        if (m && m[1] && m[1].trim().length >= 12) {
+          s = m[1].trim();
+          break;
+        }
+      }
+    }
+
+    // Lược bỏ các từ mào đầu dài dòng không mang từ khóa
+    s = s
+      .replace(/^(?:đối với việc|đối với|trong đó,?|hiện nay,?|đặc biệt là|nhìn chung,?|việt nam có|nước ta có|ở nước ta,?|việc phát triển|việc đẩy mạnh|việc|sự phát triển|tình hình chung:?)\s+/i, '')
+      .replace(/\s+(?:một cách|hơn các nguồn|cho một đất nước đông dân|đối với sự phát triển của|đối với phát triển|đối với ngành|của nước ta|ở nước ta|của đất nước)\b/gi, '')
+      .replace(/\s+kinh tế\s*[-–]\s*xã hội/gi, ' KT–XH')
+      .replace(/\s+khoa học\s*[-–]\s*công nghệ/gi, ' KH–CN')
+      .replace(/\s+công nghiệp hoá,?\s*hiện đại hoá/gi, ' CNH–HĐH')
+      .replace(/\s+công nghiệp hóa,?\s*hiện đại hóa/gi, ' CNH–HĐH')
+      .replace(/\s+và\s+/gi, ' & ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    // Tách mệnh đề gọn tại dấu chấm / chấm phẩy / ngoặc đơn nếu còn dài
+    if (s.length > maxLen) {
+      const firstClause = s.split(/[.;!?]\s+/)[0];
+      if (firstClause && firstClause.length >= 14) s = firstClause;
+    }
+    if (s.length > maxLen) {
+      const noParen = s.replace(/\s*\([^)]{8,}\)/g, '').trim();
+      if (noParen.length >= 12) s = noParen;
+    }
+    if (s.length > maxLen) {
+      const commaParts = s.split(/,\s+/);
+      let acc = commaParts[0];
+      for (let i = 1; i < commaParts.length; i++) {
+        if ((acc + ', ' + commaParts[i]).length <= maxLen) {
+          acc += ', ' + commaParts[i];
+        } else {
+          break;
+        }
+      }
+      if (acc.length >= 14) s = acc;
+    }
+
+    s = trimAtWordBoundary(s, maxLen);
+    return s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
+  }
+
+  function condenseBranchHeading(rawHeading, fallbackIdx) {
+    let h = String(rawHeading || '').trim();
+    let badge = String(fallbackIdx + 1);
+    const romanMatch = h.match(/^([IVX]{1,4}|[0-9]{1,2})[\.\:\)]\s*(.+)$/);
+    if (romanMatch) {
+      badge = romanMatch[1].toUpperCase();
+      h = romanMatch[2].trim();
+    }
+    h = toReadableSentenceCase(h)
+      .replace(/^Vấn đề phát triển ngành\s+/i, 'Ngành ')
+      .replace(/^Vấn đề phát triển\s+/i, 'Phát triển ')
+      .replace(/^Một số hình thức tổ chức lãnh thổ\s+/i, 'Hình thức tổ chức LT ')
+      .replace(/^Vai trò của\s+/i, 'Vai trò ')
+      .replace(/^Ý nghĩa của sự\s+/i, 'Ý nghĩa ')
+      .replace(/^Ảnh hưởng của\s+/i, 'Ảnh hưởng ')
+      .replace(/nông nghiệp,?\s*lâm nghiệp,?\s*(?:và|&)?\s*th[ủu][ỷy] sản/gi, 'Nông – Lâm – Thủy sản')
+      .replace(/\s+công nghiệp hoá\s*[-–]\s*hiện đại hoá/gi, ' CNH–HĐH')
+      .replace(/\s+công nghiệp hóa\s*[-–]\s*hiện đại hóa/gi, ' CNH–HĐH')
+      .replace(/\s+và\s+/gi, ' & ')
+      .replace(/:$/, '')
+      .trim();
+    h = trimAtWordBoundary(h, 34);
+    return { badge, title: h ? h.charAt(0).toUpperCase() + h.slice(1) : `Phần ${badge}` };
+  }
+
+  function extractConciseLeavesFromItems(items, maxLeaves = 4) {
+    const out = [];
+    const seen = new Set();
+    const list = (items || []).map((x) => String(x || '').trim()).filter(Boolean);
+
+    // Ưu tiên trích các nhãn phân mục nhỏ (a., b., Thế mạnh:, Trồng trọt:, Chăn nuôi:,...)
+    const subLabels = [];
+    const bodyLines = [];
+    for (let i = 0; i < list.length; i++) {
+      const cur = list[i];
+      const isShortLabel = cur.length <= 36 && (/^[a-zA-Z][\.\)]\s+/.test(cur) || /:$/.test(cur));
+      if (isShortLabel) {
+        const cleanLabel = cur.replace(/^[a-zA-Z][\.\)]\s+/, '').replace(/:$/, '').trim();
+        const low = stripAccents(cleanLabel);
+        if (low === 'tinh hinh chung' || low === 'khai niem' || low === 'dac diem') {
+          if (i + 1 < list.length) bodyLines.push(list[i + 1]);
+          continue;
+        }
+        // Ghép nhẹ nhãn ngắn với ý liền sau nếu có
+        const nxt = list[i + 1] && list[i + 1].length > 12 && !/:$/.test(list[i + 1]) ? list[i + 1] : '';
+        if (nxt && cleanLabel.length <= 16) {
+          subLabels.push(`${cleanLabel}: ${nxt}`);
+          i++;
+        } else {
+          subLabels.push(cleanLabel);
+        }
+      } else {
+        bodyLines.push(cur);
+      }
+    }
+
+    const candidates = subLabels.length >= 2 ? [...subLabels, ...bodyLines] : [...bodyLines, ...subLabels];
+    for (const cand of candidates) {
+      if (out.length >= maxLeaves) break;
+      const kw = condenseMindmapKeyword(cand, 44);
+      const normKey = stripAccents(kw);
+      if (kw && kw.length >= 4 && !seen.has(normKey)) {
+        seen.add(normKey);
+        out.push(kw);
+      }
+    }
+    return out;
+  }
+
+  function extractCleanMindmapModel(lesson, normSections) {
+    const rawTitle = String(lesson.title || '').trim();
+    const lessonMatch = rawTitle.match(/^(BÀI\s+\d+(?:\s*\+\s*\d+)?)\s*[\.\:\-–]?\s*(.+)$/i);
+    const rootBadge = lessonMatch
+      ? `ĐỊA LÍ ${lesson.grade} · ${lessonMatch[1].toUpperCase()}`
+      : `ĐỊA LÍ ${lesson.grade}`;
+    let rootTitle = toReadableSentenceCase(lessonMatch ? lessonMatch[2] : (lesson.mindmap && lesson.mindmap.root) || rawTitle)
+      .replace(/^Vấn đề phát triển ngành\s+/i, 'Phát triển ')
+      .replace(/nông nghiệp,?\s*lâm nghiệp,?\s*(?:và|&)?\s*th[ủu][ỷy] sản/gi, 'Nông – Lâm – Thủy sản')
+      .replace(/\s+và\s+/gi, ' & ')
+      .trim();
+    rootTitle = trimAtWordBoundary(rootTitle, 44);
+
+    // Kiểm tra xem bài có sẵn mindmap biên soạn thủ công chất lượng (bài mẫu Địa 10/11) không
+    const existingBranches = (lesson.mindmap && Array.isArray(lesson.mindmap.branches)) ? lesson.mindmap.branches : [];
+    const hasCuratedMindmap =
+      existingBranches.length >= 2 &&
+      !String(lesson.id || '').startsWith('custom-') &&
+      !existingBranches.some((b) => /^bài\s+\d+/i.test(String(b.title || '').trim())) &&
+      !existingBranches.some((b) => (b.leaves || []).some((lv) => /nội dung chi tiết/i.test(String(lv || ''))));
+
+    if (hasCuratedMindmap) {
+      const branches = existingBranches.slice(0, 6).map((br, idx) => {
+        const { badge, title } = condenseBranchHeading(br.title, idx);
+        const leaves = (br.leaves || [])
+          .slice(0, 4)
+          .map((lv) => condenseMindmapKeyword(lv, 44))
+          .filter(Boolean);
+        return {
+          secId: `tsec-${Math.min(idx, Math.max(0, normSections.length - 1))}`,
+          badge,
+          title,
+          leaves: leaves.length ? leaves : ['Kiến thức trọng tâm']
+        };
+      });
+      return { rootBadge, rootTitle, branches };
+    }
+
+    // Xây dựng trực tiếp từ normSections (loại bỏ hoàn toàn mục rỗng hoặc trùng tiêu đề bài)
+    const branches = [];
+    const titleNorm = stripAccents(rawTitle);
+
+    const isTitleDuplicate = (heading) => {
+      const hn = stripAccents(heading);
+      return /^bai\s+\d+/.test(hn) || (titleNorm && hn && (hn.includes(titleNorm.slice(0, 18)) || titleNorm.includes(hn.slice(0, 18))));
+    };
+
+    // Nếu bài chỉ có 1-2 mục lớn nhưng có nhiều mục con (VD: Bài 14, Bài 9) -> nâng cấp mục con thành nhánh cân đối 2 cánh
+    const totalSubgroups = normSections.reduce((acc, s) => acc + (s.subgroups ? s.subgroups.length : 0), 0);
+    const shouldPromoteSubgroups = normSections.length <= 2 && totalSubgroups >= 3 && totalSubgroups <= 5;
+
+    normSections.forEach((sec, sIdx) => {
+      const secId = `tsec-${sIdx}`;
+      const hasSubs = sec.subgroups && sec.subgroups.length > 0;
+      const dupTitle = isTitleDuplicate(sec.heading);
+
+      if (shouldPromoteSubgroups && hasSubs) {
+        sec.subgroups.forEach((sg, gIdx) => {
+          const { badge, title } = condenseBranchHeading(sg.title, branches.length);
+          const leaves = extractConciseLeavesFromItems(sg.items, 4);
+          branches.push({
+            secId,
+            badge: badge || String(gIdx + 1),
+            title,
+            leaves: leaves.length ? leaves : ['Trọng tâm cần ghi nhớ']
+          });
+        });
+        return;
+      }
+
+      const rawHeading = dupTitle ? 'I. Khái quát & Đặc điểm' : sec.heading;
+      const { badge, title } = condenseBranchHeading(rawHeading, sIdx);
+      let leaves = [];
+
+      if (hasSubs) {
+        leaves = sec.subgroups
+          .slice(0, 4)
+          .map((sg) => condenseMindmapKeyword(sg.title, 42))
+          .filter(Boolean);
+        // Nếu mục chỉ có 1-2 mục con -> bổ sung thêm 1-2 từ khóa con đặc trưng (tránh lặp lại cụm "Thế mạnh:" đã có)
+        if (leaves.length <= 2) {
+          sec.subgroups.forEach((sg) => {
+            if (leaves.length >= 4) return;
+            const extras = extractConciseLeavesFromItems(sg.items, 3);
+            for (const extra of extras) {
+              if (leaves.length >= 4) break;
+              const normEx = stripAccents(extra);
+              const dupHead = leaves.some((x) => {
+                const nx = stripAccents(x);
+                return nx === normEx || normEx.startsWith('the manh:') || normEx.startsWith('han che:');
+              });
+              if (!dupHead) {
+                leaves.push(extra);
+                break;
+              }
+            }
+          });
+        }
+      } else {
+        leaves = extractConciseLeavesFromItems(sec.bullets, 4);
+      }
+
+      branches.push({
+        secId,
+        badge,
+        title,
+        leaves: leaves.length ? leaves : ['Kiến thức cốt lõi']
+      });
+    });
+
+    // Dự phòng nếu bài chưa có cấu trúc mục
+    if (!branches.length && (lesson.keywords || []).length) {
+      branches.push({
+        secId: 'tsec-0',
+        badge: '★',
+        title: 'Từ khóa cốt lõi',
+        leaves: lesson.keywords.slice(0, 5).map((k) => condenseMindmapKeyword(k, 40))
+      });
+    }
+
+    return { rootBadge, rootTitle, branches: branches.slice(0, 6) };
+  }
+
+  function wrapSvgLines(text, maxChars, maxLines = 2) {
+    const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return [''];
+    const lines = [];
+    let cur = '';
+    for (const w of words) {
+      const next = cur ? `${cur} ${w}` : w;
+      if (next.length <= maxChars || !cur) {
+        cur = next;
+      } else {
+        lines.push(cur);
+        cur = w;
+        if (lines.length === maxLines - 1) break;
+      }
+    }
+    // Phần còn lại của câu (nếu vượt số dòng) sẽ gom vào dòng cuối có cắt gọn tại ranh giới từ
+    const usedWordCount = lines.reduce((acc, l) => acc + l.split(' ').length, 0);
+    const remaining = words.slice(usedWordCount).join(' ');
+    if (remaining) {
+      lines.push(trimAtWordBoundary(remaining, maxChars + 2));
+    } else if (cur && lines.length < maxLines) {
+      lines.push(cur);
+    }
+    return lines.slice(0, maxLines);
+  }
+
+  function buildGeoMindmapSvgHtml(lesson, normSections) {
+    const model = extractCleanMindmapModel(lesson, normSections);
+    const branches = model.branches || [];
+    const totalKeywords = branches.reduce((acc, b) => acc + (b.leaves ? b.leaves.length : 0), 0);
+    const uid = `mm${String(lesson.id || 'x').replace(/[^a-zA-Z0-9]/g, '').slice(-8)}${Math.floor(Math.random() * 900 + 100)}`;
+    const fontStack = "'Be Vietnam Pro', 'Segoe UI', Roboto, Arial, sans-serif";
+
+    const gradeKey = String(lesson.grade || '12');
+    const hubGrad =
+      gradeKey === '10'
+        ? { c1: '#14532d', c2: '#15803d', c3: '#16a34a', pillBg: '#dcfce7', pillTxt: '#14532d' }
+        : gradeKey === '11'
+          ? { c1: '#1e3a8a', c2: '#1d4ed8', c3: '#2563eb', pillBg: '#dbeafe', pillTxt: '#1e3a8a' }
+          : { c1: '#0b4f4a', c2: '#0f766e', c3: '#0d9488', pillBg: '#fef3c7', pillTxt: '#92400e' };
+
+    const isRadial = branches.length >= 3;
+    const PAD_Y = 28;
+    const LEAF_GAP = 10;
+    const BRANCH_GAP = 22;
+
+    const LEAF_W = isRadial ? 242 : 300;
+    const BRANCH_W = isRadial ? 186 : 210;
+    const HUB_W = isRadial ? 206 : 220;
+    const GAP_LB = isRadial ? 34 : 44;
+    const GAP_BH = isRadial ? 42 : 52;
+    const PAD_X = 20;
+
+    const measureBranch = (br, paletteIdx) => {
+      const brLines = wrapSvgLines(br.title, isRadial ? 15 : 18, 3);
+      const brH = Math.max(46, 22 + brLines.length * 18);
+      const leafItems = (br.leaves || []).map((lv) => {
+        const lines = wrapSvgLines(lv, isRadial ? 25 : 32, 2);
+        const h = lines.length > 1 ? 48 : 34;
+        return { text: lv, lines, h };
+      });
+      const leavesStackH =
+        leafItems.reduce((acc, it) => acc + it.h, 0) + Math.max(0, leafItems.length - 1) * LEAF_GAP;
+      const clusterH = Math.max(brH, leavesStackH);
+      return {
+        ...br,
+        palette: MM_PALETTES[paletteIdx % MM_PALETTES.length],
+        brLines,
+        brH,
+        leafItems,
+        leavesStackH,
+        clusterH
+      };
+    };
+
+    const measured = branches.map((b, i) => measureBranch(b, i));
+    const leftCount = isRadial ? Math.floor(measured.length / 2) : 0;
+    const leftBranches = isRadial ? measured.slice(0, leftCount) : [];
+    const rightBranches = isRadial ? measured.slice(leftCount) : measured;
+
+    const wingHeight = (arr) =>
+      arr.reduce((acc, b) => acc + b.clusterH, 0) + Math.max(0, arr.length - 1) * BRANCH_GAP;
+
+    const leftH = wingHeight(leftBranches);
+    const rightH = wingHeight(rightBranches);
+
+    const hubLines = wrapSvgLines(model.rootTitle, isRadial ? 16 : 18, 3);
+    const hubH = Math.max(106, 58 + hubLines.length * 22);
+
+    const svgH = Math.max(hubH + PAD_Y * 2 + 24, Math.max(leftH, rightH) + PAD_Y * 2);
+    const svgW = isRadial
+      ? PAD_X + LEAF_W + GAP_LB + BRANCH_W + GAP_BH + HUB_W + GAP_BH + BRANCH_W + GAP_LB + LEAF_W + PAD_X
+      : PAD_X + HUB_W + GAP_BH + BRANCH_W + GAP_LB + LEAF_W + PAD_X;
+
+    const hubX = isRadial ? PAD_X + LEAF_W + GAP_LB + BRANCH_W + GAP_BH : PAD_X;
+    const hubY = Math.round((svgH - hubH) / 2);
+    const hubCy = hubY + hubH / 2;
+
+    const paths = [];
+    const nodes = [];
+
+    const renderWing = (arr, side) => {
+      if (!arr.length) return;
+      const totalWingH = wingHeight(arr);
+      let cursorY = Math.round((svgH - totalWingH) / 2);
+
+      const brX =
+        side === 'left'
+          ? hubX - GAP_BH - BRANCH_W
+          : hubX + HUB_W + GAP_BH;
+      const leafX =
+        side === 'left'
+          ? brX - GAP_LB - LEAF_W
+          : brX + BRANCH_W + GAP_LB;
+
+      arr.forEach((b) => {
+        const pal = b.palette;
+        const clusterMidY = cursorY + b.clusterH / 2;
+        const brY = Math.round(clusterMidY - b.brH / 2);
+        const brCy = brY + b.brH / 2;
+
+        // 1) Đường cong Bézier hữu cơ từ Tâm -> Nhánh chính
+        const startX = side === 'left' ? hubX + 4 : hubX + HUB_W - 4;
+        const endX = side === 'left' ? brX + BRANCH_W : brX;
+        const ctrlOffset = Math.round(GAP_BH * 0.56);
+        const c1x = side === 'left' ? startX - ctrlOffset : startX + ctrlOffset;
+        const c2x = side === 'left' ? endX + ctrlOffset : endX - ctrlOffset;
+        paths.push(
+          `<path d="M ${startX} ${hubCy} C ${c1x} ${hubCy}, ${c2x} ${brCy}, ${endX} ${brCy}" fill="none" stroke="${pal.stroke}" stroke-width="3.6" stroke-linecap="round" opacity="0.92"/>`
+        );
+        paths.push(`<circle cx="${endX}" cy="${brCy}" r="4.5" fill="${pal.badge}" stroke="#ffffff" stroke-width="1.8"/>`);
+
+        // 2) Các lá từ khóa & đường cong mảnh từ Nhánh chính -> Lá
+        let leafYCursor = Math.round(clusterMidY - b.leavesStackH / 2);
+        const brOutX = side === 'left' ? brX : brX + BRANCH_W;
+
+        b.leafItems.forEach((lf) => {
+          const lfCy = leafYCursor + lf.h / 2;
+          const lfInX = side === 'left' ? leafX + LEAF_W : leafX;
+          const lCtrl = Math.round(GAP_LB * 0.58);
+          const lc1x = side === 'left' ? brOutX - lCtrl : brOutX + lCtrl;
+          const lc2x = side === 'left' ? lfInX + lCtrl : lfInX - lCtrl;
+
+          paths.push(
+            `<path d="M ${brOutX} ${brCy} C ${lc1x} ${brCy}, ${lc2x} ${lfCy}, ${lfInX} ${lfCy}" fill="none" stroke="${pal.stroke}" stroke-width="2" stroke-linecap="round" opacity="0.62"/>`
+          );
+
+          const accentX = side === 'left' ? leafX + LEAF_W - 5 : leafX;
+          const textX = side === 'left' ? leafX + 12 : leafX + 14;
+          const firstLineY = lf.lines.length === 1 ? lfCy + 4.5 : leafYCursor + 19;
+
+          nodes.push(`
+            <g class="mm-svg-leaf-node">
+              <rect x="${leafX}" y="${leafYCursor}" width="${LEAF_W}" height="${lf.h}" rx="11" fill="${pal.light}" stroke="${pal.border}" stroke-width="1.35"/>
+              <rect x="${accentX}" y="${leafYCursor + 5}" width="4" height="${lf.h - 10}" rx="2" fill="${pal.badge}"/>
+              <circle cx="${lfInX}" cy="${lfCy}" r="3.2" fill="${pal.badge}" stroke="#ffffff" stroke-width="1.3"/>
+              <text x="${textX}" y="${firstLineY}" font-family="${fontStack}" font-size="13.5" font-weight="600" fill="#1e293b">
+                ${lf.lines.map((line, li) => `<tspan x="${textX}" dy="${li === 0 ? 0 : 17}">${esc(line)}</tspan>`).join('')}
+              </text>
+            </g>`);
+
+          leafYCursor += lf.h + LEAF_GAP;
+        });
+
+        // 3) Nút Nhánh chính (bấm để cuộn tới mục kiến thức tương ứng)
+        const badgeR = 13;
+        const badgeCx = brX + 20;
+        const titleX = brX + 39;
+        const titleFirstY =
+          b.brLines.length === 1
+            ? brCy + 5
+            : b.brLines.length === 2
+              ? brCy - 3
+              : brY + 21;
+
+        nodes.push(`
+          <g class="mm-svg-branch-node" data-scroll-sec="${esc(b.secId)}" role="button" tabindex="0">
+            <title>Chạm để đi nhanh tới: ${esc(b.title)}</title>
+            <rect x="${brX}" y="${brY}" width="${BRANCH_W}" height="${b.brH}" rx="15" fill="#ffffff" stroke="${pal.main}" stroke-width="2.2" filter="url(#${uid}CardShadow)"/>
+            <circle cx="${badgeCx}" cy="${brCy}" r="${badgeR}" fill="${pal.badge}"/>
+            <text x="${badgeCx}" y="${brCy + 4.5}" text-anchor="middle" font-family="${fontStack}" font-size="11.5" font-weight="800" fill="#ffffff">${esc(b.badge.slice(0, 3))}</text>
+            <text x="${titleX}" y="${titleFirstY}" font-family="${fontStack}" font-size="14" font-weight="800" fill="${pal.text}">
+              ${b.brLines.map((line, li) => `<tspan x="${titleX}" dy="${li === 0 ? 0 : 17.5}">${esc(line)}</tspan>`).join('')}
+            </text>
+          </g>`);
+
+        cursorY += b.clusterH + BRANCH_GAP;
+      });
+    };
+
+    renderWing(leftBranches, 'left');
+    renderWing(rightBranches, 'right');
+
+    // Nút Trung tâm (Root Hub)
+    const hubCx = hubX + HUB_W / 2;
+    const hubTitleStartY = hubY + 52 + (hubLines.length === 1 ? 14 : hubLines.length === 2 ? 6 : 2);
+    const hubNode = `
+      <g class="mm-svg-hub-node">
+        <rect x="${hubX}" y="${hubY}" width="${HUB_W}" height="${hubH}" rx="22" fill="url(#${uid}HubGrad)" stroke="#ffffff" stroke-width="3" filter="url(#${uid}HubShadow)"/>
+        <rect x="${hubCx - 66}" y="${hubY + 11}" width="132" height="21" rx="10.5" fill="${hubGrad.pillBg}"/>
+        <text x="${hubCx}" y="${hubY + 25.5}" text-anchor="middle" font-family="${fontStack}" font-size="10.5" font-weight="800" letter-spacing="0.4" fill="${hubGrad.pillTxt}">${esc(model.rootBadge)}</text>
+        <text x="${hubCx}" y="${hubTitleStartY}" text-anchor="middle" font-family="${fontStack}" font-size="16" font-weight="800" fill="#ffffff">
+          ${hubLines.map((line, li) => `<tspan x="${hubCx}" dy="${li === 0 ? 0 : 21}">${esc(line)}</tspan>`).join('')}
+        </text>
+      </g>`;
+
+    const fileSlug = stripAccents(model.rootTitle || 'bai-hoc').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'mindmap';
+
+    return `
+      <div class="mm-studio-card" data-mm-slug="${esc(fileSlug)}">
+        <div class="mm-studio-head">
+          <div class="mm-studio-title-group">
+            <h4>🧠 Sơ đồ tư duy từ khóa</h4>
+            <span class="mm-studio-stat">${branches.length} nhánh chính · ${totalKeywords} từ khóa</span>
+            <span class="mm-studio-hint">Chạm nhánh để tới mục tương ứng</span>
+          </div>
+          <div class="mm-studio-actions">
+            <div class="mm-zoom-group" role="group" aria-label="Thu phóng sơ đồ">
+              <button type="button" class="mm-tool-btn" data-mm-zoom="out" title="Thu nhỏ">−</button>
+              <span class="mm-zoom-label" data-mm-zoom-label>100%</span>
+              <button type="button" class="mm-tool-btn" data-mm-zoom="in" title="Phóng to">+</button>
+            </div>
+            <button type="button" class="mm-tool-btn" data-mm-fullscreen title="Xem toàn màn hình">⤢ Toàn màn hình</button>
+            <button type="button" class="mm-tool-btn is-primary" data-mm-download title="Tải ảnh PNG sắc nét">🖼️ Tải ảnh PNG</button>
+          </div>
         </div>
-        <div class="mindmap-tree">
-          <div class="mm-root">${esc((lesson.mindmap && lesson.mindmap.root) || lesson.title)}</div>
-          <div class="mm-branches">
-            ${mmBranches
-              .map(
-                (br, bi) => `
-                <div class="mm-branch mm-c${bi % 5}">
-                  <div class="mm-node-title">${esc(br.title)}</div>
-                  <div class="mm-leaves">
-                    ${(br.leaves || []).map((lv) => `<span class="mm-leaf">${esc(lv)}</span>`).join('')}
-                  </div>
-                </div>`
-              )
-              .join('')}
+        <div class="mm-canvas-viewport">
+          <div class="mm-canvas-stage" data-mm-stage>
+            <svg xmlns="http://www.w3.org/2000/svg" class="mm-svg-canvas" viewBox="0 0 ${svgW} ${svgH}" width="${svgW}" height="${svgH}" role="img" aria-label="Sơ đồ tư duy ${esc(model.rootTitle)}">
+              <defs>
+                <linearGradient id="${uid}HubGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="${hubGrad.c1}"/>
+                  <stop offset="55%" stop-color="${hubGrad.c2}"/>
+                  <stop offset="100%" stop-color="${hubGrad.c3}"/>
+                </linearGradient>
+                <filter id="${uid}HubShadow" x="-15%" y="-15%" width="130%" height="140%">
+                  <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#0f172a" flood-opacity="0.22"/>
+                </filter>
+                <filter id="${uid}CardShadow" x="-10%" y="-15%" width="120%" height="135%">
+                  <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#0f172a" flood-opacity="0.09"/>
+                </filter>
+              </defs>
+              <rect x="0" y="0" width="${svgW}" height="${svgH}" rx="16" fill="#fbfdfb" opacity="0"/>
+              ${paths.join('')}
+              ${nodes.join('')}
+              ${hubNode}
+            </svg>
           </div>
         </div>
       </div>`;
+  }
 
-    return { sectionsHtml, mmHtml, tocItems, focusStages };
+  function bindMindmapInteractions(container) {
+    if (!container) return;
+    $$('.mm-studio-card', container).forEach((card) => {
+      if (card.dataset.mmBound === '1') return;
+      card.dataset.mmBound = '1';
+
+      let zoom = 1;
+      const svg = $('.mm-svg-canvas', card);
+      const stage = $('[data-mm-stage]', card);
+      const zoomLabel = $('[data-mm-zoom-label]', card);
+      const fsBtn = $('[data-mm-fullscreen]', card);
+      const dlBtn = $('[data-mm-download]', card);
+
+      const applyZoom = () => {
+        if (!svg || !stage) return;
+        const baseW = Number(svg.getAttribute('width')) || 1100;
+        if (zoom === 1) {
+          stage.style.width = '';
+          svg.style.width = '';
+        } else {
+          const px = Math.round(baseW * zoom);
+          stage.style.width = `${px}px`;
+          svg.style.width = `${px}px`;
+        }
+        if (zoomLabel) zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+      };
+
+      $$('[data-mm-zoom]', card).forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const dir = btn.dataset.mmZoom;
+          zoom = dir === 'in' ? Math.min(1.5, Number((zoom + 0.15).toFixed(2))) : Math.max(0.7, Number((zoom - 0.15).toFixed(2)));
+          applyZoom();
+        });
+      });
+
+      const toggleFullscreen = (forceOff) => {
+        const next = forceOff ? false : !card.classList.contains('is-fullscreen');
+        card.classList.toggle('is-fullscreen', next);
+        document.body.classList.toggle('mm-fs-open', next);
+        if (fsBtn) fsBtn.textContent = next ? '✕ Đóng toàn màn hình' : '⤢ Toàn màn hình';
+      };
+
+      fsBtn?.addEventListener('click', () => toggleFullscreen(false));
+
+      const onEsc = (e) => {
+        if (e.key === 'Escape' && card.classList.contains('is-fullscreen')) {
+          toggleFullscreen(true);
+        }
+      };
+      document.addEventListener('keydown', onEsc);
+
+      // Chạm nhánh SVG -> cuộn mượt tới mục kiến thức tương ứng
+      $$('.mm-svg-branch-node[data-scroll-sec]', card).forEach((g) => {
+        const jumpToSec = () => {
+          if (card.classList.contains('is-fullscreen')) toggleFullscreen(true);
+          const secId = g.getAttribute('data-scroll-sec');
+          const target = container.querySelector(`#${secId}`) || document.getElementById(secId);
+          if (target) {
+            target.classList.remove('is-collapsed');
+            target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        };
+        g.addEventListener('click', jumpToSec);
+        g.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            jumpToSec();
+          }
+        });
+      });
+
+      // Xuất ảnh PNG sắc nét 2x cho HS lưu học trên ĐT hoặc GV chèn PowerPoint
+      dlBtn?.addEventListener('click', () => {
+        if (!svg) return;
+        const w = Number(svg.getAttribute('width')) || 1200;
+        const h = Number(svg.getAttribute('height')) || 520;
+        const clone = svg.cloneNode(true);
+        clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+        const svgStr = new XMLSerializer().serializeToString(clone);
+        const blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const img = new Image();
+        img.onload = () => {
+          try {
+            const scale = 2;
+            const canvas = document.createElement('canvas');
+            canvas.width = w * scale;
+            canvas.height = (h + 36) * scale;
+            const ctx = canvas.getContext('2d');
+            ctx.scale(scale, scale);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, w, h + 36);
+            ctx.drawImage(img, 0, 0, w, h);
+            ctx.fillStyle = '#64748b';
+            ctx.font = "600 12px 'Segoe UI', Arial, sans-serif";
+            ctx.textAlign = 'right';
+            ctx.fillText('GEO MASTER 2027 · Sơ đồ tư duy Địa lí THPT', w - 20, h + 22);
+            const a = document.createElement('a');
+            a.download = `So_do_tu_duy_${card.dataset.mmSlug || 'dia_li'}.png`;
+            a.href = canvas.toDataURL('image/png');
+            a.click();
+            toast('🖼️ Đã tải ảnh Sơ đồ tư duy (PNG sắc nét)!', 'success');
+          } catch {
+            toast('Không thể xuất PNG trên trình duyệt này.', 'error');
+          } finally {
+            URL.revokeObjectURL(url);
+          }
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          toast('Không thể tạo ảnh PNG từ sơ đồ.', 'error');
+        };
+        img.src = url;
+      });
+    });
   }
 
   function formatDurationVN(sec) {
@@ -1890,111 +2546,6 @@
     const showMindmap = mode === 'all' || mode === 'mindmap';
     const showNotes = mode === 'all' || mode === 'notes';
 
-    const stages =
-      focusStages && focusStages.length
-        ? focusStages
-        : (lesson.videoSteps && lesson.videoSteps.length
-            ? lesson.videoSteps.map((vs, idx) => ({
-                secId: '',
-                num: String(idx + 1).padStart(2, '0'),
-                title: vs.title,
-                subTopics: [],
-                keyPoints: [vs.script || displaySummary],
-                totalPoints: 1
-              }))
-            : [
-                {
-                  secId: '',
-                  num: '01',
-                  title: lesson.title,
-                  subTopics: [],
-                  keyPoints: [displaySummary],
-                  totalPoints: 1
-                }
-              ]);
-    if (ui.activeVideoStep < 0 || ui.activeVideoStep >= stages.length) {
-      ui.activeVideoStep = 0;
-    }
-    const curStageIdx = ui.activeVideoStep;
-    const activeStage = stages[curStageIdx] || stages[0];
-    const stagePct = Math.round(((curStageIdx + 1) / stages.length) * 100);
-
-    const videoHtml = `
-      <section class="sci-focus-summary" aria-label="Trọng tâm bài học theo chặng">
-        <div class="sci-fs-head">
-          <div class="sci-fs-title-wrap">
-            <span class="sci-fs-icon" aria-hidden="true">🎯</span>
-            <div>
-              <strong>Trọng tâm bài học theo chặng</strong>
-              <p>Chạm từng chặng để nắm nhanh kiến thức cốt lõi cần nhớ</p>
-            </div>
-          </div>
-          <div class="sci-fs-progress-box">
-            <span class="sci-fs-step-pill">Chặng ${curStageIdx + 1} / ${stages.length}</span>
-            <div class="sci-fs-bar" aria-hidden="true"><span style="width:${stagePct}%"></span></div>
-          </div>
-        </div>
-
-        <div class="sci-stage-tabs" role="tablist">
-          ${stages
-            .map(
-              (stItem, i) => `
-              <button class="sci-stage-tab ${i === curStageIdx ? 'active' : ''}" data-vstep="${i}" type="button" role="tab" aria-selected="${i === curStageIdx ? 'true' : 'false'}">
-                <span class="sci-stage-num">${esc(stItem.num)}</span>
-                <span class="sci-stage-meta">
-                  <small>Chặng ${i + 1} · ${stItem.totalPoints} ý</small>
-                  <strong>${esc(stItem.title)}</strong>
-                </span>
-              </button>`
-            )
-            .join('')}
-        </div>
-
-        <div class="sci-stage-spotlight">
-          <div class="sci-spot-top">
-            <div class="sci-spot-heading">
-              <span class="sci-spot-badge">⭐ TRỌNG TÂM CHẶNG ${curStageIdx + 1}</span>
-              <h4>${esc(activeStage.title)}</h4>
-            </div>
-            ${
-              activeStage.secId
-                ? `<button class="sci-spot-jump" data-scroll-sec="${esc(activeStage.secId)}" type="button">↗ Xem chi tiết mục này</button>`
-                : ''
-            }
-          </div>
-
-          ${
-            activeStage.subTopics && activeStage.subTopics.length
-              ? `<div class="sci-spot-branches">
-                  <span class="sci-branch-lbl">Ý chính:</span>
-                  ${activeStage.subTopics.map((sb) => `<span class="sci-branch-chip">• ${esc(sb)}</span>`).join('')}
-                </div>`
-              : ''
-          }
-
-          <ul class="sci-focus-points">
-            ${activeStage.keyPoints
-              .map(
-                (pt) => `
-                <li>
-                  <span class="sci-pt-mark" aria-hidden="true">✦</span>
-                  <span>${formatBoldLeadIn(pt)}</span>
-                </li>`
-              )
-              .join('')}
-          </ul>
-
-          ${
-            stages.length > 1
-              ? `<div class="sci-spot-nav">
-                  <button class="sci-snav-btn" data-vstep="${Math.max(0, curStageIdx - 1)}" type="button" ${curStageIdx === 0 ? 'disabled' : ''}>← Chặng trước</button>
-                  <button class="sci-snav-btn is-next" data-vstep="${Math.min(stages.length - 1, curStageIdx + 1)}" type="button" ${curStageIdx === stages.length - 1 ? 'disabled' : ''}>Chặng tiếp theo →</button>
-                </div>`
-              : ''
-          }
-        </div>
-      </section>`;
-
     const tocStripHtml =
       showContent && tocItems && tocItems.length
         ? `<div class="lesson-toc-strip" aria-label="Đi nhanh tới các mục trong bài">
@@ -2096,7 +2647,6 @@
         }
 
         ${showMindmap ? `<div id="theoryMindmapAnchor">${mmHtml}</div>` : ''}
-        ${mode === 'all' ? videoHtml : ''}
 
         ${
           showNotes
@@ -2218,7 +2768,7 @@
       })
     );
 
-    $$('[data-scroll-sec]', detailEl).forEach((btn) =>
+    $$('button[data-scroll-sec]', detailEl).forEach((btn) =>
       btn.addEventListener('click', () => {
         const target = document.getElementById(btn.dataset.scrollSec);
         if (target) {
@@ -2227,6 +2777,8 @@
         }
       })
     );
+
+    bindMindmapInteractions(detailEl);
 
     $$('[data-toggle-sec]', detailEl).forEach((head) =>
       head.addEventListener('click', () => {
@@ -2267,13 +2819,6 @@
         else arr.push(idx);
         st.highlights[lesson.id] = arr;
         Store.save();
-        renderTheory();
-      });
-    });
-
-    $$('[data-vstep]', detailEl).forEach((el) => {
-      el.addEventListener('click', () => {
-        ui.activeVideoStep = Number(el.dataset.vstep);
         renderTheory();
       });
     });
@@ -7405,6 +7950,7 @@
         ${mmHtml}
         ${sectionsHtml}
       </div>`;
+    bindMindmapInteractions(stage);
   }
 
   function renderExamUploadPreview() {
