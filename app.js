@@ -4715,8 +4715,8 @@
 
     const subTop = $('#submitExamBtn');
     const subBot = $('#submitExamBtnBottom');
-    if (subTop) subTop.addEventListener('click', submitMcqExam);
-    if (subBot) subBot.addEventListener('click', submitMcqExam);
+    if (subTop) subTop.addEventListener('click', () => submitMcqExam(false));
+    if (subBot) subBot.addEventListener('click', () => submitMcqExam(false));
     $('#mcqReportResultBtn')?.addEventListener('click', () => {
       openActivityReportModal({
         kind: 'exam',
@@ -12241,9 +12241,9 @@
         if (changedVio) Store.save();
         if (arr.length > 0) {
           Store.ingestCloudSubmissions(arr);
-          populateLiveMonitorFilters();
-          renderLiveMonitorBoard(true);
         }
+        populateLiveMonitorFilters();
+        renderLiveMonitorBoard(true);
       });
     }
 
