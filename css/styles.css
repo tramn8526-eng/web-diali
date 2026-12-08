@@ -15400,25 +15400,26 @@ body.mm-fs-open {
   margin-bottom: 12px;
 }
 .gb-pdf-kpi-strip > div {
-  border: 1px solid #94a3b8;
-  border-radius: 6px;
+  border: 1px solid #000000;
+  border-radius: 4px;
   padding: 5px 6px;
   text-align: center;
-  background: #f8fafc;
+  background: #ffffff;
 }
 .gb-pdf-kpi-strip span {
   display: block;
   font-size: 10.5px;
-  color: #475569;
+  color: #000000;
 }
 .gb-pdf-kpi-strip strong {
   font-size: 13px;
-  color: #0f172a;
+  color: #000000;
 }
 .gb-pdf-table {
   width: 100%;
   border-collapse: collapse;
   font-size: 12px;
+  background: #ffffff;
 }
 .gb-pdf-table thead {
   display: table-header-group;
@@ -15426,18 +15427,21 @@ body.mm-fs-open {
 .gb-pdf-table tr {
   page-break-inside: avoid;
   break-inside: avoid;
+  background: transparent;
 }
 .gb-pdf-table th,
 .gb-pdf-table td {
-  border: 1px solid #334155;
+  border: 1px solid #000000;
   padding: 4px 5px;
   text-align: center;
   vertical-align: middle;
+  background: #ffffff;
+  color: #000000;
 }
 .gb-pdf-table th {
-  background: #e2e8f0;
+  background: #ffffff;
   font-weight: 700;
-  color: #0f172a;
+  color: #000000;
 }
 .gb-pdf-table td.text-left,
 .gb-pdf-table th.text-left {
@@ -15445,11 +15449,11 @@ body.mm-fs-open {
   padding-left: 7px;
 }
 .gb-pdf-table tbody tr:nth-child(even) {
-  background: #f8fafc;
+  background: transparent;
 }
 .gb-pdf-table td.gb-pdf-avg {
   font-weight: 800;
-  background: #f1f5f9;
+  background: #ffffff;
 }
 .gb-pdf-table td.is-low {
   color: #dc2626;
@@ -15469,6 +15473,9 @@ body.mm-fs-open {
 }
 .gb-pdf-sign-col {
   text-align: center;
+}
+.gb-pdf-sign-col > strong {
+  white-space: nowrap;
 }
 .gb-pdf-date-line,
 .gb-pdf-sign-sub {
