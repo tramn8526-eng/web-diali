@@ -8,7 +8,60 @@
 
 window.DocxParser = (function () {
   const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-  const CHART_PALETTE = ['#0f766e', '#ea580c', '#2563eb', '#d97706', '#7c3aed', '#e11d48', '#059669', '#475569'];
+
+  // Bộ kí hiệu biểu đồ đen trắng chuẩn in ấn môn Địa lí (gạch chéo, chấm tròn, gạch ngang, lưới ca-rô, trắng, gạch dọc, chéo trái, đen)
+  function buildBwSvgPatternDefs(prefix) {
+    return (
+      `<defs>` +
+        `<pattern id="${prefix}p0" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">` +
+          `<rect width="8" height="8" fill="#ffffff"/><line x1="0" y1="0" x2="0" y2="8" stroke="#000000" stroke-width="2.2"/>` +
+        `</pattern>` +
+        `<pattern id="${prefix}p1" width="7" height="7" patternUnits="userSpaceOnUse">` +
+          `<rect width="7" height="7" fill="#ffffff"/><circle cx="3.5" cy="3.5" r="1.4" fill="#000000"/>` +
+        `</pattern>` +
+        `<pattern id="${prefix}p2" width="8" height="6" patternUnits="userSpaceOnUse">` +
+          `<rect width="8" height="6" fill="#ffffff"/><line x1="0" y1="3" x2="8" y2="3" stroke="#000000" stroke-width="1.6"/>` +
+        `</pattern>` +
+        `<pattern id="${prefix}p3" width="8" height="8" patternUnits="userSpaceOnUse">` +
+          `<rect width="8" height="8" fill="#ffffff"/><path d="M 0 4 L 8 4 M 4 0 L 4 8" stroke="#000000" stroke-width="1.2"/>` +
+        `</pattern>` +
+        `<pattern id="${prefix}p4" width="8" height="8" patternUnits="userSpaceOnUse">` +
+          `<rect width="8" height="8" fill="#ffffff"/>` +
+        `</pattern>` +
+        `<pattern id="${prefix}p5" width="6" height="8" patternUnits="userSpaceOnUse">` +
+          `<rect width="6" height="8" fill="#ffffff"/><line x1="3" y1="0" x2="3" y2="8" stroke="#000000" stroke-width="1.6"/>` +
+        `</pattern>` +
+        `<pattern id="${prefix}p6" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">` +
+          `<rect width="8" height="8" fill="#ffffff"/><line x1="0" y1="0" x2="0" y2="8" stroke="#000000" stroke-width="2"/>` +
+        `</pattern>` +
+        `<pattern id="${prefix}p7" width="8" height="8" patternUnits="userSpaceOnUse">` +
+          `<rect width="8" height="8" fill="#111111"/>` +
+        `</pattern>` +
+      `</defs>`
+    );
+  }
+
+  const BW_LINE_DASHES = ['', '7,4', '2.5,3', '9,3,2,3', '12,4'];
+
+  function renderBwMarkerSvg(cx, cy, styleIdx, r = 4.2) {
+    const k = styleIdx % 5;
+    const x = cx.toFixed(1);
+    const y = cy.toFixed(1);
+    if (k === 0) return `<circle cx="${x}" cy="${y}" r="${r}" fill="#ffffff" stroke="#000000" stroke-width="2"/>`;
+    if (k === 1) return `<rect x="${(cx - r).toFixed(1)}" y="${(cy - r).toFixed(1)}" width="${(r * 2).toFixed(1)}" height="${(r * 2).toFixed(1)}" fill="#000000" stroke="#000000" stroke-width="1.2"/>`;
+    if (k === 2) {
+      const p1 = `${x},${(cy - r - 1).toFixed(1)}`;
+      const p2 = `${(cx - r - 1).toFixed(1)},${(cy + r).toFixed(1)}`;
+      const p3 = `${(cx + r + 1).toFixed(1)},${(cy + r).toFixed(1)}`;
+      return `<polygon points="${p1} ${p2} ${p3}" fill="#ffffff" stroke="#000000" stroke-width="1.8"/>`;
+    }
+    if (k === 3) {
+      const d = r + 1.2;
+      const pts = `${x},${(cy - d).toFixed(1)} ${(cx + d).toFixed(1)},${y} ${x},${(cy + d).toFixed(1)} ${(cx - d).toFixed(1)},${y}`;
+      return `<polygon points="${pts}" fill="#000000" stroke="#000000" stroke-width="1.2"/>`;
+    }
+    return `<g stroke="#000000" stroke-width="2"><line x1="${(cx - r).toFixed(1)}" y1="${(cy - r).toFixed(1)}" x2="${(cx + r).toFixed(1)}" y2="${(cy + r).toFixed(1)}"/><line x1="${(cx + r).toFixed(1)}" y1="${(cy - r).toFixed(1)}" x2="${(cx - r).toFixed(1)}" y2="${(cy + r).toFixed(1)}"/></g>`;
+  }
 
   function stripAccents(str) {
     return String(str || '')
@@ -359,7 +412,7 @@ window.DocxParser = (function () {
       }
       if (!groups.length) return null;
 
-      // Trường hợp 1: Biểu đồ Tròn / Vành khuyên (Pie / Doughnut)
+      // Trường hợp 1: Biểu đồ Tròn / Vành khuyên (Pie / Doughnut) — Đen trắng + kí hiệu kẻ gạch chuẩn Địa lí
       if (groups.length === 1 && (groups[0].tag.includes('pie') || groups[0].tag.includes('doughnut'))) {
         const ser = groups[0].seriesList[0];
         const isDoughnut = groups[0].tag.includes('doughnut');
@@ -374,13 +427,14 @@ window.DocxParser = (function () {
         const cy = chartTitle ? 202 : 185;
         const r = 128;
         const rIn = isDoughnut ? 56 : 0;
+        const patPrefix = 'bwpie' + Math.floor(Math.random() * 9000 + 1000) + '_';
         let angle = -Math.PI / 2;
         const slices = [];
         const labels = [];
         const legends = [];
 
         items.forEach((it, idx) => {
-          const color = CHART_PALETTE[idx % CHART_PALETTE.length];
+          const patFill = `url(#${patPrefix}p${idx % 8})`;
           const pct = (it.value / total) * 100;
           const sweep = (it.value / total) * Math.PI * 2;
           const a1 = angle;
@@ -389,7 +443,7 @@ window.DocxParser = (function () {
           angle = a2;
 
           if (items.length === 1) {
-            slices.push(`<circle cx="${cx}" cy="${cy}" r="${r}" fill="${color}" stroke="#ffffff" stroke-width="2"/>`);
+            slices.push(`<circle cx="${cx}" cy="${cy}" r="${r}" fill="${patFill}" stroke="#000000" stroke-width="1.6"/>`);
           } else {
             const x1 = cx + r * Math.cos(a1);
             const y1 = cy + r * Math.sin(a1);
@@ -406,7 +460,7 @@ window.DocxParser = (function () {
             } else {
               d = `M ${cx} ${cy} L ${x1.toFixed(1)} ${y1.toFixed(1)} A ${r} ${r} 0 ${large} 1 ${x2.toFixed(1)} ${y2.toFixed(1)} Z`;
             }
-            slices.push(`<path d="${d}" fill="${color}" stroke="#ffffff" stroke-width="2"/>`);
+            slices.push(`<path d="${d}" fill="${patFill}" stroke="#000000" stroke-width="1.5"/>`);
           }
 
           if (pct >= 4.5) {
@@ -414,7 +468,7 @@ window.DocxParser = (function () {
             const lx = cx + lr * Math.cos(mid);
             const ly = cy + lr * Math.sin(mid) + 4;
             labels.push(
-              `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff" stroke="rgba(15,23,42,0.45)" stroke-width="2.5" paint-order="stroke">${escSvg(fmtChartNum(pct))}%</text>`
+              `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-size="12" font-weight="700" fill="#000000" stroke="#ffffff" stroke-width="3.5" paint-order="stroke">${escSvg(fmtChartNum(pct))}%</text>`
             );
           }
 
@@ -422,15 +476,16 @@ window.DocxParser = (function () {
           if (legY < H - 16) {
             const shortLbl = it.label.length > 26 ? it.label.slice(0, 25) + '…' : it.label;
             legends.push(
-              `<rect x="386" y="${legY - 11}" width="14" height="14" rx="3" fill="${color}"/>` +
-              `<text x="408" y="${legY}" font-size="12.5" fill="#0f172a">${escSvg(shortLbl)} <tspan font-weight="700">(${escSvg(fmtChartNum(pct))}% · ${escSvg(fmtChartNum(it.value))})</tspan></text>`
+              `<rect x="386" y="${legY - 12}" width="20" height="14" fill="${patFill}" stroke="#000000" stroke-width="1.2"/>` +
+              `<text x="414" y="${legY}" font-size="12.5" fill="#000000">${escSvg(shortLbl)} <tspan font-weight="700">(${escSvg(fmtChartNum(pct))}% · ${escSvg(fmtChartNum(it.value))})</tspan></text>`
             );
           }
         });
 
-        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="font-family:'Be Vietnam Pro',Arial,sans-serif;background:#ffffff;">` +
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="font-family:'Times New Roman',Times,serif;background:#ffffff;">` +
+          buildBwSvgPatternDefs(patPrefix) +
           `<rect width="${W}" height="${H}" fill="#ffffff"/>` +
-          (chartTitle ? `<text x="${W / 2}" y="30" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">${escSvg(chartTitle)}</text>` : '') +
+          (chartTitle ? `<text x="${W / 2}" y="30" text-anchor="middle" font-size="15" font-weight="700" fill="#000000">${escSvg(chartTitle)}</text>` : '') +
           slices.join('') + labels.join('') + legends.join('') +
           `</svg>`;
         return {
@@ -441,7 +496,7 @@ window.DocxParser = (function () {
         };
       }
 
-      // Trường hợp 2: Cột / Đường / Miền / Kết hợp Cột + Đường (1 hoặc 2 trục tung)
+      // Trường hợp 2: Cột / Đường / Miền / Kết hợp Cột + Đường (Đen trắng + kí hiệu kẻ gạch & điểm nối chuẩn Địa lí)
       let categories = [];
       groups.forEach((g) => {
         g.seriesList.forEach((s) => {
@@ -487,7 +542,7 @@ window.DocxParser = (function () {
         });
         return mx === 100 && groups.some((g) => (g.valAxId || '__primary__') === axId && g.grouping === 'percentStacked')
           ? 100
-          : niceAxisMax(mx * 1.12);
+          : niceAxisMax(mx * 1.15);
       };
 
       const maxY1 = calcAxisMax(primaryAxId);
@@ -498,42 +553,50 @@ window.DocxParser = (function () {
       const padLeft = 64;
       const padRight = hasSecondary ? 64 : 26;
       const allSeries = groups.flatMap((g) => g.seriesList);
-      const legendRows = Math.max(1, Math.ceil(allSeries.length / 3));
-      const padBottom = 46 + legendRows * 22;
+      const legendRows = Math.max(1, Math.ceil(allSeries.length / 2));
+      const padBottom = 48 + legendRows * 24;
       const plotW = W - padLeft - padRight;
-      const plotH = 260;
+      const plotH = 258;
       const H = padTop + plotH + padBottom;
+      const patPrefix = 'bwch' + Math.floor(Math.random() * 9000 + 1000) + '_';
 
       const svgParts = [
+        buildBwSvgPatternDefs(patPrefix),
         `<rect width="${W}" height="${H}" fill="#ffffff"/>`
       ];
       if (chartTitle) {
-        svgParts.push(`<text x="${W / 2}" y="28" text-anchor="middle" font-size="14.5" font-weight="700" fill="#0f172a">${escSvg(chartTitle)}</text>`);
+        svgParts.push(`<text x="${W / 2}" y="28" text-anchor="middle" font-size="14.5" font-weight="700" fill="#000000">${escSvg(chartTitle)}</text>`);
       }
 
-      // Lưới ngang & nhãn trục Y trái (và Y phải nếu có)
+      // Lưới ngang mảnh & nhãn trục Y đen trắng sắc nét
       const ticks = 5;
       for (let t = 0; t <= ticks; t++) {
         const y = padTop + plotH - (plotH * t) / ticks;
         const v1 = (maxY1 * t) / ticks;
-        svgParts.push(`<line x1="${padLeft}" y1="${y.toFixed(1)}" x2="${padLeft + plotW}" y2="${y.toFixed(1)}" stroke="${t === 0 ? '#334155' : '#e2e8f0'}" stroke-width="${t === 0 ? 1.4 : 1}"/>`);
-        svgParts.push(`<text x="${padLeft - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="#334155">${escSvg(fmtChartNum(v1))}</text>`);
+        svgParts.push(
+          t === 0
+            ? `<line x1="${padLeft}" y1="${y.toFixed(1)}" x2="${padLeft + plotW}" y2="${y.toFixed(1)}" stroke="#000000" stroke-width="1.5"/>`
+            : `<line x1="${padLeft}" y1="${y.toFixed(1)}" x2="${padLeft + plotW}" y2="${y.toFixed(1)}" stroke="#cbd5e1" stroke-dasharray="3,3" stroke-width="1"/>`
+        );
+        svgParts.push(`<line x1="${padLeft - 4}" y1="${y.toFixed(1)}" x2="${padLeft}" y2="${y.toFixed(1)}" stroke="#000000" stroke-width="1.2"/>`);
+        svgParts.push(`<text x="${padLeft - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="11.5" fill="#000000">${escSvg(fmtChartNum(v1))}</text>`);
         if (hasSecondary) {
           const v2 = (maxY2 * t) / ticks;
-          svgParts.push(`<text x="${padLeft + plotW + 8}" y="${(y + 4).toFixed(1)}" text-anchor="start" font-size="11" fill="#c2410c">${escSvg(fmtChartNum(v2))}</text>`);
+          svgParts.push(`<line x1="${padLeft + plotW}" y1="${y.toFixed(1)}" x2="${padLeft + plotW + 4}" y2="${y.toFixed(1)}" stroke="#000000" stroke-width="1.2"/>`);
+          svgParts.push(`<text x="${padLeft + plotW + 8}" y="${(y + 4).toFixed(1)}" text-anchor="start" font-size="11.5" fill="#000000">${escSvg(fmtChartNum(v2))}</text>`);
         }
       }
-      svgParts.push(`<line x1="${padLeft}" y1="${padTop}" x2="${padLeft}" y2="${padTop + plotH}" stroke="#334155" stroke-width="1.4"/>`);
+      svgParts.push(`<line x1="${padLeft}" y1="${padTop}" x2="${padLeft}" y2="${padTop + plotH}" stroke="#000000" stroke-width="1.5"/>`);
       if (hasSecondary) {
-        svgParts.push(`<line x1="${padLeft + plotW}" y1="${padTop}" x2="${padLeft + plotW}" y2="${padTop + plotH}" stroke="#c2410c" stroke-width="1.4"/>`);
+        svgParts.push(`<line x1="${padLeft + plotW}" y1="${padTop}" x2="${padLeft + plotW}" y2="${padTop + plotH}" stroke="#000000" stroke-width="1.5"/>`);
       }
       const y1Title = (valAxMap[primaryAxId] && valAxMap[primaryAxId].title) || '';
       const y2Title = hasSecondary && valAxMap[secondaryAxId] ? valAxMap[secondaryAxId].title : '';
       if (y1Title) {
-        svgParts.push(`<text x="${padLeft - 4}" y="${padTop - 10}" text-anchor="start" font-size="11" font-style="italic" fill="#475569">${escSvg(y1Title)}</text>`);
+        svgParts.push(`<text x="${padLeft - 4}" y="${padTop - 10}" text-anchor="start" font-size="11.5" font-style="italic" fill="#000000">${escSvg(y1Title)}</text>`);
       }
       if (y2Title) {
-        svgParts.push(`<text x="${padLeft + plotW + 4}" y="${padTop - 10}" text-anchor="end" font-size="11" font-style="italic" fill="#c2410c">${escSvg(y2Title)}</text>`);
+        svgParts.push(`<text x="${padLeft + plotW + 4}" y="${padTop - 10}" text-anchor="end" font-size="11.5" font-style="italic" fill="#000000">${escSvg(y2Title)}</text>`);
       }
 
       const stepX = plotW / nCat;
@@ -550,20 +613,21 @@ window.DocxParser = (function () {
         const cx = xCenter(ci);
         const lbl = String(cat || '').length > 16 ? String(cat).slice(0, 15) + '…' : String(cat || '');
         if (longCats) {
-          svgParts.push(`<text x="${cx.toFixed(1)}" y="${padTop + plotH + 16}" text-anchor="end" transform="rotate(-25 ${cx.toFixed(1)} ${padTop + plotH + 16})" font-size="11" fill="#1e293b">${escSvg(lbl)}</text>`);
+          svgParts.push(`<text x="${cx.toFixed(1)}" y="${padTop + plotH + 16}" text-anchor="end" transform="rotate(-25 ${cx.toFixed(1)} ${padTop + plotH + 16})" font-size="11.5" fill="#000000">${escSvg(lbl)}</text>`);
         } else {
-          svgParts.push(`<text x="${cx.toFixed(1)}" y="${padTop + plotH + 18}" text-anchor="middle" font-size="11.5" font-weight="600" fill="#1e293b">${escSvg(lbl)}</text>`);
+          svgParts.push(`<text x="${cx.toFixed(1)}" y="${padTop + plotH + 19}" text-anchor="middle" font-size="12" font-weight="700" fill="#000000">${escSvg(lbl)}</text>`);
         }
       });
 
-      // Vẽ từng nhóm biểu đồ (Area -> Bar -> Line để đường luôn nổi lên trên)
+      // Vẽ từng nhóm biểu đồ (Area -> Bar -> Line) bằng họa tiết đen trắng & kí hiệu điểm
       const orderedGroups = [...groups].sort((a, b) => {
         const rank = (g) => (g.tag.includes('area') ? 0 : g.tag.includes('bar') ? 1 : 2);
         return rank(a) - rank(b);
       });
 
       const legendEntries = [];
-      let colorCursor = 0;
+      let patCursor = 0;
+      let lineCursor = 0;
 
       orderedGroups.forEach((g) => {
         const axId = g.valAxId || '__primary__';
@@ -573,7 +637,7 @@ window.DocxParser = (function () {
         if (g.tag.includes('bar')) {
           const sCount = g.seriesList.length;
           const groupW = Math.min(stepX * 0.72, isStacked ? 54 : Math.max(36, sCount * 30));
-          const barW = isStacked ? groupW : Math.max(10, (groupW - (sCount - 1) * 3) / sCount);
+          const barW = isStacked ? groupW : Math.max(12, (groupW - (sCount - 1) * 4) / sCount);
           const baseTotals = new Array(nCat).fill(0);
           const colSums = new Array(nCat).fill(0);
           if (isPct) {
@@ -582,26 +646,27 @@ window.DocxParser = (function () {
             }
           }
           g.seriesList.forEach((s, si) => {
-            const color = CHART_PALETTE[colorCursor++ % CHART_PALETTE.length];
-            legendEntries.push({ name: s.name, color, kind: 'bar' });
+            const pIdx = patCursor++ % 8;
+            const patFill = `url(#${patPrefix}p${pIdx})`;
+            legendEntries.push({ name: s.name, patFill, kind: 'bar' });
             for (let c = 0; c < nCat; c++) {
               const rawV = s.values[c];
               if (!Number.isFinite(rawV) || rawV <= 0) continue;
               const plotV = isPct ? (rawV / colSums[c]) * 100 : rawV;
               const bx = isStacked
                 ? xCenter(c) - barW / 2
-                : xCenter(c) - groupW / 2 + si * (barW + 3);
+                : xCenter(c) - groupW / 2 + si * (barW + 4);
               const yBottom = isStacked ? yFor(baseTotals[c], axId) : padTop + plotH;
               const yTop = isStacked ? yFor(baseTotals[c] + plotV, axId) : yFor(plotV, axId);
               const bh = Math.max(1, yBottom - yTop);
               if (isStacked) baseTotals[c] += plotV;
-              svgParts.push(`<rect x="${bx.toFixed(1)}" y="${yTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" fill="${color}" rx="1.5"/>`);
+              svgParts.push(`<rect x="${bx.toFixed(1)}" y="${yTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" fill="${patFill}" stroke="#000000" stroke-width="1.3"/>`);
               if (isStacked) {
                 if (bh >= 16) {
-                  svgParts.push(`<text x="${(bx + barW / 2).toFixed(1)}" y="${(yTop + bh / 2 + 4).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="#ffffff">${escSvg(fmtChartNum(plotV))}</text>`);
+                  svgParts.push(`<text x="${(bx + barW / 2).toFixed(1)}" y="${(yTop + bh / 2 + 4).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#000000" stroke="#ffffff" stroke-width="3" paint-order="stroke">${escSvg(fmtChartNum(plotV))}</text>`);
                 }
               } else if (nCat * sCount <= 20) {
-                svgParts.push(`<text x="${(bx + barW / 2).toFixed(1)}" y="${(yTop - 4).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="#0f172a">${escSvg(fmtChartNum(rawV))}</text>`);
+                svgParts.push(`<text x="${(bx + barW / 2).toFixed(1)}" y="${(yTop - 5).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#000000" stroke="#ffffff" stroke-width="3" paint-order="stroke">${escSvg(fmtChartNum(rawV))}</text>`);
               }
             }
           });
@@ -614,8 +679,9 @@ window.DocxParser = (function () {
             }
           }
           g.seriesList.forEach((s) => {
-            const color = CHART_PALETTE[colorCursor++ % CHART_PALETTE.length];
-            legendEntries.push({ name: s.name, color, kind: 'bar' });
+            const pIdx = patCursor++ % 8;
+            const patFill = `url(#${patPrefix}p${pIdx})`;
+            legendEntries.push({ name: s.name, patFill, kind: 'bar' });
             const topPts = [];
             const botPts = [];
             for (let c = 0; c < nCat; c++) {
@@ -627,49 +693,55 @@ window.DocxParser = (function () {
               topPts.push(`${xCenter(c).toFixed(1)},${yFor(highVal, axId).toFixed(1)}`);
               botPts.unshift(`${xCenter(c).toFixed(1)},${yFor(lowVal, axId).toFixed(1)}`);
             }
-            svgParts.push(`<polygon points="${topPts.concat(botPts).join(' ')}" fill="${color}" fill-opacity="0.72" stroke="${color}" stroke-width="1.5"/>`);
+            svgParts.push(`<polygon points="${topPts.concat(botPts).join(' ')}" fill="${patFill}" stroke="#000000" stroke-width="1.4"/>`);
           });
         } else {
-          // Biểu đồ Đường (Line)
+          // Biểu đồ Đường (Line) đen trắng: đường liền / nét đứt + kí hiệu hình học (○ ■ △ ◆ ✕)
           g.seriesList.forEach((s) => {
-            const color = CHART_PALETTE[colorCursor++ % CHART_PALETTE.length];
-            legendEntries.push({ name: s.name, color, kind: 'line' });
+            const lIdx = lineCursor++;
+            const dash = BW_LINE_DASHES[lIdx % BW_LINE_DASHES.length];
+            legendEntries.push({ name: s.name, lineIdx: lIdx, dash, kind: 'line' });
             const pts = [];
             for (let c = 0; c < nCat; c++) {
               if (!Number.isFinite(s.values[c])) continue;
               pts.push({ x: xCenter(c), y: yFor(s.values[c], axId), v: s.values[c] });
             }
             if (pts.length >= 2) {
-              svgParts.push(`<polyline fill="none" stroke="${color}" stroke-width="2.6" points="${pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}"/>`);
+              const dashAttr = dash ? ` stroke-dasharray="${dash}"` : '';
+              svgParts.push(`<polyline fill="none" stroke="#000000" stroke-width="2.2"${dashAttr} points="${pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}"/>`);
             }
             pts.forEach((p) => {
-              svgParts.push(`<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4" fill="#ffffff" stroke="${color}" stroke-width="2.4"/>`);
+              svgParts.push(renderBwMarkerSvg(p.x, p.y, lIdx, 4.3));
               if (pts.length <= 10) {
-                svgParts.push(`<text x="${p.x.toFixed(1)}" y="${(p.y - 8).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="${color}" stroke="#ffffff" stroke-width="2.5" paint-order="stroke">${escSvg(fmtChartNum(p.v))}</text>`);
+                svgParts.push(`<text x="${p.x.toFixed(1)}" y="${(p.y - 9).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="#000000" stroke="#ffffff" stroke-width="3.2" paint-order="stroke">${escSvg(fmtChartNum(p.v))}</text>`);
               }
             });
           });
         }
       });
 
-      // Chú giải (Legend) gọn gàng dưới chân biểu đồ
-      const legStartY = padTop + plotH + (longCats ? 48 : 38);
-      const colW = (W - 40) / Math.min(3, Math.max(1, legendEntries.length));
+      // Chú giải (Legend) bằng ô kí hiệu kẻ gạch & nét đường/điểm hình học chuẩn Địa lí
+      const legStartY = padTop + plotH + (longCats ? 50 : 40);
+      const legCols = Math.min(2, Math.max(1, legendEntries.length));
+      const colW = (W - 60) / legCols;
       legendEntries.forEach((le, i) => {
-        const row = Math.floor(i / 3);
-        const col = i % 3;
-        const lx = 24 + col * colW;
-        const ly = legStartY + row * 20;
-        const txt = le.name.length > 26 ? le.name.slice(0, 25) + '…' : le.name;
+        const row = Math.floor(i / legCols);
+        const col = i % legCols;
+        const lx = 36 + col * colW;
+        const ly = legStartY + row * 22;
+        const txt = le.name.length > 36 ? le.name.slice(0, 35) + '…' : le.name;
         if (le.kind === 'line') {
-          svgParts.push(`<line x1="${lx}" y1="${ly - 4}" x2="${lx + 18}" y2="${ly - 4}" stroke="${le.color}" stroke-width="2.6"/><circle cx="${lx + 9}" cy="${ly - 4}" r="3.2" fill="#ffffff" stroke="${le.color}" stroke-width="2"/>`);
+          const dashAttr = le.dash ? ` stroke-dasharray="${le.dash}"` : '';
+          svgParts.push(`<line x1="${lx}" y1="${ly - 4}" x2="${lx + 26}" y2="${ly - 4}" stroke="#000000" stroke-width="2"${dashAttr}/>`);
+          svgParts.push(renderBwMarkerSvg(lx + 13, ly - 4, le.lineIdx, 3.6));
+          svgParts.push(`<text x="${lx + 34}" y="${ly}" font-size="12" fill="#000000">${escSvg(txt)}</text>`);
         } else {
-          svgParts.push(`<rect x="${lx}" y="${ly - 10}" width="14" height="11" rx="2" fill="${le.color}"/>`);
+          svgParts.push(`<rect x="${lx}" y="${ly - 12}" width="22" height="14" fill="${le.patFill}" stroke="#000000" stroke-width="1.2"/>`);
+          svgParts.push(`<text x="${lx + 30}" y="${ly}" font-size="12" fill="#000000">${escSvg(txt)}</text>`);
         }
-        svgParts.push(`<text x="${lx + 22}" y="${ly}" font-size="11.5" fill="#0f172a">${escSvg(txt)}</text>`);
       });
 
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="font-family:'Be Vietnam Pro',Arial,sans-serif;background:#ffffff;">${svgParts.join('')}</svg>`;
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="font-family:'Times New Roman',Times,serif;background:#ffffff;">${svgParts.join('')}</svg>`;
       return {
         src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg),
         alt: chartTitle || 'Biểu đồ Địa lí',

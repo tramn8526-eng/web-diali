@@ -14133,6 +14133,125 @@
     };
   }
 
+  function convertChartImgSrcToBwPattern(src) {
+    return new Promise((resolve) => {
+      if (!src) return resolve(src);
+      // Biểu đồ SVG đen trắng có kí hiệu gốc của Word đã chuẩn in ấn -> giữ nguyên vector sắc nét
+      if (src.startsWith('data:image/svg+xml') && (src.includes('bwch') || src.includes('bwpie'))) {
+        return resolve(src);
+      }
+      let doneFlag = false;
+      const finish = (out) => {
+        if (doneFlag) return;
+        doneFlag = true;
+        resolve(out);
+      };
+      const timer = setTimeout(() => finish(src), 3500);
+      const img = new Image();
+      img.onload = () => {
+        clearTimeout(timer);
+        try {
+          const w = img.naturalWidth || img.width || 0;
+          const h = img.naturalHeight || img.height || 0;
+          if (!w || !h) return finish(src);
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          if (!ctx) return finish(src);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          const imgData = ctx.getImageData(0, 0, w, h);
+          const d = imgData.data;
+          const total = w * h;
+          const bucketMap = new Int8Array(total);
+          bucketMap.fill(-1);
+          const hueOrder = [];
+          const hueToPat = {};
+
+          // Bước 1: Phân loại từng điểm ảnh theo màu bão hòa (phân biệt các chuỗi màu để gán kí hiệu đen trắng khác nhau)
+          for (let i = 0; i < total; i++) {
+            const p = i * 4;
+            const r = d[p], g = d[p + 1], b = d[p + 2];
+            const mx = Math.max(r, g, b);
+            const mn = Math.min(r, g, b);
+            const sat = mx - mn;
+            if (sat >= 36 && mx >= 45 && mn <= 225) {
+              let hue = 0;
+              if (mx === r) hue = ((g - b) / sat) * 60;
+              else if (mx === g) hue = (2 + (b - r) / sat) * 60;
+              else hue = (4 + (r - g) / sat) * 60;
+              if (hue < 0) hue += 360;
+              const hBin = Math.floor(hue / 30) % 12;
+              if (hueToPat[hBin] === undefined) {
+                hueToPat[hBin] = hueOrder.length;
+                hueOrder.push(hBin);
+              }
+              bucketMap[i] = hueToPat[hBin];
+            }
+          }
+
+          // Bước 2: Chuyển toàn bộ sang Đen Trắng chuẩn in ấn + gán họa tiết kí hiệu cho từng nhóm màu + viền đen sắc nét
+          const isPatternInk = (patIdx, x, y) => {
+            const k = patIdx % 7;
+            if (k === 0) return ((x + y) % 8) < 2; // Gạch chéo phải ///
+            if (k === 1) return (y % 6) < 2; // Gạch ngang ===
+            if (k === 2) return (x % 7) < 2 && (y % 7) < 2; // Chấm bi • •
+            if (k === 3) return (x % 8) < 1 || (y % 8) < 1; // Kẻ lưới ca-rô ###
+            if (k === 4) return (x % 6) < 2; // Gạch dọc |||
+            if (k === 5) return (((x - y) % 8) + 8) % 8 < 2; // Gạch chéo trái \\\
+            return true; // Đen đậm
+          };
+
+          for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+              const i = y * w + x;
+              const p = i * 4;
+              const pat = bucketMap[i];
+              if (pat >= 0) {
+                const isEdge =
+                  x === 0 || y === 0 || x === w - 1 || y === h - 1 ||
+                  bucketMap[i - 1] !== pat || bucketMap[i + 1] !== pat ||
+                  bucketMap[i - w] !== pat || bucketMap[i + w] !== pat;
+                const ink = isEdge || isPatternInk(pat, x, y);
+                const v = ink ? 0 : 255;
+                d[p] = v; d[p + 1] = v; d[p + 2] = v; d[p + 3] = 255;
+              } else {
+                const lum = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
+                const v = lum > 228 ? 255 : lum < 125 ? 0 : Math.round(((lum - 125) / 103) * 215);
+                d[p] = v; d[p + 1] = v; d[p + 2] = v; d[p + 3] = 255;
+              }
+            }
+          }
+          ctx.putImageData(imgData, 0, 0);
+          finish(canvas.toDataURL('image/png'));
+        } catch (_) {
+          finish(src);
+        }
+      };
+      img.onerror = () => {
+        clearTimeout(timer);
+        finish(src);
+      };
+      img.src = src;
+    });
+  }
+
+  async function convertExamPdfChartsToBw(rootEl) {
+    if (!rootEl) return;
+    const imgs = Array.from(rootEl.querySelectorAll('img.geo-q-chart-img'));
+    for (let i = 0; i < imgs.length; i++) {
+      const im = imgs[i];
+      if (!im || im.dataset.bwConverted === '1') continue;
+      const bwSrc = await convertChartImgSrcToBwPattern(im.getAttribute('src') || '');
+      if (bwSrc) {
+        im.src = bwSrc;
+        im.dataset.bwConverted = '1';
+      }
+    }
+  }
+
   function openGeneratedExamPdf(examObj) {
     const modal = $('#pdfReportModal');
     const sheet = $('#pdfReportSheet');
@@ -14141,75 +14260,89 @@
     const p1 = examObj.part1 || [];
     const p2 = examObj.part2 || [];
     const p3 = examObj.part3 || [];
+    const examTitle = String(examObj.title || 'ĐỀ KIỂM TRA ĐỊA LÍ THPT').trim();
 
     sheet.innerHTML = `
-      <div class="pdf-doc-header">
-        <div>
-          <div class="pdf-school">TT GDNN – GDTX TRUNG MỸ TÂY</div>
-          <div class="pdf-dept">ĐỀ KIỂM TRA MÔN ĐỊA LÍ THPT (SINH TỪ MA TRẬN)</div>
+      <div class="geo-exam-pdf-doc">
+        <div class="geo-exam-pdf-block geo-exam-pdf-top">
+          <h2 class="geo-exam-pdf-main-title">${esc(examTitle)}</h2>
+          <div class="geo-exam-pdf-student-row">
+            <span>Họ và tên học sinh: ....................................................................................</span>
+            <span>Lớp: ..........................</span>
+          </div>
         </div>
-        <div class="pdf-meta-right">
-          <div>Mã đề: <strong>${esc(examObj.code || '101')}</strong></div>
-          <div>Thời gian: <strong>35–50 phút</strong></div>
+
+        ${
+          p1.length
+            ? `<div class="geo-exam-pdf-block"><h4 class="geo-exam-pdf-part-title">PHẦN I. Câu trắc nghiệm nhiều phương án lựa chọn (${p1.length} câu)</h4></div>` +
+              p1
+                .map((q, i) => {
+                  const optsArr = q.options || [];
+                  const maxOptLen = optsArr.reduce((mx, o) => Math.max(mx, String(o || '').trim().length), 0);
+                  const hasNewline = optsArr.some((o) => String(o || '').includes('\n'));
+                  const optLayoutCls =
+                    hasNewline || maxOptLen > 38
+                      ? 'geo-exam-pdf-opts is-1col'
+                      : maxOptLen <= 14
+                        ? 'geo-exam-pdf-opts is-4col'
+                        : 'geo-exam-pdf-opts is-2col';
+                  return `
+                  <div class="geo-exam-pdf-block geo-exam-pdf-q">
+                    ${renderRichQuestionTextAndMedia(q, q.stem, { stemTag: 'div', stemClass: '', prefixHtml: `<strong>Câu ${i + 1}:</strong> `, compact: true, forPrint: true })}
+                    <div class="${optLayoutCls}">
+                      ${optsArr.map((o, oi) => `<div><strong>${letters[oi]}.</strong> ${esc(o)}</div>`).join('')}
+                    </div>
+                  </div>`;
+                })
+                .join('')
+            : ''
+        }
+
+        ${
+          p2.length
+            ? `<div class="geo-exam-pdf-block"><h4 class="geo-exam-pdf-part-title">PHẦN II. Câu trắc nghiệm đúng sai (${p2.length} câu)</h4></div>` +
+              p2
+                .map(
+                  (q, i) => `
+                  <div class="geo-exam-pdf-block geo-exam-pdf-q">
+                    ${renderRichQuestionTextAndMedia(q, q.context || q.title || '', { stemTag: 'div', stemClass: '', prefixHtml: `<strong>Câu ${i + 1}:</strong> `, compact: true, forPrint: true })}
+                    ${(q.statements || []).map((s) => `<div style="padding-left:14px;margin-top:2px;"><strong>${s.key})</strong> ${esc(s.text)}</div>`).join('')}
+                  </div>`
+                )
+                .join('')
+            : ''
+        }
+
+        ${
+          p3.length
+            ? `<div class="geo-exam-pdf-block"><h4 class="geo-exam-pdf-part-title">PHẦN III. Câu trắc nghiệm trả lời ngắn (${p3.length} câu)</h4></div>` +
+              p3
+                .map(
+                  (q, i) => `
+                  <div class="geo-exam-pdf-block geo-exam-pdf-q">
+                    ${renderRichQuestionTextAndMedia(q, q.stem, { stemTag: 'div', stemClass: '', prefixHtml: `<strong>Câu ${i + 1}:</strong> `, compact: true, forPrint: true })}
+                    <div style="padding-left:14px;margin-top:3px;color:#000000;">Đáp số: ........................</div>
+                  </div>`
+                )
+                .join('')
+            : ''
+        }
+
+        <div class="geo-exam-pdf-block geo-exam-pdf-end">
+          <div style="text-align:center;font-style:italic;margin:10px 0 4px;color:#000000;">— HẾT —</div>
         </div>
-      </div>
-      <h2 class="pdf-doc-title">${esc(examObj.title)}</h2>
-      <div class="pdf-doc-sub">Họ và tên học sinh: .................................................... · Lớp: .............. · SBD: ..............</div>
 
-      ${
-        p1.length
-          ? `<h4 style="margin:10px 0 6px;font-size:13px;">PHẦN I. Câu trắc nghiệm nhiều phương án lựa chọn (${p1.length} câu)</h4>` +
-            p1
-              .map(
-                (q, i) => `
-                <div style="margin-bottom:7px;font-size:12px;line-height:1.45;">
-                  ${renderRichQuestionTextAndMedia(q, q.stem, { stemTag: 'div', stemClass: '', prefixHtml: `<strong>Câu ${i + 1}:</strong> `, compact: true, forPrint: true })}
-                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 14px;padding-left:12px;">
-                    ${(q.options || []).map((o, oi) => `<div><strong>${letters[oi]}.</strong> ${esc(o)}</div>`).join('')}
-                  </div>
-                </div>`
-              )
-              .join('')
-          : ''
-      }
-
-      ${
-        p2.length
-          ? `<h4 style="margin:12px 0 6px;font-size:13px;">PHẦN II. Câu trắc nghiệm đúng sai (${p2.length} câu)</h4>` +
-            p2
-              .map(
-                (q, i) => `
-                <div style="margin-bottom:8px;font-size:12px;line-height:1.45;">
-                  ${renderRichQuestionTextAndMedia(q, q.context || q.title || '', { stemTag: 'div', stemClass: '', prefixHtml: `<strong>Câu ${i + 1}:</strong> `, compact: true, forPrint: true })}
-                  ${(q.statements || []).map((s) => `<div style="padding-left:12px;"><strong>${s.key})</strong> ${esc(s.text)}</div>`).join('')}
-                </div>`
-              )
-              .join('')
-          : ''
-      }
-
-      ${
-        p3.length
-          ? `<h4 style="margin:12px 0 6px;font-size:13px;">PHẦN III. Câu trắc nghiệm trả lời ngắn (${p3.length} câu)</h4>` +
-            p3
-              .map(
-                (q, i) => `
-                <div style="margin-bottom:7px;font-size:12px;line-height:1.45;">
-                  ${renderRichQuestionTextAndMedia(q, q.stem, { stemTag: 'div', stemClass: '', prefixHtml: `<strong>Câu ${i + 1}:</strong> `, compact: true, forPrint: true })}
-                </div>`
-              )
-              .join('')
-          : ''
-      }
-
-      <hr style="margin:14px 0;border:none;border-top:1px dashed #94a3b8;" />
-      <h4 style="margin:6px 0;font-size:12px;color:#0f4c45;">ĐÁP ÁN CHUẨN (DÀNH CHO GIÁO VIÊN — MÃ ĐỀ ${esc(examObj.code || '101')})</h4>
-      <div style="font-size:11px;line-height:1.6;">
-        ${p1.length ? `<div><strong>Phần I:</strong> ${p1.map((q, i) => `${i + 1}${letters[q.answer] || 'A'}`).join(' · ')}</div>` : ''}
-        ${p2.length ? `<div><strong>Phần II:</strong> ${p2.map((q, i) => `Câu ${i + 1} (${(q.statements || []).map((s) => `${s.key}:${s.answer ? 'Đ' : 'S'}`).join(', ')})`).join(' | ')}</div>` : ''}
-        ${p3.length ? `<div><strong>Phần III:</strong> ${p3.map((q, i) => `Câu ${i + 1}: ${q.displayAnswer || (q.acceptedText && q.acceptedText[0]) || ''}`).join(' · ')}</div>` : ''}
+        <div class="geo-exam-pdf-block geo-exam-pdf-answer-key" data-force-new-page="1">
+          <h3 class="geo-exam-pdf-ans-title">ĐÁP ÁN — ${esc(examTitle)}</h3>
+          <div class="geo-exam-pdf-ans-body">
+            ${p1.length ? `<div><strong>Phần I (Trắc nghiệm):</strong> ${p1.map((q, i) => `${i + 1}${letters[q.answer] || 'A'}`).join(' · ')}</div>` : ''}
+            ${p2.length ? `<div style="margin-top:6px;"><strong>Phần II (Đúng / Sai):</strong> ${p2.map((q, i) => `Câu ${i + 1} (${(q.statements || []).map((s) => `${s.key}:${s.answer ? 'Đ' : 'S'}`).join(', ')})`).join(' | ')}</div>` : ''}
+            ${p3.length ? `<div style="margin-top:6px;"><strong>Phần III (Trả lời ngắn):</strong> ${p3.map((q, i) => `Câu ${i + 1}: ${q.displayAnswer || (q.acceptedText && q.acceptedText[0]) || ''}`).join(' · ')}</div>` : ''}
+          </div>
+        </div>
       </div>`;
     modal.classList.remove('hidden');
+    convertExamPdfChartsToBw(sheet);
   }
 
   function renderGeneratedExamStage() {
@@ -14350,11 +14483,68 @@
     return { state: 'open', label: `Đóng: ${formatDateVN(as.deadline)} ${as.deadlineTime || '23:59'}` };
   }
 
-  function assembleStrictNoRepeatExamFromMatrix(matrix, opts = {}) {
-    const st = Store.getState();
-    const strictTeacherOnly = opts.questionSource === 'teacher_strict';
-    const preferTeacher = true;
+  const MATRIX_HISTORY_LS_KEY = 'geo_matrix_used_history_v1';
 
+  function normQuestionKey(q) {
+    return stripAccents((q && (q.stem || q.context || q.title)) || '').replace(/\s+/g, ' ').slice(0, 140);
+  }
+
+  function loadMatrixHistoryAll() {
+    try {
+      const raw = localStorage.getItem(MATRIX_HISTORY_LS_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function getMatrixUsedHistory(matrixKey) {
+    const key = String(matrixKey || '__default__');
+    const all = loadMatrixHistoryAll();
+    const rec = all[key];
+    return {
+      ids: new Set(Array.isArray(rec && rec.ids) ? rec.ids : []),
+      stems: new Set(Array.isArray(rec && rec.stems) ? rec.stems : []),
+      examCount: Number((rec && rec.examCount) || 0)
+    };
+  }
+
+  function recordMatrixUsedHistory(matrixKey, examObj) {
+    if (!examObj) return;
+    const key = String(matrixKey || '__default__');
+    const all = loadMatrixHistoryAll();
+    const cur = getMatrixUsedHistory(key);
+    const allQs = [...(examObj.part1 || []), ...(examObj.part2 || []), ...(examObj.part3 || [])];
+    allQs.forEach((q) => {
+      if (!q) return;
+      if (q.id) cur.ids.add(String(q.id));
+      const ns = normQuestionKey(q);
+      if (ns) cur.stems.add(ns);
+    });
+    all[key] = {
+      ids: Array.from(cur.ids).slice(-600),
+      stems: Array.from(cur.stems).slice(-600),
+      examCount: cur.examCount + 1,
+      updatedAt: Date.now()
+    };
+    try {
+      localStorage.setItem(MATRIX_HISTORY_LS_KEY, JSON.stringify(all));
+    } catch (_) {}
+  }
+
+  function resetMatrixUsedHistory(matrixKey) {
+    const key = String(matrixKey || '__default__');
+    const all = loadMatrixHistoryAll();
+    delete all[key];
+    try {
+      localStorage.setItem(MATRIX_HISTORY_LS_KEY, JSON.stringify(all));
+    } catch (_) {}
+  }
+
+  function getMatrixQuestionPools(questionSource) {
+    const st = Store.getState();
+    const strictTeacherOnly = questionSource === 'teacher_strict';
     const teacherMcq = [
       ...(st.customMcqBank || []).map((q) => Object.assign({}, q, { source: 'teacher_bank' })),
       ...(st.customExams || []).flatMap((ex) => (ex.part1 || []).map((q) => Object.assign({}, q, { source: 'teacher_bank' })))
@@ -14367,37 +14557,55 @@
       ...(st.customSaBank || []).map((q) => Object.assign({}, q, { source: 'teacher_bank' })),
       ...(st.customExams || []).flatMap((ex) => (ex.part3 || []).map((q) => Object.assign({}, q, { source: 'teacher_bank' })))
     ];
+    return {
+      poolMcq: strictTeacherOnly ? teacherMcq : getAllMcqQuestions(),
+      poolTf: strictTeacherOnly ? teacherTf : getAllTfQuestions(),
+      poolSa: strictTeacherOnly ? teacherSa : getAllSaQuestions()
+    };
+  }
 
-    const poolMcq = strictTeacherOnly ? teacherMcq : getAllMcqQuestions();
-    const poolTf = strictTeacherOnly ? teacherTf : getAllTfQuestions();
-    const poolSa = strictTeacherOnly ? teacherSa : getAllSaQuestions();
+  function assembleStrictNoRepeatExamFromMatrix(matrix, opts = {}) {
+    const preferTeacher = true;
+    const { poolMcq, poolTf, poolSa } = getMatrixQuestionPools(opts.questionSource);
 
-    // Chống trùng TUYỆT ĐỐI theo cả ID lẫn nội dung câu hỏi (stem/context) trong cùng 1 đề!
+    // Chống trùng TUYỆT ĐỐI trong cùng đề + ưu tiên loại toàn bộ câu đã xuất hiện ở các đề trước (TN, ĐS, TLN)!
     const usedIds = new Set();
     const usedStems = new Set();
+    const prevExcludeIds = new Set(Array.isArray(opts.excludeIds) ? opts.excludeIds : opts.excludeIds instanceof Set ? Array.from(opts.excludeIds) : []);
+    const prevExcludeStems = new Set(Array.isArray(opts.excludeStems) ? opts.excludeStems : opts.excludeStems instanceof Set ? Array.from(opts.excludeStems) : []);
     let shortages = 0;
-
-    const normStem = (q) => stripAccents(q.stem || q.context || q.title || '').replace(/\s+/g, ' ').slice(0, 140);
+    let reusedFromPrevCount = 0;
+    let freshCount = 0;
 
     const pickUnique = (pool, count, topic, grade, level) => {
       const out = [];
       for (let i = 0; i < count; i++) {
-        const candidates = pool
-          .filter((q) => {
-            if (!q || usedIds.has(q.id)) return false;
-            const ns = normStem(q);
-            if (ns && usedStems.has(ns)) return false;
-            return true;
-          })
-          .map((q) => ({ q, s: scoreTopicMatch(q, topic, grade, level, preferTeacher) + Math.random() * 8 }))
+        const notInCurrent = pool.filter((q) => {
+          if (!q || usedIds.has(String(q.id))) return false;
+          const ns = normQuestionKey(q);
+          if (ns && usedStems.has(ns)) return false;
+          return true;
+        });
+        // Tầng 1: Ưu tiên tuyệt đối các câu CHƯA từng xuất hiện ở các đề trước (0% trùng bộ đề trước)
+        const strictlyFresh = notInCurrent.filter((q) => {
+          if (prevExcludeIds.has(String(q.id))) return false;
+          const ns = normQuestionKey(q);
+          if (ns && prevExcludeStems.has(ns)) return false;
+          return true;
+        });
+        const activePool = strictlyFresh.length ? strictlyFresh : notInCurrent;
+        const ranked = activePool
+          .map((q) => ({ q, s: scoreTopicMatch(q, topic, grade, level, preferTeacher) + Math.random() * 14 }))
           .sort((a, b) => b.s - a.s);
-        const chosen = candidates[0] ? candidates[0].q : null;
+        const chosen = ranked[0] ? ranked[0].q : null;
         if (!chosen) {
           shortages++;
-          continue; // Tuyệt đối KHÔNG lấy lặp câu hỏi cũ!
+          continue; // Tuyệt đối KHÔNG lấy lặp câu hỏi trong cùng 1 đề!
         }
-        usedIds.add(chosen.id);
-        const ns = normStem(chosen);
+        if (strictlyFresh.length) freshCount++;
+        else reusedFromPrevCount++;
+        usedIds.add(String(chosen.id));
+        const ns = normQuestionKey(chosen);
         if (ns) usedStems.add(ns);
         out.push(Object.assign({}, chosen, { matrixTopic: topic, matrixLevel: level }));
       }
@@ -14425,12 +14633,16 @@
 
     return {
       id: `as-exam-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
+      code: String(opts.code || (101 + (Number(opts.examIndex) || 0))),
       title: opts.title || (matrix && matrix.title) || 'Đề kiểm tra theo Ma trận',
       grade: (matrix && matrix.grade) || '12',
+      durationMinutes: Number(opts.durationMinutes || 35),
       part1: xShuffle(part1).map((q) => shuffleMcqOptions(q)),
       part2: xShuffle(part2),
       part3: xShuffle(part3),
-      shortages
+      shortages,
+      freshCount,
+      reusedFromPrevCount
     };
   }
 
@@ -15654,59 +15866,268 @@
     });
     syncAdvancedMonitorMaster();
 
-    const generateAssignPreviewExam = () => {
+    const getActiveAssignMatrix = () => {
       const st = Store.getState();
       const mxId = $('#asMatrixSelect')?.value || '__current__';
-      const chosenMatrix =
-        mxId !== '__current__'
-          ? (st.customMatrices || []).find((m) => m.id === mxId) || bmState.activeMatrix || getDefaultPresetMatrix()
-          : bmState.activeMatrix || getDefaultPresetMatrix();
+      return mxId !== '__current__'
+        ? (st.customMatrices || []).find((m) => m.id === mxId) || bmState.activeMatrix || getDefaultPresetMatrix()
+        : bmState.activeMatrix || getDefaultPresetMatrix();
+    };
+
+    const swapAssignQuestion = (partKey, qIdx) => {
+      const ex = ui.asPreviewExam;
+      if (!ex || !Array.isArray(ex[partKey]) || !ex[partKey][qIdx]) return;
+      const oldQ = ex[partKey][qIdx];
       const qSource = $('#asQuestionSource')?.value || 'teacher_priority';
-      const examTitle = ($('#asTitle')?.value || '').trim() || chosenMatrix.title || 'Đề kiểm tra từ Ma trận';
-      const generated = assembleStrictNoRepeatExamFromMatrix(chosenMatrix, {
-        questionSource: qSource,
-        title: examTitle
+      const { poolMcq, poolTf, poolSa } = getMatrixQuestionPools(qSource);
+      const pool = partKey === 'part1' ? poolMcq : partKey === 'part2' ? poolTf : poolSa;
+      const mx = getActiveAssignMatrix();
+      const mxKey = (mx && (mx.id || mx.title)) || '__current__';
+      const hist = getMatrixUsedHistory(mxKey);
+
+      if (!ui.asSwappedOutIds) ui.asSwappedOutIds = new Set();
+      if (oldQ.id) ui.asSwappedOutIds.add(String(oldQ.id));
+      const oldNs = normQuestionKey(oldQ);
+      if (!ui.asSwappedOutStems) ui.asSwappedOutStems = new Set();
+      if (oldNs) ui.asSwappedOutStems.add(oldNs);
+
+      const curIds = new Set();
+      const curStems = new Set();
+      [...(ex.part1 || []), ...(ex.part2 || []), ...(ex.part3 || [])].forEach((q) => {
+        if (!q) return;
+        if (q.id) curIds.add(String(q.id));
+        const ns = normQuestionKey(q);
+        if (ns) curStems.add(ns);
       });
-      ui.asPreviewExam = generated;
+
+      const notInCurrent = pool.filter((q) => {
+        if (!q || curIds.has(String(q.id))) return false;
+        const ns = normQuestionKey(q);
+        if (ns && curStems.has(ns)) return false;
+        return true;
+      });
+      const strictlyFresh = notInCurrent.filter((q) => {
+        if (hist.ids.has(String(q.id)) || ui.asSwappedOutIds.has(String(q.id))) return false;
+        const ns = normQuestionKey(q);
+        if (ns && (hist.stems.has(ns) || ui.asSwappedOutStems.has(ns))) return false;
+        return true;
+      });
+      const notSwapped = notInCurrent.filter((q) => {
+        if (ui.asSwappedOutIds.has(String(q.id))) return false;
+        const ns = normQuestionKey(q);
+        if (ns && ui.asSwappedOutStems.has(ns)) return false;
+        return true;
+      });
+      const activePool = strictlyFresh.length ? strictlyFresh : notSwapped.length ? notSwapped : notInCurrent;
+      if (!activePool.length) {
+        toast('⚠️ Kho câu hỏi đã hết câu khác để đổi (không trùng với các câu đang có trong đề). Cô có thể nạp thêm câu vào Ngân hàng!', 'warn');
+        return;
+      }
+      const topic = oldQ.matrixTopic || oldQ.topic || '';
+      const grade = oldQ.grade || ex.grade || '12';
+      const level = oldQ.matrixLevel || oldQ.level || '';
+      const ranked = activePool
+        .map((q) => ({ q, s: scoreTopicMatch(q, topic, grade, level, true) + Math.random() * 16 }))
+        .sort((a, b) => b.s - a.s);
+      let replacement = Object.assign({}, ranked[0].q, { matrixTopic: topic, matrixLevel: level });
+      if (partKey === 'part1') replacement = shuffleMcqOptions(replacement);
+      ex[partKey][qIdx] = replacement;
+      ex._teacherEdited = true;
+      if ($('#asDeliveryMode')) $('#asDeliveryMode').value = 'fixed_preview';
+      recordMatrixUsedHistory(mxKey, { part1: partKey === 'part1' ? [replacement] : [], part2: partKey === 'part2' ? [replacement] : [], part3: partKey === 'part3' ? [replacement] : [] });
+      renderAssignMatrixPreviewBox();
+      const partLabel = partKey === 'part1' ? 'Phần I (TN)' : partKey === 'part2' ? 'Phần II (Đ/S)' : 'Phần III (TLN)';
+      toast(`🔄 Đã đổi Câu ${qIdx + 1} (${partLabel}) sang câu mới không trùng!`, 'success');
+    };
+
+    const deleteAssignQuestion = (partKey, qIdx) => {
+      const ex = ui.asPreviewExam;
+      if (!ex || !Array.isArray(ex[partKey]) || !ex[partKey][qIdx]) return;
+      ex[partKey].splice(qIdx, 1);
+      ex._teacherEdited = true;
+      if ($('#asDeliveryMode')) $('#asDeliveryMode').value = 'fixed_preview';
+      renderAssignMatrixPreviewBox();
+      const partLabel = partKey === 'part1' ? 'Phần I (TN)' : partKey === 'part2' ? 'Phần II (Đ/S)' : 'Phần III (TLN)';
+      toast(`🗑️ Đã xóa Câu ${qIdx + 1} (${partLabel}) khỏi bộ đề giao bài!`, 'success');
+    };
+
+    const renderAssignMatrixPreviewBox = () => {
       const box = $('#asMatrixExamPreview');
+      const generated = ui.asPreviewExam;
       if (!box) return;
-      if (!generated.part1.length && !generated.part2.length && !generated.part3.length) {
-        box.classList.remove('hidden');
-        box.innerHTML = '<p class="small" style="color:#b91c1c;margin:0;">⚠️ Bộ câu hỏi giáo viên hiện chưa có câu hỏi phù hợp. Cô bấm <strong>✏️ Upload / Chỉnh Ma trận</strong> để nạp thêm câu hỏi hoặc chuyển nguồn sang <em>Ưu tiên bộ GV upload</em>.</p>';
+      if (!generated) {
+        box.classList.add('hidden');
+        return;
+      }
+      box.classList.remove('hidden');
+      const p1 = generated.part1 || [];
+      const p2 = generated.part2 || [];
+      const p3 = generated.part3 || [];
+      if (!p1.length && !p2.length && !p3.length) {
+        box.innerHTML = '<p class="small" style="color:#b91c1c;margin:0;">⚠️ Bộ câu hỏi hiện chưa có câu nào. Cô bấm <strong>📥 Lấy đề qua từ Ma trận</strong> hoặc <strong>✏️ Chỉnh Ma trận</strong> để nạp thêm câu hỏi.</p>';
         return;
       }
       const letters = ['A', 'B', 'C', 'D'];
-      box.classList.remove('hidden');
+      const totalQ = p1.length + p2.length + p3.length;
+      const freshBadge =
+        generated.reusedFromPrevCount > 0
+          ? `<span class="pill-soft pill-level-vd">⚠️ Dùng lại ${generated.reusedFromPrevCount} câu do kho đã hết câu mới</span>`
+          : `<span class="pill-soft grade-pill-10">✨ 100% câu mới · 0 trùng đề trước</span>`;
+
+      const renderPartSection = (partKey, titleText, list) => {
+        if (!list.length) return '';
+        return `
+          <div class="as-mx-prev-part-head">${titleText} (${list.length} câu)</div>
+          ${list
+            .map((q, i) => {
+              let bodyHtml = '';
+              let ansHtml = '';
+              if (partKey === 'part1') {
+                bodyHtml = renderRichQuestionTextAndMedia(q, q.stem, {
+                  stemTag: 'div',
+                  stemClass: 'as-mx-prev-q-text',
+                  prefixHtml: `<b>Câu ${i + 1}:</b> `,
+                  compact: true
+                });
+                const optsShort = (q.options || [])
+                  .map((o, oi) => `<span class="${oi === Number(q.answer) ? 'is-ans-ok' : ''}"><b>${letters[oi]}.</b> ${esc(o)}</span>`)
+                  .join(' · ');
+                ansHtml = `<div class="as-mx-prev-q-meta">${optsShort}</div>`;
+              } else if (partKey === 'part2') {
+                bodyHtml = renderRichQuestionTextAndMedia(q, q.context || q.title || '', {
+                  stemTag: 'div',
+                  stemClass: 'as-mx-prev-q-text',
+                  prefixHtml: `<b>Câu ${i + 1}:</b> `,
+                  compact: true
+                });
+                ansHtml = `<div class="as-mx-prev-q-meta">${(q.statements || []).map((s) => `<span><b>${s.key})</b> ${esc(s.text)} <strong class="${s.answer ? 'is-ans-ok' : ''}">[${s.answer ? 'Đ' : 'S'}]</strong></span>`).join('<br/>')}</div>`;
+              } else {
+                bodyHtml = renderRichQuestionTextAndMedia(q, q.stem, {
+                  stemTag: 'div',
+                  stemClass: 'as-mx-prev-q-text',
+                  prefixHtml: `<b>Câu ${i + 1}:</b> `,
+                  compact: true
+                });
+                ansHtml = `<div class="as-mx-prev-q-meta">Đáp số chuẩn: <strong class="is-ans-ok">${esc(q.displayAnswer || (q.acceptedText && q.acceptedText[0]) || '')}</strong></div>`;
+              }
+              return `
+                <div class="as-mx-prev-q-card">
+                  <div class="as-mx-prev-q-main">
+                    ${bodyHtml}
+                    ${ansHtml}
+                  </div>
+                  <div class="as-mx-prev-q-actions">
+                    <button type="button" class="as-mx-q-btn is-swap" data-as-swap-part="${partKey}" data-as-swap-idx="${i}" title="Đổi sang 1 câu khác không trùng">🔄 Đổi câu</button>
+                    <button type="button" class="as-mx-q-btn is-del" data-as-del-part="${partKey}" data-as-del-idx="${i}" title="Xóa câu này khỏi đề">🗑️ Xóa</button>
+                  </div>
+                </div>`;
+            })
+            .join('')}`;
+      };
+
       box.innerHTML = `
         <div class="as-mx-prev-head">
           <div>
-            <strong>✅ Đã tạo đề từ Ma trận: ${generated.part1.length} TN · ${generated.part2.length} Đ/S · ${generated.part3.length} TLN (0 trùng câu)</strong>
-            ${generated.shortages > 0 ? `<div class="small" style="color:#b45309;">Lưu ý: nguồn câu hỏi hiện thiếu ${generated.shortages} câu so với Ma trận (không lấy lặp câu).</div>` : '<div class="small muted">Đủ chuẩn cấu trúc Ma trận — sẵn sàng giao ngay cho lớp!</div>'}
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <strong>✅ Mã đề ${esc(generated.code || '101')} (${totalQ} câu): ${p1.length} TN · ${p2.length} Đ/S · ${p3.length} TLN</strong>
+              ${freshBadge}
+            </div>
+            ${
+              generated.shortages > 0
+                ? `<div class="small" style="color:#b45309;margin-top:3px;">Lưu ý: nguồn câu hỏi hiện thiếu ${generated.shortages} câu so với Ma trận (không lấy lặp câu).</div>`
+                : '<div class="small muted" style="margin-top:3px;">Cô có thể bấm <b>🔄 Đổi câu</b>, <b>🗑️ Xóa</b> từng câu bên dưới hoặc bấm <b>📄 Xuất Đề PDF (A4)</b> để in giấy.</div>'
+            }
           </div>
           <div class="btn-row">
-            <button type="button" class="cat-mini" id="asRegenPreviewBtn">🔀 Đổi bộ câu khác</button>
-            <button type="button" class="cat-mini" id="asDownloadPreviewDocxBtn">📄 Tải Word (.docx)</button>
+            <button type="button" class="btn btn-orange btn-sm" id="asExportPreviewPdfBtn">📄 Xuất Đề PDF (A4)</button>
+            <button type="button" class="cat-mini" id="asRegenPreviewBtn">🔀 Tạo đề mới khác đề trước</button>
+            <button type="button" class="cat-mini" id="asDownloadPreviewDocxBtn">📝 Tải Word (.docx)</button>
+            <button type="button" class="cat-mini" id="asResetMatrixHistoryBtn" title="Cho phép dùng lại các câu hỏi đã lấy ở các bộ đề trước">♻️ Reset kho câu</button>
           </div>
         </div>
         <div class="as-mx-prev-list">
-          ${generated.part1
-            .slice(0, 4)
-            .map((q, i) => `<div class="as-mx-prev-row"><b>P1·Câu ${i + 1}:</b> ${esc(q.stem)} <span style="color:#047857;font-weight:700;">[${letters[q.answer]}]</span></div>`)
-            .join('')}
-          ${generated.part1.length > 4 ? `<div class="small muted">... và ${generated.part1.length - 4} câu Trắc nghiệm khác</div>` : ''}
-          ${generated.part2.length ? `<div class="as-mx-prev-row"><b>P2·Đúng/Sai (${generated.part2.length} câu):</b> ${esc(generated.part2[0].context || generated.part2[0].title || '')}</div>` : ''}
-          ${generated.part3.length ? `<div class="as-mx-prev-row"><b>P3·Trả lời ngắn (${generated.part3.length} câu):</b> ${esc(generated.part3[0].stem || '')} <span style="color:#047857;font-weight:700;">[${esc(generated.part3[0].displayAnswer || '')}]</span></div>` : ''}
+          ${renderPartSection('part1', 'PHẦN I · Trắc nghiệm nhiều phương án', p1)}
+          ${renderPartSection('part2', 'PHẦN II · Trắc nghiệm Đúng / Sai', p2)}
+          ${renderPartSection('part3', 'PHẦN III · Trắc nghiệm Trả lời ngắn', p3)}
         </div>`;
+
+      $('#asExportPreviewPdfBtn', box)?.addEventListener('click', () => {
+        if (!ui.asPreviewExam) return;
+        ui.asPreviewExam.title = ($('#asTitle')?.value || '').trim() || ui.asPreviewExam.title;
+        ui.asPreviewExam.durationMinutes = Number($('#asDurationMinutes')?.value || ui.asPreviewExam.durationMinutes || 35);
+        openGeneratedExamPdf(ui.asPreviewExam);
+      });
       $('#asRegenPreviewBtn', box)?.addEventListener('click', generateAssignPreviewExam);
       $('#asDownloadPreviewDocxBtn', box)?.addEventListener('click', async () => {
         try {
           await window.DocxParser.exportExamToDocx(ui.asPreviewExam);
-          toast('📄 Đã tải đề vừa tạo ra file Word (.docx) kèm đáp án gạch chân!', 'success');
+          toast('📝 Đã tải đề vừa tạo ra file Word (.docx) kèm đáp án gạch chân!', 'success');
         } catch (err) {
           toast(err.message || 'Không thể tải file Word.', 'warn');
         }
       });
-      toast(`⚡ Đã tạo xong đề từ Ma trận (${generated.part1.length} TN · ${generated.part2.length} Đ/S · ${generated.part3.length} TLN · 0 trùng câu)!`, 'success');
+      $('#asResetMatrixHistoryBtn', box)?.addEventListener('click', () => {
+        const mx = getActiveAssignMatrix();
+        const mxKey = (mx && (mx.id || mx.title)) || '__current__';
+        resetMatrixUsedHistory(mxKey);
+        ui.asSwappedOutIds = new Set();
+        ui.asSwappedOutStems = new Set();
+        toast('♻️ Đã làm mới lịch sử câu hỏi đã dùng — lần lấy đề tiếp theo sẽ dùng toàn bộ kho câu!', 'success');
+      });
+      $$('[data-as-swap-part]', box).forEach((btn) => {
+        btn.addEventListener('click', () => {
+          swapAssignQuestion(btn.dataset.asSwapPart, Number(btn.dataset.asSwapIdx));
+        });
+      });
+      $$('[data-as-del-part]', box).forEach((btn) => {
+        btn.addEventListener('click', () => {
+          deleteAssignQuestion(btn.dataset.asDelPart, Number(btn.dataset.asDelIdx));
+        });
+      });
+    };
+
+    const generateAssignPreviewExam = () => {
+      const chosenMatrix = getActiveAssignMatrix();
+      const mxKey = (chosenMatrix && (chosenMatrix.id || chosenMatrix.title)) || '__current__';
+      const qSource = $('#asQuestionSource')?.value || 'teacher_priority';
+      const examTitle = ($('#asTitle')?.value || '').trim() || chosenMatrix.title || 'Đề kiểm tra từ Ma trận';
+      const durMins = Number($('#asDurationMinutes')?.value || 35);
+
+      // Gom toàn bộ câu hỏi đã lấy ở các đề trước (lưu trong lịch sử + đề đang xem hiện tại) để đề mới KHÔNG TRÙNG câu nào (TN, ĐS, TLN)!
+      const hist = getMatrixUsedHistory(mxKey);
+      const excludeIds = new Set(hist.ids);
+      const excludeStems = new Set(hist.stems);
+      if (ui.asPreviewExam) {
+        [...(ui.asPreviewExam.part1 || []), ...(ui.asPreviewExam.part2 || []), ...(ui.asPreviewExam.part3 || [])].forEach((q) => {
+          if (!q) return;
+          if (q.id) excludeIds.add(String(q.id));
+          const ns = normQuestionKey(q);
+          if (ns) excludeStems.add(ns);
+        });
+      }
+
+      const generated = assembleStrictNoRepeatExamFromMatrix(chosenMatrix, {
+        questionSource: qSource,
+        title: examTitle,
+        durationMinutes: durMins,
+        examIndex: hist.examCount,
+        excludeIds,
+        excludeStems
+      });
+      ui.asPreviewExam = generated;
+      ui.asSwappedOutIds = new Set();
+      ui.asSwappedOutStems = new Set();
+      if ($('#asDeliveryMode')) $('#asDeliveryMode').value = 'fixed_preview';
+
+      if (generated.part1.length || generated.part2.length || generated.part3.length) {
+        recordMatrixUsedHistory(mxKey, generated);
+      }
+      renderAssignMatrixPreviewBox();
+      if (!generated.part1.length && !generated.part2.length && !generated.part3.length) return;
+      const freshNote = generated.reusedFromPrevCount > 0
+        ? ` (${generated.freshCount} câu mới, ${generated.reusedFromPrevCount} câu do kho đã hết câu chưa dùng)`
+        : ' · 100% câu mới, 0 trùng đề trước';
+      toast(`⚡ Đã tạo Mã đề ${generated.code}: ${generated.part1.length} TN · ${generated.part2.length} Đ/S · ${generated.part3.length} TLN${freshNote}!`, 'success');
     };
 
     $('#asGenerateMatrixPreviewBtn')?.addEventListener('click', generateAssignPreviewExam);
@@ -15815,16 +16236,25 @@
             ? (st.customMatrices || []).find((m) => m.id === mxId) || bmState.activeMatrix || getDefaultPresetMatrix()
             : bmState.activeMatrix || getDefaultPresetMatrix())
         : null;
-      const deliveryMode = $('#asDeliveryMode')?.value || 'per_student';
+      const deliveryMode = ui.asPreviewExam && ui.asPreviewExam._teacherEdited
+        ? 'fixed_preview'
+        : ($('#asDeliveryMode')?.value || 'per_student');
       const qSource = $('#asQuestionSource')?.value || 'teacher_priority';
       let fixedSnap = null;
       if (useMatrix && deliveryMode === 'fixed_preview') {
+        const mxKey = (chosenMatrix && (chosenMatrix.id || chosenMatrix.title)) || '__current__';
+        const hist = getMatrixUsedHistory(mxKey);
         fixedSnap =
           ui.asPreviewExam ||
           assembleStrictNoRepeatExamFromMatrix(chosenMatrix, {
             questionSource: qSource,
-            title: $('#asTitle').value
+            title: $('#asTitle').value,
+            durationMinutes: Number($('#asDurationMinutes')?.value || 35),
+            examIndex: hist.examCount,
+            excludeIds: hist.ids,
+            excludeStems: hist.stems
           });
+        if (!ui.asPreviewExam && fixedSnap) recordMatrixUsedHistory(mxKey, fixedSnap);
       }
       const monitorWeb = Boolean($('#asMonitorWeb')?.checked);
       const monitorApp = Boolean($('#asMonitorApp')?.checked);
@@ -15966,11 +16396,19 @@
         const slug = stripAccents(rawTitle).replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 48) || 'So_Diem_DiaLi';
         const fileName = `${slug}_${Store.getToday()}.pdf`;
 
-        // Tạo vùng dựng trang độc lập ở đúng tọa độ (0,0) phía sau modal -> tuyệt đối KHÔNG lệch đầu trang, KHÔNG cắt ngang dòng, căn đầy khổ A4 đẹp cân đối!
-        const PAGE_W = 760;
-        const maxW = 190; // 210mm - 2*10mm lề trái/phải
-        const maxH = 276; // 297mm - 9mm trên - 12mm dưới (số trang đặt ở y=291mm)
-        const MAX_PAGE_PX = Math.floor((PAGE_W * maxH) / maxW) - 10; // ~1094px khớp sát chiều cao in A4
+        // Tạo vùng dựng trang độc lập ở đúng tọa độ (0,0) phía sau modal -> tuyệt đối KHÔNG lệch đầu trang, KHÔNG cắt ngang dòng, căn đầy khổ A4 dọc chuẩn in ấn!
+        const rootOfficial = sheet.querySelector('.gb-pdf-official');
+        const examPdfDoc = sheet.querySelector('.geo-exam-pdf-doc');
+        const mainTable = sheet.querySelector('table');
+
+        // Chuẩn lề in ấn A4 dọc cho Đề kiểm tra: Trái 20mm (đóng ghim), Phải 15mm, Trên 15mm, Dưới 15mm -> vùng in 175 × 267mm
+        const marginLeft = examPdfDoc ? 20 : 10;
+        const marginRight = examPdfDoc ? 15 : 10;
+        const marginTop = examPdfDoc ? 15 : 9;
+        const maxW = 210 - marginLeft - marginRight;
+        const maxH = examPdfDoc ? 267 : 276;
+        const PAGE_W = examPdfDoc ? 700 : 760;
+        const MAX_PAGE_PX = Math.floor((PAGE_W * maxH) / maxW) - 10;
 
         stageHost = document.createElement('div');
         stageHost.style.cssText = `position:fixed;top:0;left:0;width:${PAGE_W}px;background:#ffffff;z-index:-1;pointer-events:none;opacity:1;overflow:visible;`;
@@ -15979,10 +16417,109 @@
         const waitPaint = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 
         const pagesHtml = [];
-        const rootOfficial = sheet.querySelector('.gb-pdf-official');
-        const mainTable = sheet.querySelector('table');
+        const pageIsAnswerKey = [];
 
-        if (rootOfficial && mainTable) {
+        if (examPdfDoc) {
+          // Đảm bảo mọi biểu đồ/hình ảnh trong Đề kiểm tra PDF đều là đen trắng + kí hiệu chuẩn in ấn
+          await convertExamPdfChartsToBw(examPdfDoc);
+
+          // Tự động gói gọn đề thi trong tối đa 4 trang A4 (cỡ chữ 12pt), ĐÁP ÁN luôn nằm riêng ở trang thứ 5 (hoặc trang riêng cuối)!
+          const MAX_EXAM_PAGES = 4;
+          const packExamPagesWithClass = async (extraCls = '') => {
+            stageHost.innerHTML = `<div class="pdf-a4-sheet geo-exam-pdf-doc ${extraCls}" style="width:${PAGE_W}px;padding:2px 2px;box-shadow:none;background:#ffffff;">${examPdfDoc.innerHTML}</div>`;
+            await waitPaint();
+            const mBlocks = Array.from(stageHost.firstElementChild.querySelectorAll(':scope > .geo-exam-pdf-block'));
+            const blockData = mBlocks.map((el) => ({
+              html: el.outerHTML,
+              h: Math.ceil(el.getBoundingClientRect().height) + 4,
+              isPartHead: Boolean(el.querySelector('.geo-exam-pdf-part-title')),
+              isEndMarker: el.classList.contains('geo-exam-pdf-end'),
+              forceNewPage: el.dataset.forceNewPage === '1'
+            }));
+            const pHtml = [];
+            const pAns = [];
+            let curHtml = [];
+            let usedH = 8;
+            let curIsAns = false;
+            blockData.forEach((b, idx) => {
+              if (b.forceNewPage && curHtml.length > 0) {
+                pHtml.push(`<div class="pdf-a4-sheet geo-exam-pdf-doc ${extraCls}" style="width:${PAGE_W}px;padding:2px 2px;box-shadow:none;background:#ffffff;">${curHtml.join('')}</div>`);
+                pAns.push(curIsAns);
+                curHtml = [];
+                usedH = 8;
+                curIsAns = true;
+              }
+              const nextH = b.isPartHead && idx + 1 < blockData.length && !blockData[idx + 1].forceNewPage ? blockData[idx + 1].h : 0;
+              const limitPx = b.isEndMarker ? MAX_PAGE_PX + 42 : MAX_PAGE_PX;
+              if (!b.forceNewPage && curHtml.length > 0 && usedH + b.h + nextH > limitPx) {
+                pHtml.push(`<div class="pdf-a4-sheet geo-exam-pdf-doc ${extraCls}" style="width:${PAGE_W}px;padding:2px 2px;box-shadow:none;background:#ffffff;">${curHtml.join('')}</div>`);
+                pAns.push(curIsAns);
+                curHtml = [];
+                usedH = 8;
+              }
+              curHtml.push(
+                b.forceNewPage
+                  ? b.html.replace('class="geo-exam-pdf-block geo-exam-pdf-answer-key"', 'class="geo-exam-pdf-block geo-exam-pdf-answer-key" style="margin-top:0;padding-top:0;border-top:none;"')
+                  : b.html
+              );
+              usedH += b.h;
+            });
+            if (curHtml.length) {
+              const ansExtraStyle = curIsAns ? 'border-top:none;margin-top:0;padding-top:0;' : '';
+              pHtml.push(`<div class="pdf-a4-sheet geo-exam-pdf-doc ${extraCls}" style="width:${PAGE_W}px;padding:2px 2px;box-shadow:none;background:#ffffff;${ansExtraStyle}">${curHtml.join('')}</div>`);
+              pAns.push(curIsAns);
+            }
+            const examOnlyCount = pAns.filter((x) => !x).length;
+            return { pHtml, pAns, examOnlyCount, blockData };
+          };
+
+          const densitySteps = ['', 'is-fit-tight', 'is-fit-ultra'];
+          let bestPack = null;
+          for (let sIdx = 0; sIdx < densitySteps.length; sIdx++) {
+            const packed = await packExamPagesWithClass(densitySteps[sIdx]);
+            bestPack = packed;
+            if (packed.examOnlyCount <= MAX_EXAM_PAGES) break;
+          }
+
+          // Nếu đề quá dài vẫn vượt 4 trang đề -> tự phân bổ đều vào đúng 4 trang đề + Trang 5 Đáp án!
+          if (bestPack && bestPack.examOnlyCount > MAX_EXAM_PAGES) {
+            const examBlocks = bestPack.blockData.filter((b) => !b.forceNewPage);
+            const ansBlocks = bestPack.blockData.filter((b) => b.forceNewPage);
+            const totalExamH = examBlocks.reduce((s, b) => s + b.h, 0);
+            const targetPerPage = Math.ceil(totalExamH / MAX_EXAM_PAGES);
+            const forcedHtml = [];
+            const forcedAns = [];
+            let cur = [];
+            let accH = 0;
+            examBlocks.forEach((b) => {
+              const pagesLeft = MAX_EXAM_PAGES - forcedHtml.length;
+              if (pagesLeft > 1 && cur.length > 0 && accH + b.h > targetPerPage && !b.isEndMarker) {
+                forcedHtml.push(`<div class="pdf-a4-sheet geo-exam-pdf-doc is-fit-ultra" style="width:${PAGE_W}px;padding:2px 2px;box-shadow:none;background:#ffffff;">${cur.join('')}</div>`);
+                forcedAns.push(false);
+                cur = [];
+                accH = 0;
+              }
+              cur.push(b.html);
+              accH += b.h;
+            });
+            if (cur.length) {
+              forcedHtml.push(`<div class="pdf-a4-sheet geo-exam-pdf-doc is-fit-ultra" style="width:${PAGE_W}px;padding:2px 2px;box-shadow:none;background:#ffffff;">${cur.join('')}</div>`);
+              forcedAns.push(false);
+            }
+            if (ansBlocks.length) {
+              const ansJoined = ansBlocks
+                .map((b) => b.html.replace('class="geo-exam-pdf-block geo-exam-pdf-answer-key"', 'class="geo-exam-pdf-block geo-exam-pdf-answer-key" style="margin-top:0;padding-top:0;border-top:none;"'))
+                .join('');
+              forcedHtml.push(`<div class="pdf-a4-sheet geo-exam-pdf-doc is-fit-ultra" style="width:${PAGE_W}px;padding:2px 2px;box-shadow:none;background:#ffffff;">${ansJoined}</div>`);
+              forcedAns.push(true);
+            }
+            pagesHtml.push(...forcedHtml);
+            pageIsAnswerKey.push(...forcedAns);
+          } else if (bestPack) {
+            pagesHtml.push(...bestPack.pHtml);
+            pageIsAnswerKey.push(...bestPack.pAns);
+          }
+        } else if (rootOfficial && mainTable) {
           // Đo chiều cao thực tế từng thành phần (tiêu đề, KPI, thead, từng dòng HS, khung chữ ký) để lấp đầy sát lề dưới A4
           stageHost.innerHTML = `<div class="gb-pdf-official" style="width:${PAGE_W}px;padding:4px;background:#ffffff;">${rootOfficial.innerHTML}</div>`;
           await waitPaint();
@@ -16150,17 +16687,29 @@
             imgW = imgW * ratio;
             imgH = maxH;
           }
-          const offsetX = 10 + (maxW - imgW) / 2;
-          pdf.addImage(canvas.toDataURL('image/png'), 'PNG', offsetX, 9, imgW, imgH, undefined, 'FAST');
+          const offsetX = marginLeft + (maxW - imgW) / 2;
+          pdf.addImage(canvas.toDataURL('image/png'), 'PNG', offsetX, marginTop, imgW, imgH, undefined, 'FAST');
           if (pagesHtml.length > 1) {
             pdf.setFontSize(9);
-            pdf.setTextColor(100, 100, 100);
-            pdf.text(`Trang ${i + 1} / ${pagesHtml.length}`, 200, 291, { align: 'right' });
+            pdf.setTextColor(70, 70, 70);
+            if (examPdfDoc) {
+              const examPageTotal = pageIsAnswerKey.filter((x) => !x).length || pagesHtml.length;
+              if (!pageIsAnswerKey[i]) {
+                pdf.text(`Trang ${i + 1} / ${examPageTotal}`, 210 - marginRight, 289, { align: 'right' });
+              }
+            } else {
+              pdf.text(`Trang ${i + 1} / ${pagesHtml.length}`, 200, 291, { align: 'right' });
+            }
           }
         }
 
         pdf.save(fileName);
-        toast(`📥 Đã tải file PDF chuẩn A4 (${pagesHtml.length} trang, đủ 100% học sinh & chữ ký): ${fileName}`, 'success');
+        toast(
+          examPdfDoc
+            ? `📥 Đã tải Đề thi PDF chuẩn A4 (${pagesHtml.length} trang, sẵn sàng in giấy): ${fileName}`
+            : `📥 Đã tải file PDF chuẩn A4 (${pagesHtml.length} trang, đủ 100% học sinh & chữ ký): ${fileName}`,
+          'success'
+        );
       } catch (err) {
         toast('⚠️ Không tải được tự động, đang mở hộp thoại In / Lưu thành PDF của trình duyệt...', 'warn');
         triggerCleanA4Print();
