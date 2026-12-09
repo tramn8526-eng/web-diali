@@ -838,16 +838,17 @@ window.DocxParser = (function () {
         return;
       }
 
-      if (tag === 'blip' || tag === 'imagedata') {
-        const rId = getAttrAny(el, ['r:embed', 'embed', 'r:id', 'id', 'r:link']);
+      if (tag === 'blip' || tag === 'imagedata' || tag === 'svgblip') {
+        const rId = getAttrAny(el, ['r:embed', 'embed', 'r:id', 'id', 'o:relid', 'relid', 'r:link']);
         if (rId && relsMap[rId] && !seenTargets.has(relsMap[rId].target)) {
           const item = await resolveMediaByRelId(rId, zip, relsMap, mediaCache);
           if (item) {
             seenTargets.add(relsMap[rId].target);
             found.push(Object.assign({}, item));
+            return;
           }
         }
-        return;
+        // Nếu <a:blip> trỏ tới định dạng không hiển thị trực tiếp (VD: .emf/.wmf), tiếp tục duyệt con (<a:extLst>/<asvg:svgBlip>) để tìm ảnh thay thế!
       }
 
       for (let i = 0; i < el.childNodes.length; i++) {
@@ -1082,6 +1083,8 @@ window.DocxParser = (function () {
         } else if (tag === 'sdt') {
           const sdtContent = directChildrenByLocal(node, 'sdtcontent')[0];
           if (sdtContent) await walkBodyChildren(sdtContent);
+        } else if (tag === 'ins' || tag === 'smarttag' || tag === 'customxml') {
+          await walkBodyChildren(node);
         }
       }
     };

@@ -246,47 +246,141 @@
       </figure>`;
   }
 
-  // Khôi phục thông minh bảng số liệu bị nối thành chuỗi ở các đề cũ đã tải lên trước đây (VD: "Năm 2010 2015 2020 Tỉ lệ sinh 17,1 16,2 16,3...")
+  // Khôi phục thông minh bảng số liệu bị nối thành chuỗi ở các câu hỏi/đề cũ đã tải lên trước đây:
+  // Hỗ trợ: (1) Bảng nhiều năm/tháng (2–12 cột), (2) Bảng 1 năm 2 cột dọc (VD: "Năm 2024 Tổng số 51860,3 Kinh tế Nhà nước 4018,8..."),
+  // và (3) Bảng không theo năm nằm sau "(Đơn vị: ...)" trước "(Nguồn: ...)" hoặc câu hỏi!
   function tryParseLegacyInlineTable(rawText) {
     const s = String(rawText || '').trim();
-    if (!s || s.length < 30) return null;
-    const yearHdrMatch = s.match(/(?:^|\s)(Năm|Giai\s*đoạn|Tháng)\s+((?:(?:19|20)\d{2}\s+){2,11}(?:19|20)\d{2})\s+/i);
-    if (!yearHdrMatch) return null;
-    const hdrLabel = yearHdrMatch[1].trim();
-    const years = yearHdrMatch[2].trim().split(/\s+/);
-    const colCount = years.length;
-    if (colCount < 3 || colCount > 12) return null;
+    if (!s || s.length < 28) return null;
 
-    const before = s.slice(0, yearHdrMatch.index).trim();
-    let rest = s.slice(yearHdrMatch.index + yearHdrMatch[0].length).trim();
-    const numTok = '-?\\d+(?:[.,]\\d+)?';
-    const rowRe = new RegExp(`^([^\\d]{2,72}?)\\s+((?:${numTok}\\s+){${colCount - 1}}${numTok})(?=\\s|$)`);
-    const parsedDataRows = [];
-    let guard = 0;
-    while (rest && guard < 12) {
-      guard++;
-      const m = rest.match(rowRe);
-      if (!m) break;
-      const lbl = m[1].trim().replace(/[:\-–]+$/, '').trim();
-      const vals = m[2].trim().split(/\s+/);
-      if (!lbl || vals.length !== colCount) break;
-      parsedDataRows.push([
-        { text: lbl, colspan: 1, rowspan: 1, bold: false, align: 'left' },
-        ...vals.map((v) => ({ text: v, colspan: 1, rowspan: 1, bold: false, align: 'center' }))
-      ]);
-      rest = rest.slice(m[0].length).trim();
-    }
-    if (!parsedDataRows.length) return null;
-
-    const headerRow = [
-      { text: hdrLabel, colspan: 1, rowspan: 1, bold: true, align: 'center' },
-      ...years.map((y) => ({ text: y, colspan: 1, rowspan: 1, bold: true, align: 'center' }))
-    ];
-    return {
-      before,
-      table: { caption: '', note: '', headerRows: 1, rows: [headerRow, ...parsedDataRows] },
-      after: rest
+    const extractSourceNote = (tailStr) => {
+      const m = String(tailStr || '').match(/^(\(\s*(?:Nguồn|Theo)\s*:[^)]{3,160}\))\s*(.*)$/i);
+      if (m) return { note: m[1].trim(), after: (m[2] || '').trim() };
+      return { note: '', after: String(tailStr || '').trim() };
     };
+
+    const numTok = '[+\\-–]?\\d+(?:[.,]\\d+)?%?(?!\\s*tuổi|\\s*năm|\\s*tháng)';
+    const stopPromptRe = /^(?:Căn\s*cứ|Dựa\s*vào|Cho\s*biết|Hãy|Nhận\s*xét|Biểu\s*đồ|Theo\s*bảng|Từ\s*bảng|Tính\b|So\s*với|Hỏi\b|\(\s*(?:Nguồn|Theo)\s*:)/i;
+
+    // DẠNG 1: Bảng ngang nhiều năm (2 đến 12 cột: "Năm 2015 2022 ..." hoặc "Năm 2010 2015 2019 2020 2021 2022 ...")
+    const yearHdrRe = /(?:^|\s)(Năm|Giai\s*đoạn)\s+((?:(?:19|20)\d{2}\s+){1,11}(?:19|20)\d{2})\s+/gi;
+    let yearHdrMatch;
+    while ((yearHdrMatch = yearHdrRe.exec(s)) !== null) {
+      const hdrLabel = yearHdrMatch[1].trim();
+      const years = yearHdrMatch[2].trim().split(/\s+/);
+      const colCount = years.length;
+      if (colCount >= 2 && colCount <= 12) {
+        const before = s.slice(0, yearHdrMatch.index).trim();
+        let rest = s.slice(yearHdrMatch.index + yearHdrMatch[0].length).trim();
+        const rowRe = new RegExp(`^([^\\d]{2,80}?)\\s+((?:${numTok}\\s+){${colCount - 1}}${numTok})(?=\\s|$)`);
+        const parsedDataRows = [];
+        let guard = 0;
+        while (rest && guard < 15 && !stopPromptRe.test(rest)) {
+          guard++;
+          const m = rest.match(rowRe);
+          if (!m) break;
+          const lbl = m[1].trim().replace(/[:\-–]+$/, '').trim();
+          const vals = m[2].trim().split(/\s+/);
+          if (!lbl || vals.length !== colCount || stopPromptRe.test(lbl)) break;
+          parsedDataRows.push([
+            { text: lbl, colspan: 1, rowspan: 1, bold: false, align: 'left' },
+            ...vals.map((v) => ({ text: v, colspan: 1, rowspan: 1, bold: false, align: 'center' }))
+          ]);
+          rest = rest.slice(m[0].length).trim();
+        }
+        if (parsedDataRows.length >= 1) {
+          const { note, after } = extractSourceNote(rest);
+          const headerRow = [
+            { text: hdrLabel, colspan: 1, rowspan: 1, bold: true, align: 'center' },
+            ...years.map((y) => ({ text: y, colspan: 1, rowspan: 1, bold: true, align: 'center' }))
+          ];
+          return {
+            before,
+            table: { caption: '', note, headerRows: 1, rows: [headerRow, ...parsedDataRows] },
+            after
+          };
+        }
+      }
+    }
+
+    // DẠNG 2: Bảng 1 năm 2 cột dọc (quét MỌI cụm "Năm 20xx" để không bị đánh lừa bởi "năm 2024" trong câu tiêu đề trước "(Đơn vị: ...)"!)
+    const singleYearRe = /(?:^|\s)(Năm)\s+((?:19|20)\d{2})\s+/gi;
+    let singleYearMatch;
+    while ((singleYearMatch = singleYearRe.exec(s)) !== null) {
+      if (!/(?:bảng\s*số\s*liệu|đơn\s*vị\s*:)/i.test(s.slice(0, singleYearMatch.index + 12))) continue;
+      const yr = singleYearMatch[2].trim();
+      const before = s.slice(0, singleYearMatch.index).trim();
+      let rest = s.slice(singleYearMatch.index + singleYearMatch[0].length).trim();
+      const pairRe = new RegExp(`^([^\\d()]{2,76}?)\\s+(${numTok})(?=\\s|$)`);
+      const pairs = [];
+      let guard = 0;
+      while (rest && guard < 18 && !stopPromptRe.test(rest)) {
+        guard++;
+        const m = rest.match(pairRe);
+        if (!m) break;
+        const lbl = m[1].trim().replace(/[:\-–,]+$/, '').trim();
+        const val = m[2].trim();
+        if (!lbl || lbl.length < 2 || stopPromptRe.test(lbl)) break;
+        if (/(?:hãy|cho\s*biết|nhận\s*xét|tỉ\s*trọng|cao\s*hơn|thấp\s*hơn|bao\s*nhiêu)/i.test(lbl)) break;
+        pairs.push([
+          { text: lbl, colspan: 1, rowspan: 1, bold: /^tổng\b/i.test(lbl), align: 'left' },
+          { text: val, colspan: 1, rowspan: 1, bold: /^tổng\b/i.test(lbl), align: 'center' }
+        ]);
+        rest = rest.slice(m[0].length).trim();
+      }
+      if (pairs.length >= 2) {
+        const { note, after } = extractSourceNote(rest);
+        const headerRow = [
+          { text: 'Chỉ tiêu / Thành phần', colspan: 1, rowspan: 1, bold: true, align: 'center' },
+          { text: `Năm ${yr}`, colspan: 1, rowspan: 1, bold: true, align: 'center' }
+        ];
+        return {
+          before,
+          table: { caption: '', note, headerRows: 1, rows: [headerRow, ...pairs] },
+          after
+        };
+      }
+    }
+
+    // DẠNG 3: Bảng tháng 1..12 (VD: "Tháng 1 2 3 4 5 6 7 8 9 10 11 12 Nhiệt độ ...")
+    const monthHdrRe = /(?:^|\s)(Tháng)\s+((?:\d{1,2}\s+){3,11}\d{1,2})\s+/gi;
+    let monthHdrMatch;
+    while ((monthHdrMatch = monthHdrRe.exec(s)) !== null) {
+      const months = monthHdrMatch[2].trim().split(/\s+/);
+      const colCount = months.length;
+      const before = s.slice(0, monthHdrMatch.index).trim();
+      let rest = s.slice(monthHdrMatch.index + monthHdrMatch[0].length).trim();
+      const rowRe = new RegExp(`^([^\\d]{2,70}?)\\s+((?:${numTok}\\s+){${colCount - 1}}${numTok})(?=\\s|$)`);
+      const parsedRows = [];
+      let guard = 0;
+      while (rest && guard < 10 && !stopPromptRe.test(rest)) {
+        guard++;
+        const m = rest.match(rowRe);
+        if (!m) break;
+        const lbl = m[1].trim().replace(/[:\-–]+$/, '').trim();
+        const vals = m[2].trim().split(/\s+/);
+        if (!lbl || vals.length !== colCount || stopPromptRe.test(lbl)) break;
+        parsedRows.push([
+          { text: lbl, colspan: 1, rowspan: 1, bold: false, align: 'left' },
+          ...vals.map((v) => ({ text: v, colspan: 1, rowspan: 1, bold: false, align: 'center' }))
+        ]);
+        rest = rest.slice(m[0].length).trim();
+      }
+      if (parsedRows.length >= 1) {
+        const { note, after } = extractSourceNote(rest);
+        const headerRow = [
+          { text: 'Tháng', colspan: 1, rowspan: 1, bold: true, align: 'center' },
+          ...months.map((mm) => ({ text: mm, colspan: 1, rowspan: 1, bold: true, align: 'center' }))
+        ];
+        return {
+          before,
+          table: { caption: '', note, headerRows: 1, rows: [headerRow, ...parsedRows] },
+          after
+        };
+      }
+    }
+
+    return null;
   }
 
   function getQuestionMediaBlocks(q) {
@@ -4973,11 +5067,17 @@
               <span class="pill-soft ${gradePillClass(q.grade)}">Câu 2.${idx + 1} · Địa ${esc(q.grade)}</span>
               ${ui.mcqSubmitted && revealAns ? `<span class="pill-soft pill-level-vd">Đạt ${tfScoreForCount(correctC).toFixed(2)}đ (${correctC}/4 ý)</span>` : ui.mcqSubmitted ? '<span class="pill-soft">🔒 Đang khóa đáp án</span>' : ''}
             </div>
-            <p class="q-stem">${esc(q.title)}</p>
+            ${
+              q.title && String(q.context || '').trim() !== String(q.title || '').trim() && !String(q.context || '').trim().startsWith(String(q.title || '').trim())
+                ? `<p class="q-stem">${esc(q.title)}</p>`
+                : ''
+            }
             ${
               q.context || getQuestionMediaBlocks(q).length
-                ? `<div class="tf-context">${renderRichQuestionTextAndMedia(q, q.context || '', { stemTag: 'div', stemClass: 'tf-context-text', afterClass: 'tf-context-text geo-q-stem-after' })}</div>`
-                : ''
+                ? `<div class="tf-context">${renderRichQuestionTextAndMedia(q, q.context || q.title || '', { stemTag: 'div', stemClass: 'tf-context-text', afterClass: 'tf-context-text geo-q-stem-after' })}</div>`
+                : q.title
+                  ? `<p class="q-stem">${esc(q.title)}</p>`
+                  : ''
             }
             ${rows}
           </div>`;
@@ -5233,8 +5333,12 @@
                 <button class="btn btn-outline btn-sm" data-tf-grade-one="${esc(q.id)}" type="button">${graded ? '↺ Làm lại' : '✔ Chấm câu'}</button>
               </div>
             </div>
-            <p class="q-stem">${esc(q.title)}</p>
-            <div class="tf-context">${renderRichQuestionTextAndMedia(q, q.context || '', { stemTag: 'div', stemClass: 'tf-context-text', afterClass: 'tf-context-text geo-q-stem-after' })}</div>
+            ${
+              q.title && String(q.context || '').trim() !== String(q.title || '').trim() && !String(q.context || '').trim().startsWith(String(q.title || '').trim())
+                ? `<p class="q-stem">${esc(q.title)}</p>`
+                : ''
+            }
+            <div class="tf-context">${renderRichQuestionTextAndMedia(q, q.context || q.title || '', { stemTag: 'div', stemClass: 'tf-context-text', afterClass: 'tf-context-text geo-q-stem-after' })}</div>
             ${stHtml}
           </div>`;
       })
