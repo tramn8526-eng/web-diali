@@ -8,6 +8,7 @@
 
 window.DocxParser = (function () {
   const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const CHART_PALETTE = ['#0f766e', '#ea580c', '#2563eb', '#d97706', '#7c3aed', '#e11d48', '#059669', '#475569'];
 
   function stripAccents(str) {
     return String(str || '')
@@ -17,6 +18,49 @@ window.DocxParser = (function () {
       .replace(/Đ/g, 'D')
       .toLowerCase()
       .trim();
+  }
+
+  function localTag(node) {
+    if (!node || node.nodeType !== 1) return '';
+    return String(node.localName || node.nodeName.replace(/^[^:]+:/, '')).toLowerCase();
+  }
+
+  function directChildrenByLocal(el, name) {
+    if (!el || !el.childNodes) return [];
+    const target = String(name || '').toLowerCase();
+    const out = [];
+    for (let i = 0; i < el.childNodes.length; i++) {
+      const ch = el.childNodes[i];
+      if (ch.nodeType === 1 && localTag(ch) === target) out.push(ch);
+    }
+    return out;
+  }
+
+  function findDescendantsByLocal(el, name) {
+    if (!el) return [];
+    const target = String(name || '').toLowerCase();
+    const all = el.getElementsByTagName('*');
+    const out = [];
+    for (let i = 0; i < all.length; i++) {
+      if (localTag(all[i]) === target) out.push(all[i]);
+    }
+    return out;
+  }
+
+  function getAttrAny(el, names) {
+    if (!el || !el.attributes) return '';
+    for (let i = 0; i < names.length; i++) {
+      const v = el.getAttribute(names[i]);
+      if (v !== null && v !== '') return v;
+    }
+    for (let i = 0; i < el.attributes.length; i++) {
+      const attr = el.attributes[i];
+      const ln = String(attr.localName || attr.name.replace(/^[^:]+:/, '')).toLowerCase();
+      if (names.some((n) => n.toLowerCase().replace(/^[^:]+:/, '') === ln) && attr.value) {
+        return attr.value;
+      }
+    }
+    return '';
   }
 
   function hasUnderlinePr(rPr) {
@@ -50,8 +94,884 @@ window.DocxParser = (function () {
     return Array.from(el.getElementsByTagName('w:' + name));
   }
 
+  function normalizeZipTarget(target, baseDir = 'word/') {
+    const raw = String(target || '').replace(/\\/g, '/').trim();
+    if (!raw || /^https?:\/\//i.test(raw)) return '';
+    if (raw.startsWith('/')) return raw.replace(/^\/+/, '');
+    const parts = (baseDir + raw).split('/');
+    const stack = [];
+    parts.forEach((p) => {
+      if (!p || p === '.') return;
+      if (p === '..') stack.pop();
+      else stack.push(p);
+    });
+    return stack.join('/');
+  }
+
+  async function loadDocxRels(zip, relsPath = 'word/_rels/document.xml.rels', baseDir = 'word/') {
+    const map = {};
+    const entry = zip.file(relsPath);
+    if (!entry) return map;
+    try {
+      const xmlStr = await entry.async('string');
+      const doc = new DOMParser().parseFromString(xmlStr, 'application/xml');
+      findDescendantsByLocal(doc, 'relationship').forEach((rel) => {
+        const id = getAttrAny(rel, ['Id', 'id']);
+        const target = getAttrAny(rel, ['Target', 'target']);
+        const type = getAttrAny(rel, ['Type', 'type']);
+        if (id && target) {
+          map[id] = {
+            id,
+            type,
+            target: normalizeZipTarget(target, baseDir)
+          };
+        }
+      });
+    } catch (_) {}
+    return map;
+  }
+
+  function mimeFromExt(path) {
+    const ext = String(path || '').toLowerCase().split('.').pop();
+    if (ext === 'png') return 'image/png';
+    if (ext === 'jpg' || ext === 'jpeg') return 'image/jpeg';
+    if (ext === 'gif') return 'image/gif';
+    if (ext === 'webp') return 'image/webp';
+    if (ext === 'bmp') return 'image/bmp';
+    if (ext === 'svg') return 'image/svg+xml';
+    return '';
+  }
+
+  function optimizeImageDataUrl(rawDataUrl, mime) {
+    return new Promise((resolve) => {
+      if (typeof document === 'undefined' || mime === 'image/svg+xml' || mime === 'image/gif') {
+        return resolve(rawDataUrl);
+      }
+      let settled = false;
+      const done = (res) => {
+        if (settled) return;
+        settled = true;
+        resolve(res);
+      };
+      const timer = setTimeout(() => done(rawDataUrl), 3500);
+      const img = new Image();
+      img.onload = () => {
+        clearTimeout(timer);
+        try {
+          const nw = img.naturalWidth || img.width || 0;
+          const nh = img.naturalHeight || img.height || 0;
+          if (!nw || !nh) return done(rawDataUrl);
+          const MAX_W = 760;
+          const MAX_H = 720;
+          const scale = Math.min(1, MAX_W / nw, MAX_H / nh);
+          if (scale >= 0.99 && rawDataUrl.length <= 58000) {
+            return done(rawDataUrl);
+          }
+          const cw = Math.max(1, Math.round(nw * scale));
+          const ch = Math.max(1, Math.round(nh * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = cw;
+          canvas.height = ch;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return done(rawDataUrl);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, cw, ch);
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(img, 0, 0, cw, ch);
+          const candidates = [rawDataUrl];
+          try {
+            const webp = canvas.toDataURL('image/webp', 0.86);
+            if (webp && webp.startsWith('data:image/webp')) candidates.push(webp);
+          } catch (_) {}
+          try {
+            const jpg = canvas.toDataURL('image/jpeg', 0.86);
+            if (jpg && jpg.startsWith('data:image/jpeg')) candidates.push(jpg);
+          } catch (_) {}
+          if (scale < 0.98) {
+            try {
+              const png = canvas.toDataURL('image/png');
+              if (png && png.startsWith('data:image/png')) candidates.push(png);
+            } catch (_) {}
+          }
+          candidates.sort((a, b) => a.length - b.length);
+          done(candidates[0] || rawDataUrl);
+        } catch (_) {
+          done(rawDataUrl);
+        }
+      };
+      img.onerror = () => {
+        clearTimeout(timer);
+        done(rawDataUrl);
+      };
+      img.src = rawDataUrl;
+    });
+  }
+
+  function escSvg(s) {
+    return String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function fmtChartNum(v) {
+    if (!Number.isFinite(v)) return '';
+    const abs = Math.abs(v);
+    let s;
+    if (abs >= 1000 && Math.abs(v - Math.round(v)) < 1e-6) {
+      s = Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+    } else if (Math.abs(v - Math.round(v)) < 1e-6) {
+      s = String(Math.round(v));
+    } else if (abs >= 100) {
+      s = v.toFixed(1).replace(/\.0$/, '');
+    } else {
+      s = v.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+    }
+    return s.replace('.', ',');
+  }
+
+  function niceAxisMax(rawMax) {
+    if (!Number.isFinite(rawMax) || rawMax <= 0) return 10;
+    const exp = Math.pow(10, Math.floor(Math.log10(rawMax)));
+    const frac = rawMax / exp;
+    let nice;
+    if (frac <= 1) nice = 1;
+    else if (frac <= 1.2) nice = 1.2;
+    else if (frac <= 1.5) nice = 1.5;
+    else if (frac <= 2) nice = 2;
+    else if (frac <= 2.5) nice = 2.5;
+    else if (frac <= 3) nice = 3;
+    else if (frac <= 4) nice = 4;
+    else if (frac <= 5) nice = 5;
+    else if (frac <= 6) nice = 6;
+    else if (frac <= 8) nice = 8;
+    else nice = 10;
+    return nice * exp;
+  }
+
+  function extractChartTitleText(titleNode) {
+    if (!titleNode) return '';
+    const tNodes = findDescendantsByLocal(titleNode, 't');
+    const txt = tNodes.map((n) => n.textContent || '').join(' ').replace(/\s+/g, ' ').trim();
+    if (txt) return txt;
+    const vNodes = findDescendantsByLocal(titleNode, 'v');
+    return vNodes.map((n) => n.textContent || '').join(' ').replace(/\s+/g, ' ').trim();
+  }
+
+  function readChartCacheArray(containerNode, isNumeric = false) {
+    if (!containerNode) return [];
+    const pts = findDescendantsByLocal(containerNode, 'pt');
+    if (pts.length) {
+      const pairs = [];
+      pts.forEach((pt, i) => {
+        const idxAttr = getAttrAny(pt, ['idx']);
+        const idx = idxAttr !== '' ? parseInt(idxAttr, 10) : i;
+        const vNode = findDescendantsByLocal(pt, 'v')[0];
+        const raw = vNode ? String(vNode.textContent || '').trim() : '';
+        if (isNumeric) {
+          const num = parseFloat(raw.replace(',', '.'));
+          pairs.push([idx, Number.isFinite(num) ? num : null]);
+        } else {
+          pairs.push([idx, raw]);
+        }
+      });
+      pairs.sort((a, b) => a[0] - b[0]);
+      const maxIdx = pairs.reduce((m, p) => Math.max(m, p[0]), -1);
+      const out = new Array(maxIdx + 1).fill(isNumeric ? null : '');
+      pairs.forEach(([idx, val]) => {
+        if (idx >= 0) out[idx] = val;
+      });
+      return out;
+    }
+    const vNodes = findDescendantsByLocal(containerNode, 'v');
+    return vNodes.map((v) => {
+      const raw = String(v.textContent || '').trim();
+      if (!isNumeric) return raw;
+      const num = parseFloat(raw.replace(',', '.'));
+      return Number.isFinite(num) ? num : null;
+    });
+  }
+
+  function parseWordChartXmlToSvgDataUrl(chartXmlStr) {
+    try {
+      const doc = new DOMParser().parseFromString(chartXmlStr, 'application/xml');
+      const chartNode = findDescendantsByLocal(doc, 'chart')[0];
+      const plotArea = findDescendantsByLocal(doc, 'plotArea')[0];
+      if (!plotArea) return null;
+
+      const directTitle = chartNode ? directChildrenByLocal(chartNode, 'title')[0] : null;
+      const chartTitle = extractChartTitleText(directTitle);
+
+      // Đọc tiêu đề trục giá trị (Y1, Y2) theo axId
+      const valAxMap = {};
+      const valAxOrder = [];
+      findDescendantsByLocal(plotArea, 'valAx').forEach((ax) => {
+        const axIdNode = directChildrenByLocal(ax, 'axId')[0];
+        const axId = axIdNode ? getAttrAny(axIdNode, ['val']) : '';
+        const tNode = directChildrenByLocal(ax, 'title')[0];
+        const posNode = directChildrenByLocal(ax, 'axPos')[0];
+        const pos = posNode ? getAttrAny(posNode, ['val']) : '';
+        if (axId) {
+          valAxMap[axId] = { id: axId, title: extractChartTitleText(tNode), pos };
+          valAxOrder.push(axId);
+        }
+      });
+
+      const plotTypes = [
+        'barchart',
+        'bar3dchart',
+        'linechart',
+        'line3dchart',
+        'areachart',
+        'area3dchart',
+        'piechart',
+        'pie3dchart',
+        'doughnutchart'
+      ];
+      const groups = [];
+      for (let i = 0; i < plotArea.childNodes.length; i++) {
+        const ch = plotArea.childNodes[i];
+        const tag = localTag(ch);
+        if (!plotTypes.includes(tag)) continue;
+
+        const barDirNode = directChildrenByLocal(ch, 'barDir')[0];
+        const barDir = barDirNode ? getAttrAny(barDirNode, ['val']) : 'col';
+        const grpNode = directChildrenByLocal(ch, 'grouping')[0];
+        const grouping = grpNode ? getAttrAny(grpNode, ['val']) : 'clustered';
+        const axIds = directChildrenByLocal(ch, 'axId').map((n) => getAttrAny(n, ['val'])).filter(Boolean);
+        const valAxId = axIds.find((id) => valAxMap[id]) || valAxOrder[groups.length] || '';
+
+        const seriesList = directChildrenByLocal(ch, 'ser').map((ser, sIdx) => {
+          const txNode = directChildrenByLocal(ser, 'tx')[0];
+          const txArr = readChartCacheArray(txNode, false);
+          const name = txArr.filter(Boolean).join(' ') || `Chuỗi ${sIdx + 1}`;
+          const catNode = directChildrenByLocal(ser, 'cat')[0] || directChildrenByLocal(ser, 'xVal')[0];
+          const valNode = directChildrenByLocal(ser, 'val')[0] || directChildrenByLocal(ser, 'yVal')[0];
+          const categories = readChartCacheArray(catNode, false);
+          const values = readChartCacheArray(valNode, true);
+          return { name, categories, values };
+        });
+        if (seriesList.some((s) => s.values.some((v) => Number.isFinite(v)))) {
+          groups.push({ tag, barDir, grouping, valAxId, seriesList });
+        }
+      }
+      if (!groups.length) return null;
+
+      // Trường hợp 1: Biểu đồ Tròn / Vành khuyên (Pie / Doughnut)
+      if (groups.length === 1 && (groups[0].tag.includes('pie') || groups[0].tag.includes('doughnut'))) {
+        const ser = groups[0].seriesList[0];
+        const isDoughnut = groups[0].tag.includes('doughnut');
+        const items = ser.values
+          .map((v, i) => ({ label: ser.categories[i] || `Mục ${i + 1}`, value: Number.isFinite(v) && v > 0 ? v : 0 }))
+          .filter((x) => x.value > 0);
+        if (!items.length) return null;
+        const total = items.reduce((s, x) => s + x.value, 0);
+        const W = 680;
+        const H = 370;
+        const cx = 215;
+        const cy = chartTitle ? 202 : 185;
+        const r = 128;
+        const rIn = isDoughnut ? 56 : 0;
+        let angle = -Math.PI / 2;
+        const slices = [];
+        const labels = [];
+        const legends = [];
+
+        items.forEach((it, idx) => {
+          const color = CHART_PALETTE[idx % CHART_PALETTE.length];
+          const pct = (it.value / total) * 100;
+          const sweep = (it.value / total) * Math.PI * 2;
+          const a1 = angle;
+          const a2 = angle + sweep;
+          const mid = (a1 + a2) / 2;
+          angle = a2;
+
+          if (items.length === 1) {
+            slices.push(`<circle cx="${cx}" cy="${cy}" r="${r}" fill="${color}" stroke="#ffffff" stroke-width="2"/>`);
+          } else {
+            const x1 = cx + r * Math.cos(a1);
+            const y1 = cy + r * Math.sin(a1);
+            const x2 = cx + r * Math.cos(a2);
+            const y2 = cy + r * Math.sin(a2);
+            const large = sweep > Math.PI ? 1 : 0;
+            let d;
+            if (rIn > 0) {
+              const ix1 = cx + rIn * Math.cos(a2);
+              const iy1 = cy + rIn * Math.sin(a2);
+              const ix2 = cx + rIn * Math.cos(a1);
+              const iy2 = cy + rIn * Math.sin(a1);
+              d = `M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${r} ${r} 0 ${large} 1 ${x2.toFixed(1)} ${y2.toFixed(1)} L ${ix1.toFixed(1)} ${iy1.toFixed(1)} A ${rIn} ${rIn} 0 ${large} 0 ${ix2.toFixed(1)} ${iy2.toFixed(1)} Z`;
+            } else {
+              d = `M ${cx} ${cy} L ${x1.toFixed(1)} ${y1.toFixed(1)} A ${r} ${r} 0 ${large} 1 ${x2.toFixed(1)} ${y2.toFixed(1)} Z`;
+            }
+            slices.push(`<path d="${d}" fill="${color}" stroke="#ffffff" stroke-width="2"/>`);
+          }
+
+          if (pct >= 4.5) {
+            const lr = rIn > 0 ? (r + rIn) / 2 : r * 0.65;
+            const lx = cx + lr * Math.cos(mid);
+            const ly = cy + lr * Math.sin(mid) + 4;
+            labels.push(
+              `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff" stroke="rgba(15,23,42,0.45)" stroke-width="2.5" paint-order="stroke">${escSvg(fmtChartNum(pct))}%</text>`
+            );
+          }
+
+          const legY = (chartTitle ? 88 : 66) + idx * 28;
+          if (legY < H - 16) {
+            const shortLbl = it.label.length > 26 ? it.label.slice(0, 25) + '…' : it.label;
+            legends.push(
+              `<rect x="386" y="${legY - 11}" width="14" height="14" rx="3" fill="${color}"/>` +
+              `<text x="408" y="${legY}" font-size="12.5" fill="#0f172a">${escSvg(shortLbl)} <tspan font-weight="700">(${escSvg(fmtChartNum(pct))}% · ${escSvg(fmtChartNum(it.value))})</tspan></text>`
+            );
+          }
+        });
+
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="font-family:'Be Vietnam Pro',Arial,sans-serif;background:#ffffff;">` +
+          `<rect width="${W}" height="${H}" fill="#ffffff"/>` +
+          (chartTitle ? `<text x="${W / 2}" y="30" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">${escSvg(chartTitle)}</text>` : '') +
+          slices.join('') + labels.join('') + legends.join('') +
+          `</svg>`;
+        return {
+          src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg),
+          alt: chartTitle || 'Biểu đồ tròn Địa lí',
+          caption: chartTitle || '',
+          isChart: true
+        };
+      }
+
+      // Trường hợp 2: Cột / Đường / Miền / Kết hợp Cột + Đường (1 hoặc 2 trục tung)
+      let categories = [];
+      groups.forEach((g) => {
+        g.seriesList.forEach((s) => {
+          if (s.categories.length > categories.length) categories = s.categories;
+        });
+      });
+      const nCat = Math.max(
+        categories.length,
+        ...groups.flatMap((g) => g.seriesList.map((s) => s.values.length))
+      );
+      if (!nCat) return null;
+      while (categories.length < nCat) categories.push(String(categories.length + 1));
+
+      // Xác định trục Y trái & trục Y phải (nếu là biểu đồ kết hợp 2 trục)
+      const distinctAxes = [];
+      groups.forEach((g) => {
+        const aid = g.valAxId || '__primary__';
+        if (!distinctAxes.includes(aid)) distinctAxes.push(aid);
+      });
+      const primaryAxId = distinctAxes[0] || '__primary__';
+      const hasSecondary = distinctAxes.length > 1;
+      const secondaryAxId = hasSecondary ? distinctAxes[1] : '';
+
+      const calcAxisMax = (axId) => {
+        let mx = 0;
+        groups.forEach((g) => {
+          const gid = g.valAxId || '__primary__';
+          if (gid !== axId) return;
+          if (g.grouping === 'percentStacked') {
+            mx = Math.max(mx, 100);
+          } else if (g.grouping === 'stacked') {
+            for (let c = 0; c < nCat; c++) {
+              const sum = g.seriesList.reduce((acc, s) => acc + (Number.isFinite(s.values[c]) && s.values[c] > 0 ? s.values[c] : 0), 0);
+              mx = Math.max(mx, sum);
+            }
+          } else {
+            g.seriesList.forEach((s) => {
+              s.values.forEach((v) => {
+                if (Number.isFinite(v) && v > mx) mx = v;
+              });
+            });
+          }
+        });
+        return mx === 100 && groups.some((g) => (g.valAxId || '__primary__') === axId && g.grouping === 'percentStacked')
+          ? 100
+          : niceAxisMax(mx * 1.12);
+      };
+
+      const maxY1 = calcAxisMax(primaryAxId);
+      const maxY2 = hasSecondary ? calcAxisMax(secondaryAxId) : 0;
+
+      const W = 700;
+      const padTop = chartTitle ? 54 : 30;
+      const padLeft = 64;
+      const padRight = hasSecondary ? 64 : 26;
+      const allSeries = groups.flatMap((g) => g.seriesList);
+      const legendRows = Math.max(1, Math.ceil(allSeries.length / 3));
+      const padBottom = 46 + legendRows * 22;
+      const plotW = W - padLeft - padRight;
+      const plotH = 260;
+      const H = padTop + plotH + padBottom;
+
+      const svgParts = [
+        `<rect width="${W}" height="${H}" fill="#ffffff"/>`
+      ];
+      if (chartTitle) {
+        svgParts.push(`<text x="${W / 2}" y="28" text-anchor="middle" font-size="14.5" font-weight="700" fill="#0f172a">${escSvg(chartTitle)}</text>`);
+      }
+
+      // Lưới ngang & nhãn trục Y trái (và Y phải nếu có)
+      const ticks = 5;
+      for (let t = 0; t <= ticks; t++) {
+        const y = padTop + plotH - (plotH * t) / ticks;
+        const v1 = (maxY1 * t) / ticks;
+        svgParts.push(`<line x1="${padLeft}" y1="${y.toFixed(1)}" x2="${padLeft + plotW}" y2="${y.toFixed(1)}" stroke="${t === 0 ? '#334155' : '#e2e8f0'}" stroke-width="${t === 0 ? 1.4 : 1}"/>`);
+        svgParts.push(`<text x="${padLeft - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="#334155">${escSvg(fmtChartNum(v1))}</text>`);
+        if (hasSecondary) {
+          const v2 = (maxY2 * t) / ticks;
+          svgParts.push(`<text x="${padLeft + plotW + 8}" y="${(y + 4).toFixed(1)}" text-anchor="start" font-size="11" fill="#c2410c">${escSvg(fmtChartNum(v2))}</text>`);
+        }
+      }
+      svgParts.push(`<line x1="${padLeft}" y1="${padTop}" x2="${padLeft}" y2="${padTop + plotH}" stroke="#334155" stroke-width="1.4"/>`);
+      if (hasSecondary) {
+        svgParts.push(`<line x1="${padLeft + plotW}" y1="${padTop}" x2="${padLeft + plotW}" y2="${padTop + plotH}" stroke="#c2410c" stroke-width="1.4"/>`);
+      }
+      const y1Title = (valAxMap[primaryAxId] && valAxMap[primaryAxId].title) || '';
+      const y2Title = hasSecondary && valAxMap[secondaryAxId] ? valAxMap[secondaryAxId].title : '';
+      if (y1Title) {
+        svgParts.push(`<text x="${padLeft - 4}" y="${padTop - 10}" text-anchor="start" font-size="11" font-style="italic" fill="#475569">${escSvg(y1Title)}</text>`);
+      }
+      if (y2Title) {
+        svgParts.push(`<text x="${padLeft + plotW + 4}" y="${padTop - 10}" text-anchor="end" font-size="11" font-style="italic" fill="#c2410c">${escSvg(y2Title)}</text>`);
+      }
+
+      const stepX = plotW / nCat;
+      const xCenter = (ci) => padLeft + stepX * (ci + 0.5);
+      const yFor = (val, axId) => {
+        const m = hasSecondary && axId === secondaryAxId ? maxY2 : maxY1;
+        const clamped = Math.max(0, Number.isFinite(val) ? val : 0);
+        return padTop + plotH - (clamped / (m || 1)) * plotH;
+      };
+
+      // Nhãn trục X
+      const longCats = categories.some((c) => String(c).length > 9) && nCat > 6;
+      categories.forEach((cat, ci) => {
+        const cx = xCenter(ci);
+        const lbl = String(cat || '').length > 16 ? String(cat).slice(0, 15) + '…' : String(cat || '');
+        if (longCats) {
+          svgParts.push(`<text x="${cx.toFixed(1)}" y="${padTop + plotH + 16}" text-anchor="end" transform="rotate(-25 ${cx.toFixed(1)} ${padTop + plotH + 16})" font-size="11" fill="#1e293b">${escSvg(lbl)}</text>`);
+        } else {
+          svgParts.push(`<text x="${cx.toFixed(1)}" y="${padTop + plotH + 18}" text-anchor="middle" font-size="11.5" font-weight="600" fill="#1e293b">${escSvg(lbl)}</text>`);
+        }
+      });
+
+      // Vẽ từng nhóm biểu đồ (Area -> Bar -> Line để đường luôn nổi lên trên)
+      const orderedGroups = [...groups].sort((a, b) => {
+        const rank = (g) => (g.tag.includes('area') ? 0 : g.tag.includes('bar') ? 1 : 2);
+        return rank(a) - rank(b);
+      });
+
+      const legendEntries = [];
+      let colorCursor = 0;
+
+      orderedGroups.forEach((g) => {
+        const axId = g.valAxId || '__primary__';
+        const isStacked = g.grouping === 'stacked' || g.grouping === 'percentStacked';
+        const isPct = g.grouping === 'percentStacked';
+
+        if (g.tag.includes('bar')) {
+          const sCount = g.seriesList.length;
+          const groupW = Math.min(stepX * 0.72, isStacked ? 54 : Math.max(36, sCount * 30));
+          const barW = isStacked ? groupW : Math.max(10, (groupW - (sCount - 1) * 3) / sCount);
+          const baseTotals = new Array(nCat).fill(0);
+          const colSums = new Array(nCat).fill(0);
+          if (isPct) {
+            for (let c = 0; c < nCat; c++) {
+              colSums[c] = g.seriesList.reduce((acc, s) => acc + (Number.isFinite(s.values[c]) && s.values[c] > 0 ? s.values[c] : 0), 0) || 1;
+            }
+          }
+          g.seriesList.forEach((s, si) => {
+            const color = CHART_PALETTE[colorCursor++ % CHART_PALETTE.length];
+            legendEntries.push({ name: s.name, color, kind: 'bar' });
+            for (let c = 0; c < nCat; c++) {
+              const rawV = s.values[c];
+              if (!Number.isFinite(rawV) || rawV <= 0) continue;
+              const plotV = isPct ? (rawV / colSums[c]) * 100 : rawV;
+              const bx = isStacked
+                ? xCenter(c) - barW / 2
+                : xCenter(c) - groupW / 2 + si * (barW + 3);
+              const yBottom = isStacked ? yFor(baseTotals[c], axId) : padTop + plotH;
+              const yTop = isStacked ? yFor(baseTotals[c] + plotV, axId) : yFor(plotV, axId);
+              const bh = Math.max(1, yBottom - yTop);
+              if (isStacked) baseTotals[c] += plotV;
+              svgParts.push(`<rect x="${bx.toFixed(1)}" y="${yTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" fill="${color}" rx="1.5"/>`);
+              if (isStacked) {
+                if (bh >= 16) {
+                  svgParts.push(`<text x="${(bx + barW / 2).toFixed(1)}" y="${(yTop + bh / 2 + 4).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="#ffffff">${escSvg(fmtChartNum(plotV))}</text>`);
+                }
+              } else if (nCat * sCount <= 20) {
+                svgParts.push(`<text x="${(bx + barW / 2).toFixed(1)}" y="${(yTop - 4).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="#0f172a">${escSvg(fmtChartNum(rawV))}</text>`);
+              }
+            }
+          });
+        } else if (g.tag.includes('area')) {
+          const prevY = new Array(nCat).fill(0);
+          const colSums = new Array(nCat).fill(0);
+          if (isPct) {
+            for (let c = 0; c < nCat; c++) {
+              colSums[c] = g.seriesList.reduce((acc, s) => acc + (Number.isFinite(s.values[c]) && s.values[c] > 0 ? s.values[c] : 0), 0) || 1;
+            }
+          }
+          g.seriesList.forEach((s) => {
+            const color = CHART_PALETTE[colorCursor++ % CHART_PALETTE.length];
+            legendEntries.push({ name: s.name, color, kind: 'bar' });
+            const topPts = [];
+            const botPts = [];
+            for (let c = 0; c < nCat; c++) {
+              const rawV = Number.isFinite(s.values[c]) && s.values[c] > 0 ? s.values[c] : 0;
+              const plotV = isPct ? (rawV / colSums[c]) * 100 : rawV;
+              const lowVal = isStacked ? prevY[c] : 0;
+              const highVal = isStacked ? prevY[c] + plotV : plotV;
+              if (isStacked) prevY[c] = highVal;
+              topPts.push(`${xCenter(c).toFixed(1)},${yFor(highVal, axId).toFixed(1)}`);
+              botPts.unshift(`${xCenter(c).toFixed(1)},${yFor(lowVal, axId).toFixed(1)}`);
+            }
+            svgParts.push(`<polygon points="${topPts.concat(botPts).join(' ')}" fill="${color}" fill-opacity="0.72" stroke="${color}" stroke-width="1.5"/>`);
+          });
+        } else {
+          // Biểu đồ Đường (Line)
+          g.seriesList.forEach((s) => {
+            const color = CHART_PALETTE[colorCursor++ % CHART_PALETTE.length];
+            legendEntries.push({ name: s.name, color, kind: 'line' });
+            const pts = [];
+            for (let c = 0; c < nCat; c++) {
+              if (!Number.isFinite(s.values[c])) continue;
+              pts.push({ x: xCenter(c), y: yFor(s.values[c], axId), v: s.values[c] });
+            }
+            if (pts.length >= 2) {
+              svgParts.push(`<polyline fill="none" stroke="${color}" stroke-width="2.6" points="${pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}"/>`);
+            }
+            pts.forEach((p) => {
+              svgParts.push(`<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4" fill="#ffffff" stroke="${color}" stroke-width="2.4"/>`);
+              if (pts.length <= 10) {
+                svgParts.push(`<text x="${p.x.toFixed(1)}" y="${(p.y - 8).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="${color}" stroke="#ffffff" stroke-width="2.5" paint-order="stroke">${escSvg(fmtChartNum(p.v))}</text>`);
+              }
+            });
+          });
+        }
+      });
+
+      // Chú giải (Legend) gọn gàng dưới chân biểu đồ
+      const legStartY = padTop + plotH + (longCats ? 48 : 38);
+      const colW = (W - 40) / Math.min(3, Math.max(1, legendEntries.length));
+      legendEntries.forEach((le, i) => {
+        const row = Math.floor(i / 3);
+        const col = i % 3;
+        const lx = 24 + col * colW;
+        const ly = legStartY + row * 20;
+        const txt = le.name.length > 26 ? le.name.slice(0, 25) + '…' : le.name;
+        if (le.kind === 'line') {
+          svgParts.push(`<line x1="${lx}" y1="${ly - 4}" x2="${lx + 18}" y2="${ly - 4}" stroke="${le.color}" stroke-width="2.6"/><circle cx="${lx + 9}" cy="${ly - 4}" r="3.2" fill="#ffffff" stroke="${le.color}" stroke-width="2"/>`);
+        } else {
+          svgParts.push(`<rect x="${lx}" y="${ly - 10}" width="14" height="11" rx="2" fill="${le.color}"/>`);
+        }
+        svgParts.push(`<text x="${lx + 22}" y="${ly}" font-size="11.5" fill="#0f172a">${escSvg(txt)}</text>`);
+      });
+
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="font-family:'Be Vietnam Pro',Arial,sans-serif;background:#ffffff;">${svgParts.join('')}</svg>`;
+      return {
+        src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg),
+        alt: chartTitle || 'Biểu đồ Địa lí',
+        caption: chartTitle || '',
+        isChart: true
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function resolveMediaByRelId(rId, zip, relsMap, mediaCache) {
+    if (!rId || !relsMap[rId]) return null;
+    const rel = relsMap[rId];
+    const target = rel.target;
+    if (!target) return null;
+    if (Object.prototype.hasOwnProperty.call(mediaCache, target)) {
+      return mediaCache[target];
+    }
+    const entry = zip.file(target);
+    if (!entry) {
+      mediaCache[target] = null;
+      return null;
+    }
+    try {
+      // 1. Biểu đồ Word/Excel gốc (word/charts/chart*.xml)
+      if (/charts\/chart\d+\.xml$/i.test(target) || String(rel.type || '').toLowerCase().includes('/chart')) {
+        const xmlStr = await entry.async('string');
+        const chartObj = parseWordChartXmlToSvgDataUrl(xmlStr);
+        mediaCache[target] = chartObj;
+        return chartObj;
+      }
+      // 2. Hình ảnh nhúng (word/media/image*.png|jpg|webp|gif|bmp|svg)
+      const mime = mimeFromExt(target);
+      if (!mime) {
+        mediaCache[target] = null;
+        return null;
+      }
+      if (mime === 'image/svg+xml') {
+        const svgStr = await entry.async('string');
+        const imgObj = {
+          src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgStr),
+          alt: 'Biểu đồ / Hình minh họa Địa lí',
+          caption: ''
+        };
+        mediaCache[target] = imgObj;
+        return imgObj;
+      }
+      const b64 = await entry.async('base64');
+      const rawUrl = `data:${mime};base64,${b64}`;
+      const optUrl = await optimizeImageDataUrl(rawUrl, mime);
+      const imgObj = {
+        src: optUrl,
+        alt: 'Biểu đồ / Hình minh họa Địa lí',
+        caption: ''
+      };
+      mediaCache[target] = imgObj;
+      return imgObj;
+    } catch (_) {
+      mediaCache[target] = null;
+      return null;
+    }
+  }
+
+  async function extractImagesFromNode(node, zip, relsMap, mediaCache) {
+    const found = [];
+    const seenTargets = new Set();
+
+    const walk = async (el) => {
+      if (!el || el.nodeType !== 1) return;
+      const tag = localTag(el);
+
+      // Tránh lấy trùng lặp trong <mc:AlternateContent>: ưu tiên Choice, chỉ dùng Fallback khi Choice không có hình/biểu đồ
+      if (tag === 'alternatecontent') {
+        const choice = directChildrenByLocal(el, 'choice')[0];
+        const beforeCount = found.length;
+        if (choice) await walk(choice);
+        if (found.length === beforeCount) {
+          const fallback = directChildrenByLocal(el, 'fallback')[0];
+          if (fallback) await walk(fallback);
+        }
+        return;
+      }
+
+      if (tag === 'chart') {
+        const rId = getAttrAny(el, ['r:id', 'id']);
+        if (rId && relsMap[rId] && !seenTargets.has(relsMap[rId].target)) {
+          const item = await resolveMediaByRelId(rId, zip, relsMap, mediaCache);
+          if (item) {
+            seenTargets.add(relsMap[rId].target);
+            found.push(Object.assign({}, item));
+          }
+        }
+        return;
+      }
+
+      if (tag === 'blip' || tag === 'imagedata') {
+        const rId = getAttrAny(el, ['r:embed', 'embed', 'r:id', 'id', 'r:link']);
+        if (rId && relsMap[rId] && !seenTargets.has(relsMap[rId].target)) {
+          const item = await resolveMediaByRelId(rId, zip, relsMap, mediaCache);
+          if (item) {
+            seenTargets.add(relsMap[rId].target);
+            found.push(Object.assign({}, item));
+          }
+        }
+        return;
+      }
+
+      for (let i = 0; i < el.childNodes.length; i++) {
+        const ch = el.childNodes[i];
+        if (ch.nodeType === 1) await walk(ch);
+      }
+    };
+
+    await walk(node);
+    return found;
+  }
+
+  async function parseParagraphNode(p, zip, relsMap, mediaCache) {
+    const pPr = directChildrenByLocal(p, 'pPr')[0] || null;
+    let style = '';
+    let ilvl = -1;
+    let align = '';
+    if (pPr) {
+      const pStyle = getFirstByLocal(pPr, 'pStyle');
+      if (pStyle) style = pStyle.getAttribute('w:val') || pStyle.getAttribute('val') || '';
+      const ilvlNode = getFirstByLocal(pPr, 'ilvl');
+      if (ilvlNode) ilvl = parseInt(ilvlNode.getAttribute('w:val') || ilvlNode.getAttribute('val') || '0', 10);
+      const jcNode = getFirstByLocal(pPr, 'jc');
+      if (jcNode) align = (jcNode.getAttribute('w:val') || jcNode.getAttribute('val') || '').toLowerCase();
+    }
+
+    const runs = [];
+    let fullText = '';
+    let boldChars = 0;
+    let totalNonSpace = 0;
+    let hasUnderline = false;
+
+    const rNodes = getAllByLocal(p, 'r');
+    rNodes.forEach((r) => {
+      // Bỏ qua text bên trong <mc:Fallback> nếu đã có <mc:Choice> hoặc văn bản rác trong đồ họa
+      let parentCheck = r.parentNode;
+      while (parentCheck && parentCheck !== p) {
+        const pt = localTag(parentCheck);
+        if (pt === 'fallback' || pt === 'txbxcontent') return;
+        parentCheck = parentCheck.parentNode;
+      }
+      const rPr = getFirstByLocal(r, 'rPr');
+      const bold = hasBoldPr(rPr);
+      const underline = hasUnderlinePr(rPr);
+      let rText = '';
+      Array.from(r.childNodes).forEach((ch) => {
+        const ln = localTag(ch);
+        if (ln === 't') rText += ch.textContent || '';
+        else if (ln === 'tab') rText += '\t';
+        else if (ln === 'br' || ln === 'cr') rText += '\n';
+      });
+      if (!rText) return;
+      const start = fullText.length;
+      fullText += rText;
+      const end = fullText.length;
+      const trimmedLen = rText.replace(/\s+/g, '').length;
+      totalNonSpace += trimmedLen;
+      if (bold) boldChars += trimmedLen;
+      if (underline && trimmedLen > 0) hasUnderline = true;
+      runs.push({ text: rText, start, end, bold, underline });
+    });
+
+    const images = await extractImagesFromNode(p, zip, relsMap, mediaCache);
+    const cleanText = fullText.replace(/\u00A0/g, ' ').trim();
+    if (!cleanText && !images.length) return null;
+
+    return {
+      kind: cleanText ? 'paragraph' : 'image',
+      text: cleanText,
+      rawText: fullText,
+      style,
+      ilvl,
+      align,
+      runs,
+      hasUnderline,
+      isAllBold: totalNonSpace > 0 && boldChars / totalNonSpace >= 0.72,
+      images
+    };
+  }
+
+  async function parseTableBlock(tbl, zip, relsMap, mediaCache) {
+    const trNodes = directChildrenByLocal(tbl, 'tr');
+    if (!trNodes.length) return null;
+
+    const rawRows = [];
+    const activeVMerge = []; // theo chỉ số cột logic -> cell gốc đang gộp dọc
+    const allCellParas = [];
+    const allImages = [];
+
+    for (let rIdx = 0; rIdx < trNodes.length; rIdx++) {
+      const tr = trNodes[rIdx];
+      const tcNodes = directChildrenByLocal(tr, 'tc');
+      const rowCells = [];
+      let colCursor = 0;
+
+      for (let cIdx = 0; cIdx < tcNodes.length; cIdx++) {
+        const tc = tcNodes[cIdx];
+        const tcPr = directChildrenByLocal(tc, 'tcPr')[0] || null;
+        let colspan = 1;
+        let vMergeState = 'none'; // 'none' | 'restart' | 'continue'
+        if (tcPr) {
+          const gs = getFirstByLocal(tcPr, 'gridSpan');
+          if (gs) colspan = Math.max(1, parseInt(gs.getAttribute('w:val') || gs.getAttribute('val') || '1', 10));
+          const vm = getFirstByLocal(tcPr, 'vMerge');
+          if (vm) {
+            const vVal = (vm.getAttribute('w:val') || vm.getAttribute('val') || '').toLowerCase();
+            vMergeState = vVal === 'restart' ? 'restart' : 'continue';
+          }
+        }
+
+        // Thu thập tất cả đoạn văn và hình/biểu đồ trong ô
+        const cellPs = directChildrenByLocal(tc, 'p');
+        const parsedCellPs = [];
+        const cellImages = [];
+        for (let pi = 0; pi < cellPs.length; pi++) {
+          const parsedP = await parseParagraphNode(cellPs[pi], zip, relsMap, mediaCache);
+          if (parsedP) {
+            parsedCellPs.push(parsedP);
+            if (parsedP.images && parsedP.images.length) {
+              cellImages.push(...parsedP.images);
+            }
+          }
+        }
+        const cellText = parsedCellPs.map((x) => x.text).filter(Boolean).join('\n').trim();
+        const isBold = parsedCellPs.length > 0 && parsedCellPs.every((x) => !x.text || x.isAllBold);
+        const align = (parsedCellPs.find((x) => x.align) || {}).align || '';
+
+        if (vMergeState === 'continue' && activeVMerge[colCursor]) {
+          activeVMerge[colCursor].rowspan = (activeVMerge[colCursor].rowspan || 1) + 1;
+          if (cellText && !activeVMerge[colCursor].text) {
+            activeVMerge[colCursor].text = cellText;
+          }
+          colCursor += colspan;
+          continue;
+        }
+
+        const cellObj = {
+          text: cellText,
+          colspan,
+          rowspan: 1,
+          bold: isBold,
+          align
+        };
+        if (cellImages.length) {
+          cellImages.forEach((im) => {
+            if (!im.caption && cellText && cellText.length <= 120) im.caption = cellText;
+            allImages.push(im);
+          });
+        }
+        if (parsedCellPs.length) allCellParas.push(...parsedCellPs);
+
+        rowCells.push(cellObj);
+        for (let k = 0; k < colspan; k++) {
+          activeVMerge[colCursor + k] = vMergeState === 'restart' ? cellObj : null;
+        }
+        colCursor += colspan;
+      }
+
+      if (rowCells.length) rawRows.push(rowCells);
+    }
+
+    // 1. Kiểm tra nếu là BẢNG DÀN TRANG ĐÁP ÁN (VD: bảng 2x2 hoặc 1x4 chứa A. B. C. D. hoặc a) b) c) d))
+    const textParas = allCellParas.filter((p) => p.text);
+    const optHits = textParas.filter((p) => /^(\*?\s*[A-Da-d])\s*[\.\)]\s+/.test(p.text)).length;
+    if (!allImages.length && textParas.length >= 2 && optHits >= 2 && optHits >= textParas.length * 0.75) {
+      return { kind: 'option_table', paragraphs: textParas };
+    }
+
+    // 2. Kiểm tra nếu là BẢNG KHUNG CHỨA BIỂU ĐỒ / HÌNH ẢNH (không phải bảng số liệu nhiều hàng)
+    const nonEmptyTextCells = rawRows.flat().filter((c) => c.text).length;
+    const numericCells = rawRows.flat().filter((c) => /\d/.test(c.text) && /^[\d\s.,%+\-–()]+$/.test(c.text)).length;
+    if (allImages.length > 0 && rawRows.length <= 2 && numericCells < 3 && nonEmptyTextCells <= allImages.length * 2) {
+      return { kind: 'image', text: '', images: allImages };
+    }
+
+    if (!rawRows.length) return null;
+
+    // 3. Bảng số liệu chuẩn Địa lí (tự nhận diện 1 hay 2 hàng tiêu đề nếu hàng đầu có gộp cột/gộp dòng)
+    const firstRowHasMerge = rawRows.length > 1 && rawRows[0].some((c) => c.colspan > 1 || c.rowspan > 1);
+    const headerRows = firstRowHasMerge ? 2 : 1;
+
+    return {
+      kind: 'table',
+      text: '',
+      table: {
+        caption: '',
+        note: '',
+        headerRows,
+        rows: rawRows
+      },
+      images: allImages
+    };
+  }
+
   /**
-   * Đọc file .docx -> danh sách đoạn văn kèm metadata (bold, underline, style, list level)
+   * Đọc file .docx theo đúng thứ tự tài liệu -> danh sách khối: đoạn văn, bảng số liệu (<w:tbl>) và hình/biểu đồ (<w:drawing>, <c:chart>)
    */
   async function readDocxFile(file) {
     if (typeof window.JSZip === 'undefined') {
@@ -64,65 +984,38 @@ window.DocxParser = (function () {
     const xmlStr = await docEntry.async('string');
     const parser = new DOMParser();
     const xml = parser.parseFromString(xmlStr, 'application/xml');
+    const relsMap = await loadDocxRels(zip);
+    const mediaCache = {};
 
-    const pNodes = getAllByLocal(xml, 'p');
-    const paragraphs = [];
+    const body = getFirstByLocal(xml, 'body') || xml.documentElement;
+    const blocks = [];
 
-    pNodes.forEach((p) => {
-      const pPr = getFirstByLocal(p, 'pPr');
-      let style = '';
-      let ilvl = -1;
-      if (pPr) {
-        const pStyle = getFirstByLocal(pPr, 'pStyle');
-        if (pStyle) style = pStyle.getAttribute('w:val') || pStyle.getAttribute('val') || '';
-        const ilvlNode = getFirstByLocal(pPr, 'ilvl');
-        if (ilvlNode) ilvl = parseInt(ilvlNode.getAttribute('w:val') || ilvlNode.getAttribute('val') || '0', 10);
+    const walkBodyChildren = async (container) => {
+      if (!container || !container.childNodes) return;
+      for (let i = 0; i < container.childNodes.length; i++) {
+        const node = container.childNodes[i];
+        if (node.nodeType !== 1) continue;
+        const tag = localTag(node);
+        if (tag === 'p') {
+          const pBlock = await parseParagraphNode(node, zip, relsMap, mediaCache);
+          if (pBlock) blocks.push(pBlock);
+        } else if (tag === 'tbl') {
+          const tblBlock = await parseTableBlock(node, zip, relsMap, mediaCache);
+          if (!tblBlock) continue;
+          if (tblBlock.kind === 'option_table') {
+            blocks.push(...tblBlock.paragraphs);
+          } else {
+            blocks.push(tblBlock);
+          }
+        } else if (tag === 'sdt') {
+          const sdtContent = directChildrenByLocal(node, 'sdtcontent')[0];
+          if (sdtContent) await walkBodyChildren(sdtContent);
+        }
       }
+    };
 
-      const runs = [];
-      let fullText = '';
-      let boldChars = 0;
-      let totalNonSpace = 0;
-      let hasUnderline = false;
-
-      const rNodes = getAllByLocal(p, 'r');
-      rNodes.forEach((r) => {
-        const rPr = getFirstByLocal(r, 'rPr');
-        const bold = hasBoldPr(rPr);
-        const underline = hasUnderlinePr(rPr);
-        let rText = '';
-        Array.from(r.childNodes).forEach((ch) => {
-          const ln = ch.localName || ch.nodeName.replace(/^w:/, '');
-          if (ln === 't') rText += ch.textContent || '';
-          else if (ln === 'tab') rText += '\t';
-          else if (ln === 'br') rText += '\n';
-        });
-        if (!rText) return;
-        const start = fullText.length;
-        fullText += rText;
-        const end = fullText.length;
-        const trimmedLen = rText.replace(/\s+/g, '').length;
-        totalNonSpace += trimmedLen;
-        if (bold) boldChars += trimmedLen;
-        if (underline && trimmedLen > 0) hasUnderline = true;
-        runs.push({ text: rText, start, end, bold, underline });
-      });
-
-      const cleanText = fullText.replace(/\u00A0/g, ' ').trim();
-      if (!cleanText) return;
-
-      paragraphs.push({
-        text: cleanText,
-        rawText: fullText,
-        style,
-        ilvl,
-        runs,
-        hasUnderline,
-        isAllBold: totalNonSpace > 0 && boldChars / totalNonSpace >= 0.72
-      });
-    });
-
-    return paragraphs;
+    await walkBodyChildren(body);
+    return blocks;
   }
 
   /**
@@ -197,12 +1090,15 @@ window.DocxParser = (function () {
 
     const work = [...paragraphs];
     if (!title && work.length) {
-      title = work[0].text.replace(/^(BÀI\s+\d+[:.\s-]*)/i, '').trim() || work[0].text;
-      if (work.length > 1) work.shift();
+      const firstTextIdx = work.findIndex((x) => x && x.text && x.kind !== 'table' && x.kind !== 'image');
+      if (firstTextIdx >= 0) {
+        title = work[firstTextIdx].text.replace(/^(BÀI\s+\d+[:.\s-]*)/i, '').trim() || work[firstTextIdx].text;
+        if (work.length > 1) work.splice(firstTextIdx, 1);
+      }
     }
     if (!title) title = 'Bài giảng Lý thuyết Địa lí ' + grade;
 
-    const hasRomanHeadings = work.some((p) => /^[IVX]+\.\s+/.test(p.text) || /^(PHẦN|CHƯƠNG)\s+[IVX0-9]+/i.test(p.text));
+    const hasRomanHeadings = work.some((p) => p && p.text && (/^[IVX]+\.\s+/.test(p.text) || /^(PHẦN|CHƯƠNG)\s+[IVX0-9]+/i.test(p.text)));
 
     const sections = [];
     let curSec = null;
@@ -210,12 +1106,26 @@ window.DocxParser = (function () {
     const keywordSet = new Set();
 
     const ensureSec = (heading) => {
-      curSec = { heading: heading || '1. Nội dung trọng tâm', subgroups: [], bullets: [] };
+      curSec = { heading: heading || '1. Nội dung trọng tâm', subgroups: [], bullets: [], tables: [], images: [] };
       sections.push(curSec);
       curSub = null;
     };
 
     work.forEach((p) => {
+      if (!p) return;
+      if (p.kind === 'table' && p.table) {
+        if (!curSec) ensureSec('I. Kiến thức trọng tâm');
+        curSec.tables.push(p.table);
+        if (p.images && p.images.length) curSec.images.push(...p.images);
+        return;
+      }
+      if (p.kind === 'image' || (!p.text && p.images && p.images.length)) {
+        if (!curSec) ensureSec('I. Kiến thức trọng tâm');
+        if (p.images && p.images.length) curSec.images.push(...p.images);
+        return;
+      }
+      if (!p.text) return;
+
       (p.runs || []).forEach((r) => {
         const cleaned = r.text.trim().replace(/^[-+•*:,;.\s]+|[:,;.\s]+$/g, '');
         if ((r.bold || r.underline) && cleaned.length >= 3 && cleaned.length <= 36 && !/^(I+|V|X|\d+|[a-d])[\.\)]?$/i.test(cleaned)) {
@@ -245,6 +1155,10 @@ window.DocxParser = (function () {
         } else {
           curSec.bullets.push(cleanLine);
         }
+      }
+      if (p.images && p.images.length) {
+        if (!curSec) ensureSec('I. Kiến thức trọng tâm');
+        curSec.images.push(...p.images);
       }
     });
 
@@ -316,6 +1230,130 @@ window.DocxParser = (function () {
   }
 
   // ==================== 2. PHÂN TÍCH ĐỀ THI 3 PHẦN (18 - 4 - 6) TỪ WORD ====================
+  function isSourceOrUnitLine(text) {
+    const t = String(text || '').trim();
+    return /^\(?\s*(?:Nguồn|Theo|Đơn\s*vị|Ghi\s*chú|Chú\s*thích)\s*[:]/i.test(t);
+  }
+
+  function isSharedMediaLeadIn(text) {
+    const norm = stripAccents(text);
+    if (!norm) return false;
+    const hasMediaWord = /(bang so lieu|bang thong ke|bieu do|luoc do|hinh ve|so do|hinh\s*\d)/.test(norm);
+    const hasRefWord = /(dua vao|can cu vao|tra loi|dung cho|su dung|cho bang|cho bieu do|quan sat)/.test(norm);
+    return hasMediaWord && hasRefWord;
+  }
+
+  function extractTargetQuestionNums(text) {
+    const norm = stripAccents(text);
+    const nums = new Set();
+    const rangeM = norm.match(/cau\s*(\d+)\s*(?:den|toi|\-|–|~)\s*(?:cau\s*)?(\d+)/);
+    if (rangeM) {
+      const a = parseInt(rangeM[1], 10);
+      const b = parseInt(rangeM[2], 10);
+      if (a > 0 && b >= a && b - a <= 10) {
+        for (let i = a; i <= b; i++) nums.add(i);
+      }
+    }
+    const listM = norm.match(/(?:cac\s*)?cau\s*([0-9,\sva&]+)/);
+    if (listM && !nums.size) {
+      (listM[1].match(/\d+/g) || []).forEach((n) => {
+        const v = parseInt(n, 10);
+        if (v > 0 && v <= 120) nums.add(v);
+      });
+    }
+    return Array.from(nums);
+  }
+
+  function cloneMediaPayload(src) {
+    if (!src) return { tables: [], images: [], mediaBlocks: [] };
+    return {
+      tables: (src.tables || []).map((tb) => JSON.parse(JSON.stringify(tb))),
+      images: (src.images || []).map((im) => Object.assign({}, im)),
+      mediaBlocks: (src.mediaBlocks || []).map((mb) => JSON.parse(JSON.stringify(mb)))
+    };
+  }
+
+  function pushMediaToTarget(target, block) {
+    if (!target || !block) return;
+    if (!target.tables) target.tables = [];
+    if (!target.images) target.images = [];
+    if (!target.mediaBlocks) target.mediaBlocks = [];
+    if (block.kind === 'table' && block.table) {
+      const tblCopy = JSON.parse(JSON.stringify(block.table));
+      target.tables.push(tblCopy);
+      target.mediaBlocks.push({ type: 'table', table: tblCopy });
+      if (block.images && block.images.length) {
+        block.images.forEach((im) => {
+          const imCopy = Object.assign({}, im);
+          target.images.push(imCopy);
+          target.mediaBlocks.push({ type: 'image', image: imCopy });
+        });
+      }
+      target.hasMedia = true;
+    } else if (block.images && block.images.length) {
+      block.images.forEach((im) => {
+        const imCopy = Object.assign({}, im);
+        target.images.push(imCopy);
+        target.mediaBlocks.push({ type: 'image', image: imCopy });
+      });
+      target.hasMedia = true;
+    }
+  }
+
+  function attachNoteToLastMedia(target, noteText) {
+    if (!target || !target.mediaBlocks || !target.mediaBlocks.length) return false;
+    const last = target.mediaBlocks[target.mediaBlocks.length - 1];
+    if (last.type === 'table' && last.table) {
+      last.table.note = last.table.note ? `${last.table.note} · ${noteText}` : noteText;
+      if (target.tables && target.tables.length) {
+        target.tables[target.tables.length - 1].note = last.table.note;
+      }
+      return true;
+    }
+    if (last.type === 'image' && last.image) {
+      last.image.caption = last.image.caption ? `${last.image.caption} ${noteText}` : noteText;
+      if (target.images && target.images.length) {
+        target.images[target.images.length - 1].caption = last.image.caption;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function applyPendingSharedToQuestion(qObj, pendingShared, qNum) {
+    if (!pendingShared || (!pendingShared.tables.length && !pendingShared.images.length)) return pendingShared;
+    const targets = pendingShared.targetNums || [];
+    const applies = targets.length ? targets.includes(qNum) : pendingShared.usedCount === 0;
+    if (!applies) {
+      if (targets.length && qNum > Math.max(...targets)) return null;
+      return pendingShared;
+    }
+    const cloned = cloneMediaPayload(pendingShared);
+    qObj.tables = [...cloned.tables, ...(qObj.tables || [])];
+    qObj.images = [...cloned.images, ...(qObj.images || [])];
+    qObj.mediaBlocks = [...cloned.mediaBlocks, ...(qObj.mediaBlocks || [])];
+    qObj.hasMedia = qObj.mediaBlocks.length > 0;
+    if (pendingShared.intro && !qObj.stem) {
+      qObj.stem = pendingShared.intro;
+    } else if (pendingShared.intro && qObj.stem && !stripAccents(qObj.stem).includes('bang') && !stripAccents(qObj.stem).includes('bieu do')) {
+      qObj.stemAfter = qObj.stemAfter ? `${qObj.stem} ${qObj.stemAfter}` : qObj.stem;
+      qObj.stem = pendingShared.intro;
+    }
+    pendingShared.usedCount = (pendingShared.usedCount || 0) + 1;
+    if (!targets.length) return null;
+    if (pendingShared.usedCount >= targets.length) return null;
+    return pendingShared;
+  }
+
+  function buildMediaFields(cur) {
+    const out = {};
+    if (cur.tables && cur.tables.length) out.tables = cur.tables;
+    if (cur.images && cur.images.length) out.images = cur.images;
+    if (cur.mediaBlocks && cur.mediaBlocks.length) out.mediaBlocks = cur.mediaBlocks;
+    if (cur.stemAfter && cur.stemAfter.trim()) out.stemAfter = cur.stemAfter.trim();
+    return out;
+  }
+
   function parseExamFromParagraphs(paragraphs, options = {}) {
     const title = options.title || 'Đề kiểm tra Địa lí chuẩn 3 phần (18 – 4 – 6)';
     const grade = String(options.grade || '12');
@@ -326,13 +1364,15 @@ window.DocxParser = (function () {
     const part3 = [];
 
     let curQ = null;
+    let pendingShared = null;
 
     function flushQuestion() {
       if (!curQ) return;
+      const mediaFields = buildMediaFields(curQ);
       if (curQ.part === 1) {
         if (curQ.options.length >= 2) {
           if (curQ.answer < 0) curQ.answer = 0; // fallback nếu chưa gạch chân
-          part1.push({
+          part1.push(Object.assign({
             id: `up-p1-${part1.length + 1}`,
             grade,
             topic: title,
@@ -342,23 +1382,23 @@ window.DocxParser = (function () {
             answer: curQ.answer,
             hasDetectedUnderline: curQ.hasDetectedUnderline,
             explanation: `Đáp án đúng được nhận diện từ gạch chân trong file Word: ${['A', 'B', 'C', 'D'][curQ.answer]}.`
-          });
+          }, mediaFields));
         }
       } else if (curQ.part === 2) {
         if (curQ.statements.length >= 1) {
-          part2.push({
+          part2.push(Object.assign({
             id: `up-p2-${part2.length + 1}`,
             grade,
             topic: title,
             title: curQ.stem.trim(),
             context: curQ.context.trim(),
             statements: curQ.statements.slice(0, 4)
-          });
+          }, mediaFields));
         }
       } else if (curQ.part === 3) {
         const cleanAns = String(curQ.shortAnswer || '').trim().slice(0, 4);
         const numParsed = parseFloat(cleanAns.replace(',', '.'));
-        part3.push({
+        part3.push(Object.assign({
           id: `up-p3-${part3.length + 1}`,
           grade,
           category: 'Đề giáo viên',
@@ -371,28 +1411,63 @@ window.DocxParser = (function () {
           acceptedText: cleanAns ? [cleanAns, cleanAns.replace(',', '.'), cleanAns.replace('.', ',')] : [],
           displayAnswer: cleanAns || '(Chưa ghi đáp án)',
           steps: [`Đáp án chuẩn trong file Word: ${cleanAns || 'Chưa thiết lập'} (chấp nhận cả dấu phẩy và dấu chấm, tối đa 4 kí tự).`]
-        });
+        }, mediaFields));
       }
       curQ = null;
     }
 
-    paragraphs.forEach((p) => {
-      const t = p.text;
+    const isCurQCompleted = () => {
+      if (!curQ) return true;
+      if (curQ.part === 1) return curQ.options.filter(Boolean).length >= 2;
+      if (curQ.part === 2) return curQ.statements.length >= 2;
+      if (curQ.part === 3) return Boolean(curQ.shortAnswer);
+      return false;
+    };
+
+    (paragraphs || []).forEach((p) => {
+      if (!p) return;
+
+      // 1. Khối Bảng số liệu (<w:tbl>) hoặc Khối Biểu đồ / Hình ảnh độc lập
+      if (p.kind === 'table' || p.kind === 'image') {
+        if (curQ && !isCurQCompleted()) {
+          pushMediaToTarget(curQ, p);
+        } else {
+          if (curQ && isCurQCompleted()) flushQuestion();
+          if (!pendingShared) pendingShared = { intro: '', tables: [], images: [], mediaBlocks: [], targetNums: [], usedCount: 0 };
+          pushMediaToTarget(pendingShared, p);
+        }
+        return;
+      }
+
+      const t = (p.text || '').trim();
+      if (!t) {
+        if (p.images && p.images.length) {
+          if (curQ && !isCurQCompleted()) pushMediaToTarget(curQ, p);
+          else {
+            if (!pendingShared) pendingShared = { intro: '', tables: [], images: [], mediaBlocks: [], targetNums: [], usedCount: 0 };
+            pushMediaToTarget(pendingShared, p);
+          }
+        }
+        return;
+      }
       const norm = stripAccents(t);
 
       // Phát hiện chuyển phần
       if (/^phan\s*(i|1)\b/.test(norm) || (norm.includes('phan') && norm.includes('nhieu phuong an'))) {
         flushQuestion();
+        pendingShared = null;
         currentPart = 1;
         return;
       }
       if (/^phan\s*(ii|2)\b/.test(norm) || (norm.includes('phan') && norm.includes('dung') && norm.includes('sai'))) {
         flushQuestion();
+        pendingShared = null;
         currentPart = 2;
         return;
       }
       if (/^phan\s*(iii|3)\b/.test(norm) || (norm.includes('phan') && norm.includes('tra loi ngan'))) {
         flushQuestion();
+        pendingShared = null;
         currentPart = 3;
         return;
       }
@@ -401,17 +1476,27 @@ window.DocxParser = (function () {
       const qMatch = t.match(/^(?:Câu|Cau)\s*(\d+)\s*[:.\-–]?\s*(.*)$/i);
       if (qMatch) {
         flushQuestion();
+        const qNum = parseInt(qMatch[1], 10);
         curQ = {
           part: currentPart,
-          num: parseInt(qMatch[1], 10),
+          num: qNum,
           stem: qMatch[2] || '',
+          stemAfter: '',
           context: '',
           options: [],
           answer: -1,
           hasDetectedUnderline: false,
           statements: [],
-          shortAnswer: ''
+          shortAnswer: '',
+          tables: [],
+          images: [],
+          mediaBlocks: [],
+          hasMedia: false
         };
+        pendingShared = applyPendingSharedToQuestion(curQ, pendingShared, qNum);
+        if (p.images && p.images.length) {
+          pushMediaToTarget(curQ, p);
+        }
         // Kiểm tra trường hợp đáp án Phần 3 viết ngay cuối dòng Câu hỏi
         if (currentPart === 3) {
           const inlineAns = curQ.stem.match(/(?:Đáp\s*án|Đáp\s*số|Dap\s*an|DA)\s*[:=]\s*([^\s;]+)/i);
@@ -423,7 +1508,31 @@ window.DocxParser = (function () {
         return;
       }
 
-      if (!curQ) return;
+      // Phát hiện lời dẫn dùng chung cho bảng số liệu / biểu đồ nằm trước câu hỏi
+      if ((!curQ || isCurQCompleted()) && isSharedMediaLeadIn(t)) {
+        if (curQ) flushQuestion();
+        pendingShared = {
+          intro: t,
+          tables: [],
+          images: [],
+          mediaBlocks: [],
+          targetNums: extractTargetQuestionNums(t),
+          usedCount: 0
+        };
+        if (p.images && p.images.length) pushMediaToTarget(pendingShared, p);
+        return;
+      }
+
+      if (!curQ) {
+        if (pendingShared) {
+          if (isSourceOrUnitLine(t) && attachNoteToLastMedia(pendingShared, t)) return;
+          if (!pendingShared.tables.length && !pendingShared.images.length) {
+            pendingShared.intro += (pendingShared.intro ? ' ' : '') + t;
+          }
+          if (p.images && p.images.length) pushMediaToTarget(pendingShared, p);
+        }
+        return;
+      }
 
       // Xử lý nội dung bên trong từng phần
       if (curQ.part === 1) {
@@ -437,7 +1546,13 @@ window.DocxParser = (function () {
             }
           });
         } else if (!curQ.options.length) {
-          curQ.stem += (curQ.stem ? ' ' : '') + t;
+          if (curQ.hasMedia && isSourceOrUnitLine(t) && attachNoteToLastMedia(curQ, t)) {
+            // Đã gắn dòng (Nguồn: ...) vào bảng/biểu đồ
+          } else if (curQ.hasMedia) {
+            curQ.stemAfter += (curQ.stemAfter ? ' ' : '') + t;
+          } else {
+            curQ.stem += (curQ.stem ? ' ' : '') + t;
+          }
         }
       } else if (curQ.part === 2) {
         const stMatch = t.match(/^([a-dA-D])\s*[\)\.]\s*(.+)$/);
@@ -454,17 +1569,35 @@ window.DocxParser = (function () {
               : 'Sai (không gạch chân trong file đề Word).'
           });
         } else if (!curQ.statements.length) {
-          curQ.context += (curQ.context ? '\n' : '') + t;
+          if (curQ.hasMedia && isSourceOrUnitLine(t) && attachNoteToLastMedia(curQ, t)) {
+            // Đã gắn nguồn vào bảng/biểu đồ
+          } else if (curQ.hasMedia) {
+            curQ.stemAfter += (curQ.stemAfter ? '\n' : '') + t;
+          } else {
+            curQ.context += (curQ.context ? '\n' : '') + t;
+          }
         }
       } else if (curQ.part === 3) {
         const ansMatch = t.match(/(?:Đáp\s*án|Đáp\s*số|Dap\s*an|Dap\s*so|DA)\s*[:=]\s*([^\s;]+)/i);
         if (ansMatch) {
           curQ.shortAnswer = ansMatch[1].trim();
           const remain = t.replace(ansMatch[0], '').trim();
-          if (remain) curQ.stem += (curQ.stem ? ' ' : '') + remain;
+          if (remain) {
+            if (curQ.hasMedia) curQ.stemAfter += (curQ.stemAfter ? ' ' : '') + remain;
+            else curQ.stem += (curQ.stem ? ' ' : '') + remain;
+          }
+        } else if (curQ.hasMedia && isSourceOrUnitLine(t) && attachNoteToLastMedia(curQ, t)) {
+          // Đã gắn nguồn vào bảng/biểu đồ
+        } else if (curQ.hasMedia) {
+          curQ.stemAfter += (curQ.stemAfter ? ' ' : '') + t;
         } else {
           curQ.stem += (curQ.stem ? ' ' : '') + t;
         }
+      }
+
+      // Nếu đoạn văn này vừa có chữ vừa có hình/biểu đồ đính kèm
+      if (p.images && p.images.length) {
+        pushMediaToTarget(curQ, p);
       }
     });
 
@@ -655,19 +1788,75 @@ window.DocxParser = (function () {
 
   // ==================== 4. PARSER NGÂN HÀNG CÂU HỎI RIÊNG TỪNG DẠNG & MA TRẬN ĐỀ ====================
   function paragraphsFromPlainText(rawText) {
-    return String(rawText || '')
+    const rawLines = String(rawText || '')
       .split(/\r?\n/)
-      .map((line) => line.replace(/\u00A0/g, ' ').trim())
-      .filter(Boolean)
-      .map((t) => ({
-        text: t,
-        rawText: t,
+      .map((line) => line.replace(/\u00A0/g, ' ').replace(/\s+$/, ''));
+    const blocks = [];
+    let i = 0;
+
+    const isPipeRow = (l) => {
+      const s = l.trim();
+      return s.includes('|') && s.split('|').filter((x) => x.trim() !== '').length >= 2;
+    };
+    const isTabRow = (l) => l.includes('\t') && l.split('\t').map((x) => x.trim()).filter(Boolean).length >= 2 && !/^\*?[A-D][\.\)]/.test(l.trim());
+
+    while (i < rawLines.length) {
+      const line = rawLines[i];
+      const trimmed = line.trim();
+      if (!trimmed) {
+        i++;
+        continue;
+      }
+      // Nhận diện bảng dán dạng Tab (\t) hoặc Markdown (|) gồm từ 2 dòng liên tiếp trở lên
+      if (isTabRow(line) || isPipeRow(line)) {
+        const usePipe = isPipeRow(line) && !isTabRow(line);
+        const tblLines = [];
+        let j = i;
+        while (j < rawLines.length && rawLines[j].trim() && (usePipe ? isPipeRow(rawLines[j]) : isTabRow(rawLines[j]))) {
+          tblLines.push(rawLines[j]);
+          j++;
+        }
+        if (tblLines.length >= 2) {
+          const rows = tblLines
+            .filter((l) => !usePipe || !/^[\|\s\-:]+$/.test(l.trim()))
+            .map((l, rIdx) => {
+              const cells = usePipe
+                ? l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|')
+                : l.split('\t');
+              return cells.map((c) => ({
+                text: c.trim(),
+                colspan: 1,
+                rowspan: 1,
+                bold: rIdx === 0,
+                align: ''
+              }));
+            });
+          if (rows.length >= 2) {
+            blocks.push({
+              kind: 'table',
+              text: '',
+              table: { caption: '', note: '', headerRows: 1, rows },
+              images: []
+            });
+            i = j;
+            continue;
+          }
+        }
+      }
+      blocks.push({
+        kind: 'paragraph',
+        text: trimmed,
+        rawText: trimmed,
         style: '',
         ilvl: -1,
-        runs: [{ text: t, start: 0, end: t.length, bold: false, underline: false }],
+        runs: [{ text: trimmed, start: 0, end: trimmed.length, bold: false, underline: false }],
         hasUnderline: false,
-        isAllBold: false
-      }));
+        isAllBold: false,
+        images: []
+      });
+      i++;
+    }
+    return blocks;
   }
 
   function detectLevelTag(text, fallback = 'Thông hiểu') {
@@ -689,36 +1878,62 @@ window.DocxParser = (function () {
     const batchId = meta.batchId || 'bmcq-' + Date.now();
     const items = [];
     let cur = null;
+    let pendingShared = null;
 
     const flush = () => {
       if (!cur) return;
-      if (cur.stem && cur.options.filter(Boolean).length >= 2) {
+      if ((cur.stem || cur.hasMedia) && cur.options.filter(Boolean).length >= 2) {
         while (cur.options.length < 4) cur.options.push('(Đang cập nhật)');
-        items.push({
+        items.push(Object.assign({
           id: `${batchId}-${items.length + 1}`,
           batchId,
           grade,
           topic,
           level: cur.level || defaultLevel,
-          stem: cur.stem.trim(),
+          stem: (cur.stem || 'Quan sát bảng số liệu / biểu đồ dưới đây và trả lời câu hỏi:').trim(),
           options: cur.options.slice(0, 4).map((o) => String(o || '').trim()),
           answer: cur.answer >= 0 && cur.answer <= 3 ? cur.answer : 0,
           explanation: cur.explanation || 'Đáp án chuẩn theo bộ câu hỏi giáo viên tải lên.',
           source: 'teacher_bank'
-        });
+        }, buildMediaFields(cur)));
       }
       cur = null;
     };
 
     (paragraphs || []).forEach((p) => {
+      if (!p) return;
+      if (p.kind === 'table' || p.kind === 'image') {
+        if (cur && cur.options.filter(Boolean).length < 2) {
+          pushMediaToTarget(cur, p);
+        } else {
+          if (cur && cur.options.filter(Boolean).length >= 2) flush();
+          if (!pendingShared) pendingShared = { intro: '', tables: [], images: [], mediaBlocks: [], targetNums: [], usedCount: 0 };
+          pushMediaToTarget(pendingShared, p);
+        }
+        return;
+      }
+
       const t = (p.text || '').trim();
-      if (!t) return;
+      if (!t) {
+        if (p.images && p.images.length) {
+          if (cur && cur.options.filter(Boolean).length < 2) pushMediaToTarget(cur, p);
+          else {
+            if (!pendingShared) pendingShared = { intro: '', tables: [], images: [], mediaBlocks: [], targetNums: [], usedCount: 0 };
+            pushMediaToTarget(pendingShared, p);
+          }
+        }
+        return;
+      }
+
       const qMatch = t.match(/^(?:Câu|Cau|Bài|Bai)?\s*(\d+)\s*[\.\:\)]\s*(.*)$/i);
       const isOptLine = /^(\*?\s*[A-Da-d])\s*[\.\)]\s+/.test(t);
       if (qMatch && !isOptLine && !/^Đáp\s*án/i.test(t) && !/^Lời\s*giải/i.test(t)) {
         flush();
+        const qNum = parseInt(qMatch[1], 10);
         const lv = detectLevelTag(qMatch[2] || '', defaultLevel);
-        cur = { stem: lv.clean, options: [], answer: 0, level: lv.level, explanation: '' };
+        cur = { stem: lv.clean, stemAfter: '', options: [], answer: 0, level: lv.level, explanation: '', tables: [], images: [], mediaBlocks: [], hasMedia: false };
+        pendingShared = applyPendingSharedToQuestion(cur, pendingShared, qNum);
+        if (p.images && p.images.length) pushMediaToTarget(cur, p);
         // Kiểm tra nếu lựa chọn A/B/C/D nằm cùng dòng với câu hỏi
         const inlineOpts = extractInlineMcqOptions(p);
         if (inlineOpts && inlineOpts.length >= 2) {
@@ -731,7 +1946,22 @@ window.DocxParser = (function () {
         }
         return;
       }
-      if (!cur) return;
+
+      if ((!cur || cur.options.filter(Boolean).length >= 2) && isSharedMediaLeadIn(t)) {
+        if (cur) flush();
+        pendingShared = { intro: t, tables: [], images: [], mediaBlocks: [], targetNums: extractTargetQuestionNums(t), usedCount: 0 };
+        if (p.images && p.images.length) pushMediaToTarget(pendingShared, p);
+        return;
+      }
+
+      if (!cur) {
+        if (pendingShared) {
+          if (isSourceOrUnitLine(t) && attachNoteToLastMedia(pendingShared, t)) return;
+          if (!pendingShared.tables.length && !pendingShared.images.length) pendingShared.intro += (pendingShared.intro ? ' ' : '') + t;
+          if (p.images && p.images.length) pushMediaToTarget(pendingShared, p);
+        }
+        return;
+      }
 
       const ansLine = t.match(/^(?:Đáp\s*án|Dap\s*an|DA|Chọn)\s*[:=]\s*([A-D])/i);
       if (ansLine) {
@@ -763,10 +1993,16 @@ window.DocxParser = (function () {
           if (o.underlined || isStar) cur.answer = o.idx;
         });
       } else if (!cur.options.length) {
-        const lv2 = detectLevelTag(t, cur.level);
-        cur.level = lv2.level;
-        cur.stem += (cur.stem ? ' ' : '') + lv2.clean;
+        if (cur.hasMedia && isSourceOrUnitLine(t) && attachNoteToLastMedia(cur, t)) {
+          // gắn nguồn vào bảng/biểu đồ
+        } else {
+          const lv2 = detectLevelTag(t, cur.level);
+          cur.level = lv2.level;
+          if (cur.hasMedia) cur.stemAfter += (cur.stemAfter ? ' ' : '') + lv2.clean;
+          else cur.stem += (cur.stem ? ' ' : '') + lv2.clean;
+        }
       }
+      if (p.images && p.images.length) pushMediaToTarget(cur, p);
     });
     flush();
     return items;
@@ -779,6 +2015,7 @@ window.DocxParser = (function () {
     const batchId = meta.batchId || 'btf-' + Date.now();
     const items = [];
     let cur = null;
+    let pendingShared = null;
 
     const flush = () => {
       if (!cur) return;
@@ -787,7 +2024,7 @@ window.DocxParser = (function () {
         while (cur.statements.length < 4) {
           cur.statements.push({ key: keys[cur.statements.length], text: '(Đang cập nhật)', answer: false, explain: '' });
         }
-        items.push({
+        items.push(Object.assign({
           id: `${batchId}-${items.length + 1}`,
           batchId,
           grade,
@@ -797,27 +2034,75 @@ window.DocxParser = (function () {
           context: cur.context || cur.title || 'Đọc thông tin sau và chọn Đúng / Sai cho mỗi ý:',
           statements: cur.statements.slice(0, 4),
           source: 'teacher_bank'
-        });
+        }, buildMediaFields(cur)));
       }
       cur = null;
     };
 
     (paragraphs || []).forEach((p) => {
+      if (!p) return;
+      if (p.kind === 'table' || p.kind === 'image') {
+        if (cur && !cur.statements.length) {
+          pushMediaToTarget(cur, p);
+        } else {
+          if (cur && cur.statements.length >= 2) flush();
+          if (!pendingShared) pendingShared = { intro: '', tables: [], images: [], mediaBlocks: [], targetNums: [], usedCount: 0 };
+          pushMediaToTarget(pendingShared, p);
+        }
+        return;
+      }
+
       const t = (p.text || '').trim();
-      if (!t) return;
+      if (!t) {
+        if (p.images && p.images.length) {
+          if (cur && !cur.statements.length) pushMediaToTarget(cur, p);
+          else {
+            if (!pendingShared) pendingShared = { intro: '', tables: [], images: [], mediaBlocks: [], targetNums: [], usedCount: 0 };
+            pushMediaToTarget(pendingShared, p);
+          }
+        }
+        return;
+      }
+
       const qMatch = t.match(/^(?:Câu|Cau)\s*(\d+)\s*[\.\:\)]\s*(.*)$/i);
       if (qMatch) {
         flush();
+        const qNum = parseInt(qMatch[1], 10);
         const lv = detectLevelTag(qMatch[2] || '', defaultLevel);
         cur = {
           title: lv.clean || `Câu ${qMatch[1]}`,
           context: lv.clean || '',
+          stem: lv.clean || '',
+          stemAfter: '',
           level: lv.level,
-          statements: []
+          statements: [],
+          tables: [],
+          images: [],
+          mediaBlocks: [],
+          hasMedia: false
         };
+        pendingShared = applyPendingSharedToQuestion(cur, pendingShared, qNum);
+        if (cur.stem && !cur.context) cur.context = cur.stem;
+        if (p.images && p.images.length) pushMediaToTarget(cur, p);
         return;
       }
-      if (!cur) return;
+
+      if ((!cur || cur.statements.length >= 2) && isSharedMediaLeadIn(t)) {
+        if (cur) flush();
+        pendingShared = { intro: t, tables: [], images: [], mediaBlocks: [], targetNums: extractTargetQuestionNums(t), usedCount: 0 };
+        if (p.images && p.images.length) pushMediaToTarget(pendingShared, p);
+        return;
+      }
+
+      if (!cur) {
+        if (pendingShared) {
+          if (isSourceOrUnitLine(t) && attachNoteToLastMedia(pendingShared, t)) return;
+          if (!pendingShared.tables.length && !pendingShared.images.length) pendingShared.intro += (pendingShared.intro ? ' ' : '') + t;
+          if (p.images && p.images.length) pushMediaToTarget(pendingShared, p);
+        }
+        return;
+      }
+
       const stMatch = t.match(/^(\*?\s*[a-dA-D])\s*[\)\.]\s*(.+)$/);
       if (stMatch) {
         const key = stMatch[1].replace(/^\*\s*/, '').toLowerCase();
@@ -839,8 +2124,15 @@ window.DocxParser = (function () {
           explain: isTrue ? 'Đúng (theo đáp án ngân hàng giáo viên).' : 'Sai (theo đáp án ngân hàng giáo viên).'
         });
       } else if (!cur.statements.length) {
-        cur.context += (cur.context ? '\n' : '') + t;
+        if (cur.hasMedia && isSourceOrUnitLine(t) && attachNoteToLastMedia(cur, t)) {
+          // gắn nguồn vào bảng/biểu đồ
+        } else if (cur.hasMedia) {
+          cur.stemAfter += (cur.stemAfter ? '\n' : '') + t;
+        } else {
+          cur.context += (cur.context ? '\n' : '') + t;
+        }
       }
+      if (p.images && p.images.length) pushMediaToTarget(cur, p);
     });
     flush();
     return items;
@@ -854,22 +2146,23 @@ window.DocxParser = (function () {
     const batchId = meta.batchId || 'bsa-' + Date.now();
     const items = [];
     let cur = null;
+    let pendingShared = null;
 
     const flush = () => {
       if (!cur) return;
-      if (cur.stem) {
+      if (cur.stem || cur.hasMedia) {
         const rawAns = String(cur.shortAnswer || '0').trim().replace(/\s+/g, '').slice(0, 4);
         const num = parseFloat(rawAns.replace(',', '.'));
         const disp = rawAns.replace('.', ',');
         const dotForm = rawAns.replace(',', '.');
-        items.push({
+        items.push(Object.assign({
           id: `${batchId}-${items.length + 1}`,
           batchId,
           grade,
           topic,
           category,
           level: cur.level || defaultLevel,
-          stem: cur.stem.trim(),
+          stem: (cur.stem || 'Căn cứ vào bảng số liệu / biểu đồ dưới đây:').trim(),
           placeholder: 'Tối đa 4 kí tự (VD: 1,2)',
           unit: '',
           numericAnswer: Number.isFinite(num) ? num : null,
@@ -878,19 +2171,44 @@ window.DocxParser = (function () {
           displayAnswer: disp,
           steps: [cur.explanation || `Đáp án chuẩn ngân hàng giáo viên: ${disp} (tối đa 4 kí tự).`],
           source: 'teacher_bank'
-        });
+        }, buildMediaFields(cur)));
       }
       cur = null;
     };
 
     (paragraphs || []).forEach((p) => {
+      if (!p) return;
+      if (p.kind === 'table' || p.kind === 'image') {
+        if (cur && !cur.shortAnswer) {
+          pushMediaToTarget(cur, p);
+        } else {
+          if (cur && cur.shortAnswer) flush();
+          if (!pendingShared) pendingShared = { intro: '', tables: [], images: [], mediaBlocks: [], targetNums: [], usedCount: 0 };
+          pushMediaToTarget(pendingShared, p);
+        }
+        return;
+      }
+
       const t = (p.text || '').trim();
-      if (!t) return;
+      if (!t) {
+        if (p.images && p.images.length) {
+          if (cur && !cur.shortAnswer) pushMediaToTarget(cur, p);
+          else {
+            if (!pendingShared) pendingShared = { intro: '', tables: [], images: [], mediaBlocks: [], targetNums: [], usedCount: 0 };
+            pushMediaToTarget(pendingShared, p);
+          }
+        }
+        return;
+      }
+
       const qMatch = t.match(/^(?:Câu|Cau|Bài|Bai)\s*(\d+)\s*[\.\:\)]\s*(.*)$/i);
       if (qMatch) {
         flush();
+        const qNum = parseInt(qMatch[1], 10);
         const lv = detectLevelTag(qMatch[2] || '', defaultLevel);
-        cur = { stem: lv.clean, shortAnswer: '', explanation: '', level: lv.level };
+        cur = { stem: lv.clean, stemAfter: '', shortAnswer: '', explanation: '', level: lv.level, tables: [], images: [], mediaBlocks: [], hasMedia: false };
+        pendingShared = applyPendingSharedToQuestion(cur, pendingShared, qNum);
+        if (p.images && p.images.length) pushMediaToTarget(cur, p);
         const inlineAns = cur.stem.match(/(?:Đáp\s*án|Đáp\s*số|Dap\s*an|Dap\s*so|DA)\s*[:=]\s*([^\s;]+)/i);
         if (inlineAns) {
           cur.shortAnswer = inlineAns[1].trim();
@@ -898,12 +2216,31 @@ window.DocxParser = (function () {
         }
         return;
       }
-      if (!cur) return;
+
+      if ((!cur || cur.shortAnswer) && isSharedMediaLeadIn(t)) {
+        if (cur) flush();
+        pendingShared = { intro: t, tables: [], images: [], mediaBlocks: [], targetNums: extractTargetQuestionNums(t), usedCount: 0 };
+        if (p.images && p.images.length) pushMediaToTarget(pendingShared, p);
+        return;
+      }
+
+      if (!cur) {
+        if (pendingShared) {
+          if (isSourceOrUnitLine(t) && attachNoteToLastMedia(pendingShared, t)) return;
+          if (!pendingShared.tables.length && !pendingShared.images.length) pendingShared.intro += (pendingShared.intro ? ' ' : '') + t;
+          if (p.images && p.images.length) pushMediaToTarget(pendingShared, p);
+        }
+        return;
+      }
+
       const ansMatch = t.match(/(?:Đáp\s*án|Đáp\s*số|Dap\s*an|Dap\s*so|DA)\s*[:=]\s*([^\s;]+)/i);
       if (ansMatch) {
         cur.shortAnswer = ansMatch[1].trim();
         const remain = t.replace(ansMatch[0], '').trim();
-        if (remain) cur.stem += (cur.stem ? ' ' : '') + remain;
+        if (remain) {
+          if (cur.hasMedia) cur.stemAfter += (cur.stemAfter ? ' ' : '') + remain;
+          else cur.stem += (cur.stem ? ' ' : '') + remain;
+        }
         return;
       }
       const expMatch = t.match(/^(?:Lời\s*giải|Giải\s*thích|HD|Hướng\s*dẫn)\s*[:\-]\s*(.+)$/i);
@@ -911,7 +2248,14 @@ window.DocxParser = (function () {
         cur.explanation = expMatch[1].trim();
         return;
       }
-      cur.stem += (cur.stem ? ' ' : '') + t;
+      if (cur.hasMedia && isSourceOrUnitLine(t) && attachNoteToLastMedia(cur, t)) {
+        // gắn nguồn vào bảng/biểu đồ
+      } else if (cur.hasMedia) {
+        cur.stemAfter += (cur.stemAfter ? ' ' : '') + t;
+      } else {
+        cur.stem += (cur.stem ? ' ' : '') + t;
+      }
+      if (p.images && p.images.length) pushMediaToTarget(cur, p);
     });
     flush();
     return items;
@@ -1055,12 +2399,48 @@ window.DocxParser = (function () {
     };
   }
 
+  function xmlTableFromGeoTable(tbl) {
+    if (!tbl || !Array.isArray(tbl.rows) || !tbl.rows.length) return '';
+    const hdrCount = Number(tbl.headerRows) || 1;
+    const rowsXml = tbl.rows
+      .map((row, rIdx) => {
+        const isHdr = rIdx < hdrCount;
+        const cellsXml = (row || [])
+          .map((cell) => {
+            const c = typeof cell === 'string' ? { text: cell, colspan: 1, rowspan: 1 } : cell || {};
+            const tcPrParts = [];
+            if (c.colspan && c.colspan > 1) tcPrParts.push(`<w:gridSpan w:val="${c.colspan}"/>`);
+            const tcPr = tcPrParts.length ? `<w:tcPr>${tcPrParts.join('')}</w:tcPr>` : '';
+            const lines = String(c.text || '').split('\n');
+            const pXml = lines.map((ln) => xmlPara(xmlRun(ln, { bold: isHdr || Boolean(c.bold) }))).join('');
+            return `<w:tc>${tcPr}${pXml || '<w:p/>'}</w:tc>`;
+          })
+          .join('');
+        return `<w:tr>${cellsXml}</w:tr>`;
+      })
+      .join('');
+    return `<w:tbl><w:tblPr><w:tblBorders><w:top w:val="single" w:sz="4"/><w:left w:val="single" w:sz="4"/><w:bottom w:val="single" w:sz="4"/><w:right w:val="single" w:sz="4"/><w:insideH w:val="single" w:sz="4"/><w:insideV w:val="single" w:sz="4"/></w:tblBorders></w:tblPr>${rowsXml}</w:tbl>` +
+      (tbl.note ? xmlPara(xmlRun(tbl.note)) : '');
+  }
+
   async function exportExamToDocx(examObj) {
     const p = [];
     const title = (examObj && examObj.title) || 'ĐỀ KIỂM TRA ĐỊA LÍ THPT';
     const letters = ['A', 'B', 'C', 'D'];
     p.push(xmlPara(xmlRun(title.toUpperCase(), { bold: true, size: 28 })));
     p.push(xmlPara(xmlRun('Môn: Địa lí THPT · Thời gian làm bài: 35–50 phút (Đáp án đúng được gạch chân)', { bold: true })));
+
+    const pushQuestionMediaDocx = (q) => {
+      if (Array.isArray(q.tables) && q.tables.length) {
+        q.tables.forEach((tb) => {
+          const tXml = xmlTableFromGeoTable(tb);
+          if (tXml) p.push(tXml);
+        });
+      }
+      if (q.stemAfter) {
+        p.push(xmlPara(xmlRun(q.stemAfter)));
+      }
+    };
 
     const p1 = (examObj && examObj.part1) || [];
     const p2 = (examObj && examObj.part2) || [];
@@ -1070,6 +2450,7 @@ window.DocxParser = (function () {
       p.push(xmlPara(xmlRun(`PHẦN I. Câu trắc nghiệm nhiều phương án lựa chọn (${p1.length} câu)`, { bold: true })));
       p1.forEach((q, idx) => {
         p.push(xmlPara(xmlRun(`Câu ${idx + 1}: ${q.stem}`, { bold: true })));
+        pushQuestionMediaDocx(q);
         (q.options || []).forEach((op, oi) => {
           const u = oi === Number(q.answer);
           p.push(xmlPara(xmlRun(`${letters[oi]}. `, { bold: true, underline: u }) + xmlRun(op, { underline: u })));
@@ -1080,6 +2461,7 @@ window.DocxParser = (function () {
       p.push(xmlPara(xmlRun(`PHẦN II. Câu trắc nghiệm đúng sai (${p2.length} câu)`, { bold: true })));
       p2.forEach((q, idx) => {
         p.push(xmlPara(xmlRun(`Câu ${idx + 1}: ${q.context || q.title || ''}`, { bold: true })));
+        pushQuestionMediaDocx(q);
         (q.statements || []).forEach((s) => {
           p.push(xmlPara(xmlRun(`${s.key}) ${s.text}`, { underline: Boolean(s.answer) })));
         });
@@ -1089,6 +2471,7 @@ window.DocxParser = (function () {
       p.push(xmlPara(xmlRun(`PHẦN III. Câu trắc nghiệm trả lời ngắn (${p3.length} câu)`, { bold: true })));
       p3.forEach((q, idx) => {
         p.push(xmlPara(xmlRun(`Câu ${idx + 1}: ${q.stem}`, { bold: true })));
+        pushQuestionMediaDocx(q);
         p.push(xmlPara(xmlRun(`Đáp án: ${q.displayAnswer || (q.acceptedText && q.acceptedText[0]) || ''}`, { bold: true })));
       });
     }

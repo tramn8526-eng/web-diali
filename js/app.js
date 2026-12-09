@@ -186,6 +186,216 @@
       .replace(/"/g, '&quot;');
   }
 
+  // ==================== HIỂN THỊ BẢNG SỐ LIỆU & BIỂU ĐỒ ĐỊA LÍ ====================
+  function isNumericCellText(str) {
+    const s = String(str || '').trim();
+    if (!s) return false;
+    return /^[+\-–]?\d[\d\s.,%]*$/.test(s);
+  }
+
+  function renderGeoTableHtml(tbl, opts = {}) {
+    if (!tbl || !Array.isArray(tbl.rows) || !tbl.rows.length) return '';
+    const hdrRows = Math.min(Math.max(1, Number(tbl.headerRows) || 1), tbl.rows.length);
+    const renderRow = (row, isHead) => {
+      const cells = (row || [])
+        .map((rawCell, ci) => {
+          const c = typeof rawCell === 'string' ? { text: rawCell, colspan: 1, rowspan: 1 } : rawCell || {};
+          const tag = isHead ? 'th' : 'td';
+          const cs = c.colspan > 1 ? ` colspan="${Number(c.colspan)}"` : '';
+          const rs = c.rowspan > 1 ? ` rowspan="${Number(c.rowspan)}"` : '';
+          let alignCls = '';
+          if (c.align === 'center') alignCls = ' is-center';
+          else if (c.align === 'right') alignCls = ' is-right';
+          else if (c.align === 'left') alignCls = ' is-left';
+          else if (!isHead) {
+            alignCls = ci === 0 && !isNumericCellText(c.text) ? ' is-left' : isNumericCellText(c.text) ? ' is-num' : ' is-center';
+          }
+          const boldCls = !isHead && c.bold ? ' is-bold' : '';
+          const content = esc(c.text || '').replace(/\n/g, '<br/>');
+          return `<${tag}${cs}${rs} class="${(alignCls + boldCls).trim()}">${content || '&nbsp;'}</${tag}>`;
+        })
+        .join('');
+      return `<tr>${cells}</tr>`;
+    };
+    const headHtml = `<thead>${tbl.rows.slice(0, hdrRows).map((r) => renderRow(r, true)).join('')}</thead>`;
+    const bodyRows = tbl.rows.slice(hdrRows);
+    const bodyHtml = bodyRows.length ? `<tbody>${bodyRows.map((r) => renderRow(r, false)).join('')}</tbody>` : '';
+    const capHtml = tbl.caption ? `<div class="geo-q-table-caption">${esc(tbl.caption)}</div>` : '';
+    const noteHtml = tbl.note ? `<div class="geo-q-table-note">${esc(tbl.note)}</div>` : '';
+    const cls = opts.compact ? 'geo-q-table-wrap is-compact' : 'geo-q-table-wrap';
+    return `<div class="${cls}">${capHtml}<div class="geo-q-table-scroll"><table class="geo-q-table">${headHtml}${bodyHtml}</table></div>${noteHtml}</div>`;
+  }
+
+  function renderGeoImageHtml(img, opts = {}) {
+    if (!img || !img.src) return '';
+    const src = String(img.src).trim();
+    if (!/^data:image\/|^https?:\/\/|^assets\//i.test(src)) return '';
+    const alt = img.alt || 'Biểu đồ / Hình minh họa Địa lí';
+    const caption = img.caption || '';
+    const zoomBtn = opts.forPrint
+      ? ''
+      : `<button type="button" class="geo-q-zoom-btn" data-geo-zoom-img="1" title="Phóng to xem rõ số liệu biểu đồ">🔍 Phóng to</button>`;
+    const cls = opts.compact ? 'geo-q-figure is-compact' : 'geo-q-figure';
+    return `
+      <figure class="${cls}">
+        <div class="geo-q-figure-stage">
+          <img class="geo-q-chart-img" src="${esc(src)}" alt="${esc(alt)}" loading="lazy" data-geo-zoom-img="1" />
+          ${zoomBtn}
+        </div>
+        ${caption ? `<figcaption class="geo-q-figcaption">${esc(caption)}</figcaption>` : ''}
+      </figure>`;
+  }
+
+  // Khôi phục thông minh bảng số liệu bị nối thành chuỗi ở các đề cũ đã tải lên trước đây (VD: "Năm 2010 2015 2020 Tỉ lệ sinh 17,1 16,2 16,3...")
+  function tryParseLegacyInlineTable(rawText) {
+    const s = String(rawText || '').trim();
+    if (!s || s.length < 30) return null;
+    const yearHdrMatch = s.match(/(?:^|\s)(Năm|Giai\s*đoạn|Tháng)\s+((?:(?:19|20)\d{2}\s+){2,11}(?:19|20)\d{2})\s+/i);
+    if (!yearHdrMatch) return null;
+    const hdrLabel = yearHdrMatch[1].trim();
+    const years = yearHdrMatch[2].trim().split(/\s+/);
+    const colCount = years.length;
+    if (colCount < 3 || colCount > 12) return null;
+
+    const before = s.slice(0, yearHdrMatch.index).trim();
+    let rest = s.slice(yearHdrMatch.index + yearHdrMatch[0].length).trim();
+    const numTok = '-?\\d+(?:[.,]\\d+)?';
+    const rowRe = new RegExp(`^([^\\d]{2,72}?)\\s+((?:${numTok}\\s+){${colCount - 1}}${numTok})(?=\\s|$)`);
+    const parsedDataRows = [];
+    let guard = 0;
+    while (rest && guard < 12) {
+      guard++;
+      const m = rest.match(rowRe);
+      if (!m) break;
+      const lbl = m[1].trim().replace(/[:\-–]+$/, '').trim();
+      const vals = m[2].trim().split(/\s+/);
+      if (!lbl || vals.length !== colCount) break;
+      parsedDataRows.push([
+        { text: lbl, colspan: 1, rowspan: 1, bold: false, align: 'left' },
+        ...vals.map((v) => ({ text: v, colspan: 1, rowspan: 1, bold: false, align: 'center' }))
+      ]);
+      rest = rest.slice(m[0].length).trim();
+    }
+    if (!parsedDataRows.length) return null;
+
+    const headerRow = [
+      { text: hdrLabel, colspan: 1, rowspan: 1, bold: true, align: 'center' },
+      ...years.map((y) => ({ text: y, colspan: 1, rowspan: 1, bold: true, align: 'center' }))
+    ];
+    return {
+      before,
+      table: { caption: '', note: '', headerRows: 1, rows: [headerRow, ...parsedDataRows] },
+      after: rest
+    };
+  }
+
+  function getQuestionMediaBlocks(q) {
+    if (!q) return [];
+    if (Array.isArray(q.mediaBlocks) && q.mediaBlocks.length) return q.mediaBlocks;
+    const blocks = [];
+    if (Array.isArray(q.tables)) q.tables.forEach((t) => blocks.push({ type: 'table', table: t }));
+    if (Array.isArray(q.images)) q.images.forEach((im) => blocks.push({ type: 'image', image: im }));
+    return blocks;
+  }
+
+  function countQuestionMedia(q) {
+    const blocks = getQuestionMediaBlocks(q);
+    let tables = 0;
+    let images = 0;
+    blocks.forEach((b) => {
+      if (b.type === 'table') tables++;
+      else if (b.type === 'image') images++;
+    });
+    if (!tables && !images) {
+      const legacy = tryParseLegacyInlineTable(q && (q.stem || q.context || ''));
+      if (legacy) tables = 1;
+    }
+    return { tables, images };
+  }
+
+  function renderQuestionMediaHtml(q, opts = {}) {
+    const blocks = getQuestionMediaBlocks(q);
+    if (!blocks.length && !(q && q.stemAfter)) return '';
+    const parts = blocks.map((b) => {
+      if (b.type === 'table') return renderGeoTableHtml(b.table, opts);
+      if (b.type === 'image') return renderGeoImageHtml(b.image, opts);
+      return '';
+    });
+    const afterHtml = q && q.stemAfter
+      ? `<p class="${opts.afterClass || 'q-stem geo-q-stem-after'}">${esc(q.stemAfter).replace(/\n/g, '<br/>')}</p>`
+      : '';
+    return `<div class="geo-q-media">${parts.join('')}${afterHtml}</div>`;
+  }
+
+  function renderRichQuestionTextAndMedia(q, primaryText, opts = {}) {
+    const text = String(primaryText || '').trim();
+    const hasNativeMedia = getQuestionMediaBlocks(q).length > 0;
+    const stemTag = opts.stemTag || 'p';
+    const stemClass = opts.stemClass || 'q-stem';
+    const prefixHtml = opts.prefixHtml || '';
+
+    if (!hasNativeMedia && text) {
+      const legacy = tryParseLegacyInlineTable(text);
+      if (legacy) {
+        return (
+          `<${stemTag} class="${stemClass}">${prefixHtml}${esc(legacy.before || 'Cho bảng số liệu:')}</${stemTag}>` +
+          `<div class="geo-q-media">${renderGeoTableHtml(legacy.table, opts)}` +
+          (legacy.after ? `<p class="${opts.afterClass || 'q-stem geo-q-stem-after'}">${esc(legacy.after)}</p>` : '') +
+          `</div>`
+        );
+      }
+    }
+    const primaryHtml = (text || prefixHtml)
+      ? `<${stemTag} class="${stemClass}">${prefixHtml}${esc(text).replace(/\n/g, '<br/>')}</${stemTag}>`
+      : '';
+    return primaryHtml + renderQuestionMediaHtml(q, opts);
+  }
+
+  function openGeoChartLightbox(src, caption = '') {
+    if (!src) return;
+    let ov = document.getElementById('geoChartZoomOverlay');
+    if (!ov) {
+      ov = document.createElement('div');
+      ov.id = 'geoChartZoomOverlay';
+      ov.className = 'geo-chart-lightbox';
+      ov.innerHTML = `
+        <div class="geo-chart-lightbox-card" role="dialog" aria-modal="true">
+          <div class="geo-chart-lightbox-head">
+            <strong id="geoChartZoomTitle">📈 Xem phóng to Biểu đồ / Hình minh họa</strong>
+            <button type="button" class="btn btn-outline btn-sm" id="geoChartZoomCloseBtn">✕ Đóng</button>
+          </div>
+          <div class="geo-chart-lightbox-body">
+            <img id="geoChartZoomImg" src="" alt="Biểu đồ Địa lí" />
+            <p id="geoChartZoomCaption" class="small muted"></p>
+          </div>
+        </div>`;
+      document.body.appendChild(ov);
+      ov.addEventListener('click', (e) => {
+        if (e.target === ov || e.target.id === 'geoChartZoomCloseBtn') {
+          ov.classList.remove('is-open');
+        }
+      });
+    }
+    const imgEl = ov.querySelector('#geoChartZoomImg');
+    const capEl = ov.querySelector('#geoChartZoomCaption');
+    if (imgEl) imgEl.src = src;
+    if (capEl) {
+      capEl.textContent = caption || '';
+      capEl.style.display = caption ? 'block' : 'none';
+    }
+    ov.classList.add('is-open');
+  }
+
+  document.addEventListener('click', (e) => {
+    const trigger = e.target && e.target.closest ? e.target.closest('[data-geo-zoom-img]') : null;
+    if (!trigger) return;
+    const fig = trigger.closest('.geo-q-figure');
+    const img = trigger.tagName === 'IMG' ? trigger : fig && fig.querySelector('img.geo-q-chart-img');
+    if (!img || !img.src) return;
+    const cap = fig && fig.querySelector('figcaption') ? fig.querySelector('figcaption').textContent : img.alt || '';
+    openGeoChartLightbox(img.src, cap);
+  });
+
   function initials(name) {
     const parts = String(name || 'HS').trim().split(/\s+/);
     if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
@@ -1483,6 +1693,9 @@
         const directBullets = (sec.bullets || []).length
           ? `<div class="theory-tree-list">${sec.bullets.map(renderBulletItem).join('')}</div>`
           : '';
+        const secMediaHtml =
+          (Array.isArray(sec.tables) && sec.tables.length ? sec.tables.map((tb) => renderGeoTableHtml(tb)).join('') : '') +
+          (Array.isArray(sec.images) && sec.images.length ? sec.images.map((im) => renderGeoImageHtml(im)).join('') : '');
 
         return `
           <div class="theory-lvl1-card" id="tsec-${sIdx}">
@@ -1500,6 +1713,7 @@
             <div class="theory-lvl1-body">
               ${subHtml}
               ${directBullets}
+              ${secMediaHtml ? `<div class="geo-q-media">${secMediaHtml}</div>` : ''}
             </div>
           </div>`;
       })
@@ -2722,7 +2936,7 @@
               <h4>Trả lời đúng 1 câu chốt bài để nhận <strong>+10 XP</strong> &amp; tự động điểm danh học tập (+5 XP)</h4>
             </div>
           </div>
-          <p class="tqc-stem">${esc(matchedQ.stem)}</p>
+          ${renderRichQuestionTextAndMedia(matchedQ, matchedQ.stem, { stemClass: 'tqc-stem' })}
           <div class="tqc-opts" id="tqcOptsWrap">
             ${(matchedQ.options || [])
               .map(
@@ -4712,7 +4926,7 @@
                 <button class="text-btn goto-lesson-btn" data-lesson-jump="${esc(q.lessonId)}" type="button">📘 Lý thuyết</button>
               </div>
             </div>
-            <p class="q-stem">${esc(q.stem)}</p>
+            ${renderRichQuestionTextAndMedia(q, q.stem, { stemClass: 'q-stem' })}
             <div class="options-grid">${optsHtml}</div>
             ${
               showFeedback
@@ -4760,7 +4974,11 @@
               ${ui.mcqSubmitted && revealAns ? `<span class="pill-soft pill-level-vd">Đạt ${tfScoreForCount(correctC).toFixed(2)}đ (${correctC}/4 ý)</span>` : ui.mcqSubmitted ? '<span class="pill-soft">🔒 Đang khóa đáp án</span>' : ''}
             </div>
             <p class="q-stem">${esc(q.title)}</p>
-            ${q.context ? `<div class="tf-context">${esc(q.context)}</div>` : ''}
+            ${
+              q.context || getQuestionMediaBlocks(q).length
+                ? `<div class="tf-context">${renderRichQuestionTextAndMedia(q, q.context || '', { stemTag: 'div', stemClass: 'tf-context-text', afterClass: 'tf-context-text geo-q-stem-after' })}</div>`
+                : ''
+            }
             ${rows}
           </div>`;
       }).join('');
@@ -4776,7 +4994,7 @@
               <span class="pill-soft ${gradePillClass(q.grade)}">Câu 3.${idx + 1} · Địa ${esc(q.grade)}</span>
               ${ui.mcqSubmitted && revealAns ? `<span class="pill-soft ${ok ? 'pill-level-nb' : 'pill-danger'}">${ok ? '✅ +0,25đ' : '❌ 0đ'}</span>` : ui.mcqSubmitted ? '<span class="pill-soft">🔒 Đang khóa đáp án</span>' : ''}
             </div>
-            <p class="q-stem">${esc(q.stem)}</p>
+            ${renderRichQuestionTextAndMedia(q, q.stem, { stemClass: 'q-stem' })}
             <div class="sa-char-wrap">
               <input type="text" inputmode="decimal" maxlength="4" class="text-input sa-4char-input" data-mock-sa="${esc(q.id)}" value="${esc(val)}" placeholder="1,2" ${ui.mcqSubmitted ? 'disabled' : ''} />
               <span class="sa-char-counter" data-mock-sa-cnt="${esc(q.id)}">${val.length}/4 kí tự</span>
@@ -5016,7 +5234,7 @@
               </div>
             </div>
             <p class="q-stem">${esc(q.title)}</p>
-            <div class="tf-context">${esc(q.context)}</div>
+            <div class="tf-context">${renderRichQuestionTextAndMedia(q, q.context || '', { stemTag: 'div', stemClass: 'tf-context-text', afterClass: 'tf-context-text geo-q-stem-after' })}</div>
             ${stHtml}
           </div>`;
       })
@@ -5609,7 +5827,7 @@
                   : ''
               }
             </div>
-            <p class="q-stem">${esc(q.stem)}</p>
+            ${renderRichQuestionTextAndMedia(q, q.stem, { stemClass: 'q-stem' })}
             <div class="sa-input-row">
               <div class="sa-char-wrap">
                 <input type="text" inputmode="decimal" maxlength="4" class="text-input sa-4char-input" data-sa-inp="${esc(q.id)}" value="${esc(val.slice(0, 4))}" placeholder="${esc(q.placeholder)}" />
@@ -8214,8 +8432,47 @@
     }
     card.classList.remove('hidden');
     const letters = ['A', 'B', 'C', 'D'];
+    const allQs = [...(draft.part1 || []), ...(draft.part2 || []), ...(draft.part3 || [])];
+    const mediaTotals = allQs.reduce(
+      (acc, q) => {
+        const c = countQuestionMedia(q);
+        acc.tables += c.tables;
+        acc.images += c.images;
+        return acc;
+      },
+      { tables: 0, images: 0 }
+    );
+    const mediaMetaText =
+      mediaTotals.tables || mediaTotals.images
+        ? ` · 📊 ${mediaTotals.tables} bảng số liệu · 📈 ${mediaTotals.images} biểu đồ/hình`
+        : '';
     $('#examPreviewMeta').textContent =
-      `Phần 1: ${draft.part1.length}/18 câu TN (4,5đ) · Phần 2: ${draft.part2.length}/4 câu Đúng/Sai (4,0đ) · Phần 3: ${draft.part3.length}/6 câu Trả lời ngắn 4 kí tự (1,5đ)`;
+      `Phần 1: ${draft.part1.length}/18 câu TN (4,5đ) · Phần 2: ${draft.part2.length}/4 câu Đúng/Sai (4,0đ) · Phần 3: ${draft.part3.length}/6 câu Trả lời ngắn 4 kí tự (1,5đ)${mediaMetaText}`;
+
+    const badgeForMedia = (q) => {
+      const c = countQuestionMedia(q);
+      const tags = [];
+      if (c.tables) tags.push(`<span class="geo-media-tag is-tbl">📊 ${c.tables} bảng</span>`);
+      if (c.images) tags.push(`<span class="geo-media-tag is-img">📈 ${c.images} biểu đồ</span>`);
+      return tags.join(' ');
+    };
+
+    const mediaPreviewCards = [];
+    const collectMediaCard = (partLabel, idx, q) => {
+      const c = countQuestionMedia(q);
+      if (!c.tables && !c.images) return;
+      mediaPreviewCards.push(`
+        <div class="geo-preview-media-card">
+          <div class="geo-preview-media-head">
+            <strong>${partLabel} · Câu ${idx + 1}</strong>
+            <span>${badgeForMedia(q)}</span>
+          </div>
+          ${renderRichQuestionTextAndMedia(q, q.stem || q.context || q.title || '', { compact: true, stemClass: 'small', afterClass: 'small geo-q-stem-after' })}
+        </div>`);
+    };
+    (draft.part1 || []).forEach((q, i) => collectMediaCard('Phần 1 (TN)', i, q));
+    (draft.part2 || []).forEach((q, i) => collectMediaCard('Phần 2 (Đ/S)', i, q));
+    (draft.part3 || []).forEach((q, i) => collectMediaCard('Phần 3 (TLN)', i, q));
 
     body.innerHTML = `
       <div class="teacher-two-col">
@@ -8230,7 +8487,7 @@
                     (q, i) => `
                     <tr>
                       <td>${i + 1}</td>
-                      <td style="white-space:normal;min-width:180px;">${esc(q.stem.slice(0, 75))}${q.stem.length > 75 ? '…' : ''}</td>
+                      <td style="white-space:normal;min-width:180px;">${esc((q.stem || '').slice(0, 75))}${(q.stem || '').length > 75 ? '…' : ''} ${badgeForMedia(q)}</td>
                       <td><strong>${letters[q.answer]}</strong> ${q.hasDetectedUnderline ? '✅' : '⚠️'}</td>
                     </tr>`
                   )
@@ -8249,7 +8506,7 @@
                   .map(
                     (q, i) => `
                     <tr>
-                      <td><strong>P2 · Câu ${i + 1}</strong></td>
+                      <td><strong>P2 · Câu ${i + 1}</strong> ${badgeForMedia(q)}</td>
                       <td>${q.statements.map((s) => `${s.key}: <strong>${s.answer ? 'Đ' : 'S'}</strong>`).join(' · ')}</td>
                     </tr>`
                   )
@@ -8258,7 +8515,7 @@
                   .map(
                     (q, i) => `
                     <tr>
-                      <td><strong>P3 · Câu ${i + 1}</strong></td>
+                      <td><strong>P3 · Câu ${i + 1}</strong> ${badgeForMedia(q)}</td>
                       <td><code>${esc(q.displayAnswer)}</code> <span class="muted small">(${String(q.displayAnswer || '').length}/4 kí tự)</span></td>
                     </tr>`
                   )
@@ -8267,7 +8524,15 @@
             </table>
           </div>
         </div>
-      </div>`;
+      </div>
+      ${
+        mediaPreviewCards.length
+          ? `<div class="geo-preview-media-section">
+              <h4 style="margin:12px 0 8px;">📊 Xem trước Bảng số liệu &amp; Biểu đồ đã tách chuẩn từ file Word (${mediaPreviewCards.length} câu)</h4>
+              <div class="geo-preview-media-grid">${mediaPreviewCards.join('')}</div>
+            </div>`
+          : ''
+      }`;
   }
 
   function getMissingRows() {
@@ -11209,7 +11474,7 @@
                 const pick = xState.daily10Answers[q.id];
                 return `
                   <div class="d10-q-item">
-                    <div class="d10-q-stem"><strong>Câu ${qi + 1}:</strong> ${esc(q.stem)}</div>
+                    ${renderRichQuestionTextAndMedia(q, q.stem, { stemTag: 'div', stemClass: 'd10-q-stem', prefixHtml: `<strong>Câu ${qi + 1}:</strong> `, compact: true })}
                     <div class="d10-opts">
                       ${(q.options || [])
                         .map((opt, oi) => {
@@ -11287,7 +11552,7 @@
                     <span class="pill-soft ${gradePillClass(q.grade)}">Địa ${esc(q.grade)} · ${esc(q.topic)}</span>
                     <span class="small muted">Trả lời đúng +10 điểm tốc độ</span>
                   </div>
-                  <p class="arena-q-stem">${esc(q.stem)}</p>
+                  ${renderRichQuestionTextAndMedia(q, q.stem, { stemClass: 'arena-q-stem', compact: true })}
                   <div class="arena-opts-grid">
                     ${(q.options || [])
                       .map((opt, oi) => `<button type="button" class="arena-opt-btn" data-arena-oi="${oi}"><b>${letters[oi]}</b> ${esc(opt)}</button>`)
@@ -11785,7 +12050,7 @@
                           <button type="button" class="cat-mini" data-fav-remove="${esc(q.id)}">✕ Bỏ lưu</button>
                         </div>
                       </div>
-                      <p class="fav-q-stem">${esc(q.stem)}</p>
+                      ${renderRichQuestionTextAndMedia(q, q.stem, { stemClass: 'fav-q-stem', compact: true })}
                       ${
                         open
                           ? `<div class="explanation-box" style="margin-top:8px;">
@@ -13511,23 +13776,25 @@
     listEl.innerHTML = items
       .slice(0, 12)
       .map((q, idx) => {
+        const mc = countQuestionMedia(q);
+        const mTag = (mc.tables ? ` <span class="geo-media-tag is-tbl">📊 ${mc.tables} bảng</span>` : '') + (mc.images ? ` <span class="geo-media-tag is-img">📈 ${mc.images} biểu đồ</span>` : '');
         if (bmState.bankKind === 'mcq') {
           return `
             <div class="bm-prev-item">
-              <div><strong>Câu ${idx + 1} [${esc(q.level)}]:</strong> ${esc(q.stem)}</div>
+              ${renderRichQuestionTextAndMedia(q, q.stem, { stemTag: 'div', stemClass: 'bm-prev-stem', prefixHtml: `<strong>Câu ${idx + 1} [${esc(q.level)}]:</strong>${mTag} `, compact: true })}
               <div class="small muted">Đáp án đúng: <strong style="color:#047857;">${letters[q.answer]}. ${esc((q.options || [])[q.answer] || '')}</strong></div>
             </div>`;
         }
         if (bmState.bankKind === 'tf') {
           return `
             <div class="bm-prev-item">
-              <div><strong>Câu ${idx + 1} [${esc(q.level)}]:</strong> ${esc(q.context || q.title)}</div>
+              ${renderRichQuestionTextAndMedia(q, q.context || q.title, { stemTag: 'div', stemClass: 'bm-prev-stem', prefixHtml: `<strong>Câu ${idx + 1} [${esc(q.level)}]:</strong>${mTag} `, compact: true })}
               <div class="small muted">${(q.statements || []).map((s) => `${s.key}) <b>${s.answer ? 'Đúng' : 'Sai'}</b>`).join(' · ')}</div>
             </div>`;
         }
         return `
           <div class="bm-prev-item">
-            <div><strong>Câu ${idx + 1} [${esc(q.level)}]:</strong> ${esc(q.stem)}</div>
+            ${renderRichQuestionTextAndMedia(q, q.stem, { stemTag: 'div', stemClass: 'bm-prev-stem', prefixHtml: `<strong>Câu ${idx + 1} [${esc(q.level)}]:</strong>${mTag} `, compact: true })}
             <div class="small muted">Đáp số chuẩn: <strong style="color:#047857;">${esc(q.displayAnswer)}</strong></div>
           </div>`;
       })
@@ -13896,7 +14163,7 @@
               .map(
                 (q, i) => `
                 <div style="margin-bottom:7px;font-size:12px;line-height:1.45;">
-                  <div><strong>Câu ${i + 1}:</strong> ${esc(q.stem)}</div>
+                  ${renderRichQuestionTextAndMedia(q, q.stem, { stemTag: 'div', stemClass: '', prefixHtml: `<strong>Câu ${i + 1}:</strong> `, compact: true, forPrint: true })}
                   <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 14px;padding-left:12px;">
                     ${(q.options || []).map((o, oi) => `<div><strong>${letters[oi]}.</strong> ${esc(o)}</div>`).join('')}
                   </div>
@@ -13913,7 +14180,7 @@
               .map(
                 (q, i) => `
                 <div style="margin-bottom:8px;font-size:12px;line-height:1.45;">
-                  <div><strong>Câu ${i + 1}:</strong> ${esc(q.context || q.title || '')}</div>
+                  ${renderRichQuestionTextAndMedia(q, q.context || q.title || '', { stemTag: 'div', stemClass: '', prefixHtml: `<strong>Câu ${i + 1}:</strong> `, compact: true, forPrint: true })}
                   ${(q.statements || []).map((s) => `<div style="padding-left:12px;"><strong>${s.key})</strong> ${esc(s.text)}</div>`).join('')}
                 </div>`
               )
@@ -13928,7 +14195,7 @@
               .map(
                 (q, i) => `
                 <div style="margin-bottom:7px;font-size:12px;line-height:1.45;">
-                  <strong>Câu ${i + 1}:</strong> ${esc(q.stem)}
+                  ${renderRichQuestionTextAndMedia(q, q.stem, { stemTag: 'div', stemClass: '', prefixHtml: `<strong>Câu ${i + 1}:</strong> `, compact: true, forPrint: true })}
                 </div>`
               )
               .join('')
@@ -13986,7 +14253,7 @@
             .map(
               (q, i) => `
               <div class="bm-prev-item">
-                <div><strong>Câu ${i + 1}</strong> <span class="pill-soft grade-pill-11" style="font-size:0.68rem;padding:1px 6px;">${esc(q.matrixLevel || q.level || 'TH')}</span> ${esc(q.stem)}</div>
+                ${renderRichQuestionTextAndMedia(q, q.stem, { stemTag: 'div', stemClass: 'bm-prev-stem', prefixHtml: `<strong>Câu ${i + 1}</strong> <span class="pill-soft grade-pill-11" style="font-size:0.68rem;padding:1px 6px;">${esc(q.matrixLevel || q.level || 'TH')}</span> `, compact: true })}
                 <div class="small muted">Đáp án: <strong style="color:#047857;">${letters[q.answer]}. ${esc((q.options || [])[q.answer] || '')}</strong> · <em>${esc(q.topic || '')}</em></div>
               </div>`
             )
@@ -14000,7 +14267,7 @@
                   .map(
                     (q, i) => `
                     <div class="bm-prev-item">
-                      <div><strong>Câu ${i + 1}:</strong> ${esc(q.context || q.title || '')}</div>
+                      ${renderRichQuestionTextAndMedia(q, q.context || q.title || '', { stemTag: 'div', stemClass: 'bm-prev-stem', prefixHtml: `<strong>Câu ${i + 1}:</strong> `, compact: true })}
                       <div class="small muted">${(q.statements || []).map((s) => `${s.key}) <b>${s.answer ? 'Đúng' : 'Sai'}</b>`).join(' · ')}</div>
                     </div>`
                   )
@@ -14016,7 +14283,7 @@
                   .map(
                     (q, i) => `
                     <div class="bm-prev-item">
-                      <div><strong>Câu ${i + 1}:</strong> ${esc(q.stem)}</div>
+                      ${renderRichQuestionTextAndMedia(q, q.stem, { stemTag: 'div', stemClass: 'bm-prev-stem', prefixHtml: `<strong>Câu ${i + 1}:</strong> `, compact: true })}
                       <div class="small muted">Đáp số: <strong style="color:#047857;">${esc(q.displayAnswer || (q.acceptedText && q.acceptedText[0]) || '')}</strong></div>
                     </div>`
                   )
@@ -15255,8 +15522,11 @@
           title: $('#upExamTitle').value.trim() || file.name.replace(/\.docx$/i, '')
         });
         renderExamUploadPreview();
+        const allDraftQs = [...ui.pendingExamDraft.part1, ...ui.pendingExamDraft.part2, ...ui.pendingExamDraft.part3];
+        const mCnt = allDraftQs.reduce((a, q) => { const c = countQuestionMedia(q); a.t += c.tables; a.i += c.images; return a; }, { t: 0, i: 0 });
+        const mNote = mCnt.t || mCnt.i ? ` · 📊 ${mCnt.t} bảng · 📈 ${mCnt.i} biểu đồ` : '';
         toast(
-          `Đã đọc đề Word: P1 (${ui.pendingExamDraft.part1.length} câu), P2 (${ui.pendingExamDraft.part2.length} câu), P3 (${ui.pendingExamDraft.part3.length} câu)!`,
+          `Đã đọc đề Word: P1 (${ui.pendingExamDraft.part1.length} câu), P2 (${ui.pendingExamDraft.part2.length} câu), P3 (${ui.pendingExamDraft.part3.length} câu)${mNote}!`,
           'success'
         );
       } catch (err) {
@@ -16578,7 +16848,9 @@
       bmState.previewItems = parsed;
       bmState.previewMeta = meta;
       renderBankPreviewBox();
-      toast(`⚡ Đã đọc thành công ${parsed.length} câu hỏi! Kiểm tra bên dưới rồi bấm Lưu.`, 'success');
+      const mCnt = parsed.reduce((a, q) => { const c = countQuestionMedia(q); a.t += c.tables; a.i += c.images; return a; }, { t: 0, i: 0 });
+      const mNote = mCnt.t || mCnt.i ? ` (📊 ${mCnt.t} bảng · 📈 ${mCnt.i} biểu đồ)` : '';
+      toast(`⚡ Đã đọc thành công ${parsed.length} câu hỏi${mNote}! Kiểm tra bên dưới rồi bấm Lưu.`, 'success');
     };
 
     $('#bmBankFileInput')?.addEventListener('change', async (e) => {
