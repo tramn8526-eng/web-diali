@@ -15518,12 +15518,18 @@ body.mm-fs-open {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 .geo-q-stem-after {
   margin: 6px 0 0 !important;
 }
 .geo-q-table-wrap {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   background: #ffffff;
   border: 1px solid #cbd5e1;
   border-radius: 10px;
@@ -15745,6 +15751,7 @@ body.mm-fs-open {
   display: block;
   margin: 0 auto;
   background: #ffffff;
+  touch-action: pinch-zoom;
 }
 @media (max-width: 640px) {
   .geo-q-table {
