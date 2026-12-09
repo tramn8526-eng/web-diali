@@ -17413,6 +17413,40 @@
       e.target.value = '';
     });
 
+    const handleRestoreBuiltinStudents = () => {
+      if (!window.confirm('Khôi phục lại toàn bộ danh sách 218 tài khoản học sinh chuẩn gốc (5 lớp: 12A15, 12A16, 12A17, 12A19, 12A20)?\n\n✅ Sổ điểm, Đề kiểm tra, Bài giao, Ngân hàng câu hỏi & Ma trận của cô sẽ được GIỮ NGUYÊN 100%, đồng thời tự đồng bộ lại lên Cloud!')) {
+        return;
+      }
+      const res = Store.restoreBuiltinStudentAccounts();
+      if (!res || !res.ok) {
+        toast((res && res.message) || 'Không thể khôi phục danh sách học sinh gốc.', 'warn');
+        return;
+      }
+      ui.excelPreviewRows = [];
+      $('#excelPreviewCard')?.classList.add('hidden');
+      renderHeader();
+      renderTeacher();
+      toast(`✅ Đã khôi phục chuẩn ${res.count} tài khoản học sinh (${res.classesCount} lớp) & giữ nguyên Sổ điểm, Đề thi!`, 'success');
+    };
+    const handleUndoStudentAccounts = () => {
+      if (!Store.hasStudentsUndoSnapshot()) {
+        toast('Chưa có bản lưu hoàn tác của phiên vừa rồi — cô hãy bấm nút cam "↺ Khôi phục DS 218 HS gốc" để lấy lại ngay toàn bộ 218 tài khoản chuẩn gốc!', 'warn');
+        return;
+      }
+      const res = Store.undoLastStudentAccountsChange();
+      if (!res || !res.ok) {
+        toast((res && res.message) || 'Không thể hoàn tác.', 'warn');
+        return;
+      }
+      renderHeader();
+      renderTeacher();
+      toast(`↩️ Đã hoàn tác lại ${res.count} tài khoản học sinh (${res.classesCount} lớp) như trước khi thao tác!`, 'success');
+    };
+    $('#restoreBuiltinStudentsBtn')?.addEventListener('click', handleRestoreBuiltinStudents);
+    $('#restoreBuiltinStudentsBtn2')?.addEventListener('click', handleRestoreBuiltinStudents);
+    $('#undoStudentAccountsBtn')?.addEventListener('click', handleUndoStudentAccounts);
+    $('#undoStudentAccountsBtn2')?.addEventListener('click', handleUndoStudentAccounts);
+
     $('#resetDemoDataBtn').addEventListener('click', () => {
       Store.resetDemo();
       renderHeader();

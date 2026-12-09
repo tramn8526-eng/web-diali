@@ -969,7 +969,97 @@ window.SchoolStore = (function () {
     });
   }
 
+  const STUDENTS_UNDO_LS_KEY = 'geo_students_undo_backup_v1';
+
+  function saveStudentsUndoSnapshot(reason = '') {
+    try {
+      const snap = {
+        savedAt: Date.now(),
+        reason: String(reason || ''),
+        classes: Array.isArray(state.classes) ? [...state.classes] : [],
+        students: JSON.parse(JSON.stringify(state.students || []))
+      };
+      localStorage.setItem(STUDENTS_UNDO_LS_KEY, JSON.stringify(snap));
+    } catch (_) {}
+  }
+
+  function hasStudentsUndoSnapshot() {
+    try {
+      const raw = localStorage.getItem(STUDENTS_UNDO_LS_KEY);
+      if (!raw) return false;
+      const parsed = JSON.parse(raw);
+      return Boolean(parsed && Array.isArray(parsed.students) && parsed.students.length > 0);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function undoLastStudentAccountsChange() {
+    try {
+      const raw = localStorage.getItem(STUDENTS_UNDO_LS_KEY);
+      if (!raw) return { ok: false, message: 'Chưa có bản lưu hoàn tác nào trước đó.' };
+      const snap = JSON.parse(raw);
+      if (!snap || !Array.isArray(snap.students) || !snap.students.length) {
+        return { ok: false, message: 'Bản lưu hoàn tác trống.' };
+      }
+      state.students = snap.students;
+      if (Array.isArray(snap.classes) && snap.classes.length) {
+        state.classes = snap.classes;
+      } else {
+        state.classes = getUniqueClasses();
+      }
+      if (!state.students.some((s) => s.id === state.currentStudentId) && state.students[0]) {
+        state.currentStudentId = state.students[0].id;
+      }
+      save();
+      broadcastMonitorUpdate('school_data_update', 'undo_students');
+      pushCloudSchoolData();
+      return { ok: true, count: state.students.length, classesCount: getUniqueClasses().length };
+    } catch (_) {
+      return { ok: false, message: 'Không đọc được bản lưu hoàn tác.' };
+    }
+  }
+
+  function restoreBuiltinStudentAccounts() {
+    const pub = (typeof window !== 'undefined' && window.PUBLISHED_SCHOOL_DATA) || BUILTIN_PUBLISHED_DATA;
+    if (!pub || !Array.isArray(pub.students) || !pub.students.length) {
+      return { ok: false, message: 'Không tìm thấy danh sách học sinh gốc trong hệ thống.' };
+    }
+    saveStudentsUndoSnapshot('before_restore_builtin');
+    const curById = new Map((state.students || []).map((s) => [s.id, s]));
+    const curByAcc = new Map((state.students || []).map((s) => [String(s.accountId || ''), s]));
+
+    state.students = pub.students.map((orig) => {
+      const prev = curById.get(orig.id) || curByAcc.get(String(orig.accountId || ''));
+      const base = JSON.parse(JSON.stringify(orig));
+      if (prev) {
+        if (Array.isArray(prev.attendanceDates) && prev.attendanceDates.length > (base.attendanceDates || []).length) {
+          base.attendanceDates = prev.attendanceDates;
+          base.attendanceTimes = prev.attendanceTimes || base.attendanceTimes || {};
+        }
+        base.attendancePoints = Math.max(Number(base.attendancePoints || 0), Number(prev.attendancePoints || 0));
+        base.weeklyPoints = Math.max(Number(base.weeklyPoints || 0), Number(prev.weeklyPoints || 0));
+        base.monthlyPoints = Math.max(Number(base.monthlyPoints || 0), Number(prev.monthlyPoints || 0));
+        base.completedCount = Math.max(Number(base.completedCount || 0), Number(prev.completedCount || 0));
+        base.bestLessonScore = Math.max(Number(base.bestLessonScore || 0), Number(prev.bestLessonScore || 0));
+        if (prev.avgScore && !base.avgScore) base.avgScore = prev.avgScore;
+      }
+      return base;
+    });
+    state.classes = Array.isArray(pub.classes) && pub.classes.length
+      ? [...pub.classes]
+      : Array.from(new Set(state.students.map((s) => s.className))).sort();
+    if (!state.students.some((s) => s.id === state.currentStudentId) && state.students[0]) {
+      state.currentStudentId = state.students[0].id;
+    }
+    save();
+    broadcastMonitorUpdate('school_data_update', 'restore_builtin_students');
+    pushCloudSchoolData();
+    return { ok: true, count: state.students.length, classesCount: state.classes.length };
+  }
+
   function addStudentWithCreds(name, className, stt, yearPrefix = '27') {
+    saveStudentsUndoSnapshot('add_single');
     const creds = generateStudentCredentials(name, className, stt, yearPrefix);
     const existing = state.students.find((s) => s.accountId === creds.accountId);
     if (existing) {
@@ -1005,6 +1095,7 @@ window.SchoolStore = (function () {
   }
 
   function bulkUpsertStudents(parsedRecords) {
+    saveStudentsUndoSnapshot('bulk_upsert');
     let created = 0;
     let updated = 0;
     parsedRecords.forEach((rec) => {
@@ -2905,6 +2996,9 @@ window.SchoolStore = (function () {
     assignmentAppliesToStudent,
     addStudentWithCreds,
     bulkUpsertStudents,
+    restoreBuiltinStudentAccounts,
+    undoLastStudentAccountsChange,
+    hasStudentsUndoSnapshot,
     deleteStudent,
     getUniqueClasses,
     addClass,
