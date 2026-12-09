@@ -15696,18 +15696,38 @@
         const slug = stripAccents(rawTitle).replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 48) || 'So_Diem_DiaLi';
         const fileName = `${slug}_${Store.getToday()}.pdf`;
 
-        // Tạo vùng dựng trang độc lập ở đúng tọa độ (0,0) phía sau modal -> tuyệt đối KHÔNG lệch đầu trang, KHÔNG cắt ngang dòng, KHÔNG mất học sinh hay chữ ký!
+        // Tạo vùng dựng trang độc lập ở đúng tọa độ (0,0) phía sau modal -> tuyệt đối KHÔNG lệch đầu trang, KHÔNG cắt ngang dòng, căn đầy khổ A4 đẹp cân đối!
         const PAGE_W = 760;
+        const maxW = 190; // 210mm - 2*10mm lề trái/phải
+        const maxH = 276; // 297mm - 9mm trên - 12mm dưới (số trang đặt ở y=291mm)
+        const MAX_PAGE_PX = Math.floor((PAGE_W * maxH) / maxW) - 10; // ~1094px khớp sát chiều cao in A4
+
         stageHost = document.createElement('div');
         stageHost.style.cssText = `position:fixed;top:0;left:0;width:${PAGE_W}px;background:#ffffff;z-index:-1;pointer-events:none;opacity:1;overflow:visible;`;
         document.body.appendChild(stageHost);
+
+        const waitPaint = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 
         const pagesHtml = [];
         const rootOfficial = sheet.querySelector('.gb-pdf-official');
         const mainTable = sheet.querySelector('table');
 
         if (rootOfficial && mainTable) {
-          // Chia trang chính xác theo từng dòng học sinh, tự lặp lại tiêu đề bảng ở mỗi trang mới và đặt khung chữ ký trọn vẹn cuối trang cuối
+          // Đo chiều cao thực tế từng thành phần (tiêu đề, KPI, thead, từng dòng HS, khung chữ ký) để lấp đầy sát lề dưới A4
+          stageHost.innerHTML = `<div class="gb-pdf-official" style="width:${PAGE_W}px;padding:4px;background:#ffffff;">${rootOfficial.innerHTML}</div>`;
+          await waitPaint();
+          const mRoot = stageHost.firstElementChild;
+          const mTable = mRoot.querySelector('table');
+          const mThead = mTable ? mTable.querySelector('thead') : null;
+          const mRows = mTable ? Array.from(mTable.querySelectorAll('tbody tr')) : [];
+          const mRootRect = mRoot.getBoundingClientRect();
+          const mTblRect = mTable ? mTable.getBoundingClientRect() : mRootRect;
+          const topH = Math.max(0, Math.ceil(mTblRect.top - mRootRect.top));
+          const theadH = mThead ? Math.ceil(mThead.getBoundingClientRect().height) : 0;
+          const rowHeights = mRows.map((tr) => Math.max(20, Math.ceil(tr.getBoundingClientRect().height)));
+          const mSignEl = mRoot.querySelector('.gb-pdf-sign-grid');
+          const signH = mSignEl ? Math.max(120, Math.ceil(mRootRect.bottom - mTblRect.bottom)) : 0;
+
           const titleEl = rootOfficial.querySelector('.gb-pdf-title-block');
           const kpiEl = rootOfficial.querySelector('.gb-pdf-kpi-strip');
           const signEl = rootOfficial.querySelector('.gb-pdf-sign-grid');
@@ -15715,17 +15735,44 @@
           const bodyRows = Array.from(mainTable.querySelectorAll('tbody tr')).map((tr) => tr.outerHTML);
           const tableClass = mainTable.className || 'gb-pdf-table';
 
-          const FIRST_PAGE_ROWS = 28;
-          const NEXT_PAGE_ROWS = 30;
+          const padV = 10;
           const chunks = [];
+          const chunkUsedH = [];
           if (!bodyRows.length) {
             chunks.push([]);
+            chunkUsedH.push(padV + topH + theadH);
           } else {
-            chunks.push(bodyRows.slice(0, FIRST_PAGE_ROWS));
-            let offset = FIRST_PAGE_ROWS;
-            while (offset < bodyRows.length) {
-              chunks.push(bodyRows.slice(offset, offset + NEXT_PAGE_ROWS));
-              offset += NEXT_PAGE_ROWS;
+            let cur = [];
+            let usedH = padV + topH + theadH;
+            for (let k = 0; k < bodyRows.length; k++) {
+              const rh = rowHeights[k] || 25;
+              if (cur.length > 0 && usedH + rh > MAX_PAGE_PX) {
+                chunks.push(cur);
+                chunkUsedH.push(usedH);
+                cur = [];
+                usedH = padV + theadH;
+              }
+              cur.push(bodyRows[k]);
+              usedH += rh;
+            }
+            if (cur.length) {
+              chunks.push(cur);
+              chunkUsedH.push(usedH);
+            }
+          }
+
+          // Kiểm tra khung chữ ký ở trang cuối: nếu trang cuối vừa khít dòng HS mà không đủ chỗ cho chữ ký thì tách 3 dòng cuối sang cùng khung chữ ký (tránh trang chữ ký trơ trọi)
+          let signNeedsOwnPage = false;
+          if (signEl && chunks.length > 0) {
+            const lastIdx = chunks.length - 1;
+            if (chunkUsedH[lastIdx] + signH > MAX_PAGE_PX) {
+              if (chunks[lastIdx].length >= 6) {
+                const moved = chunks[lastIdx].splice(-3);
+                chunks.push(moved);
+                chunkUsedH.push(padV + theadH + moved.length * 25);
+              } else {
+                signNeedsOwnPage = true;
+              }
             }
           }
 
@@ -15734,15 +15781,26 @@
             const isLast = pIdx === chunks.length - 1;
             const topPart = isFirst ? `${titleEl ? titleEl.outerHTML : ''}${kpiEl ? kpiEl.outerHTML : ''}` : '';
             const tablePart = `<table class="${esc(tableClass)}">${theadHtml}<tbody>${rowsChunk.join('')}</tbody></table>`;
-            const signNeedsOwnPage = isLast && signEl && ((isFirst && rowsChunk.length > 23) || (!isFirst && rowsChunk.length > 28));
             const bottomPart = isLast && signEl && !signNeedsOwnPage ? signEl.outerHTML : '';
-            pagesHtml.push(`<div class="gb-pdf-official" style="width:${PAGE_W}px;padding:6px 4px;background:#ffffff;">${topPart}${tablePart}${bottomPart}</div>`);
-            if (signNeedsOwnPage && signEl) {
+            pagesHtml.push(`<div class="gb-pdf-official" style="width:${PAGE_W}px;padding:4px;background:#ffffff;">${topPart}${tablePart}${bottomPart}</div>`);
+            if (isLast && signNeedsOwnPage && signEl) {
               pagesHtml.push(`<div class="gb-pdf-official" style="width:${PAGE_W}px;padding:12px 4px;background:#ffffff;">${signEl.outerHTML}</div>`);
             }
           });
         } else if (mainTable) {
-          // Báo cáo PDF khác có bảng dài (VD: Báo cáo đề thi, Giám sát) -> cũng phân trang sạch theo từng dòng
+          // Báo cáo PDF khác có bảng dài (VD: Báo cáo đề thi, Giám sát) -> đo chiều cao thực tế từng dòng để lấp đầy A4
+          stageHost.innerHTML = `<div class="pdf-a4-sheet" style="width:${PAGE_W}px;padding:6px;box-shadow:none;background:#ffffff;">${sheet.innerHTML}</div>`;
+          await waitPaint();
+          const mRoot = stageHost.firstElementChild;
+          const mTable = mRoot.querySelector('table');
+          const mThead = mTable ? mTable.querySelector('thead') : null;
+          const mRows = mTable ? Array.from(mTable.querySelectorAll('tbody tr')) : [];
+          const mRootRect = mRoot.getBoundingClientRect();
+          const mTblRect = mTable ? mTable.getBoundingClientRect() : mRootRect;
+          const topH = Math.max(0, Math.ceil(mTblRect.top - mRootRect.top));
+          const theadH = mThead ? Math.ceil(mThead.getBoundingClientRect().height) : 0;
+          const rowHeights = mRows.map((tr) => Math.max(20, Math.ceil(tr.getBoundingClientRect().height)));
+
           const cloneWrap = sheet.cloneNode(true);
           const tblClone = cloneWrap.querySelector('table');
           const theadHtml = tblClone && tblClone.querySelector('thead') ? tblClone.querySelector('thead').outerHTML : '';
@@ -15761,20 +15819,28 @@
             }
           });
           const chunks = [];
-          if (!bodyRows.length) chunks.push([]);
-          else {
-            chunks.push(bodyRows.slice(0, 24));
-            let off = 24;
-            while (off < bodyRows.length) {
-              chunks.push(bodyRows.slice(off, off + 30));
-              off += 30;
+          if (!bodyRows.length) {
+            chunks.push([]);
+          } else {
+            let cur = [];
+            let usedH = 14 + topH + theadH;
+            for (let k = 0; k < bodyRows.length; k++) {
+              const rh = rowHeights[k] || 26;
+              if (cur.length > 0 && usedH + rh > MAX_PAGE_PX) {
+                chunks.push(cur);
+                cur = [];
+                usedH = 14 + theadH;
+              }
+              cur.push(bodyRows[k]);
+              usedH += rh;
             }
+            if (cur.length) chunks.push(cur);
           }
           chunks.forEach((rowsChunk, pIdx) => {
             const isFirst = pIdx === 0;
             const isLast = pIdx === chunks.length - 1;
             pagesHtml.push(
-              `<div class="pdf-a4-sheet" style="width:${PAGE_W}px;padding:8px 6px;box-shadow:none;background:#ffffff;">` +
+              `<div class="pdf-a4-sheet" style="width:${PAGE_W}px;padding:6px;box-shadow:none;background:#ffffff;">` +
                 `${isFirst ? beforeNodes.join('') : ''}` +
                 `<table class="${esc(tblCls)}">${theadHtml}<tbody>${rowsChunk.join('')}</tbody></table>` +
                 `${isLast ? afterNodes.join('') : ''}` +
@@ -15782,17 +15848,15 @@
             );
           });
         } else {
-          pagesHtml.push(`<div class="pdf-a4-sheet" style="width:${PAGE_W}px;padding:8px 6px;box-shadow:none;background:#ffffff;">${sheet.innerHTML}</div>`);
+          pagesHtml.push(`<div class="pdf-a4-sheet" style="width:${PAGE_W}px;padding:6px;box-shadow:none;background:#ffffff;">${sheet.innerHTML}</div>`);
         }
 
         const pdf = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
-        const maxW = 190; // 210mm - 2*10mm lề
-        const maxH = 272; // 297mm - 10mm trên - 15mm dưới (chừa số trang)
 
         for (let i = 0; i < pagesHtml.length; i++) {
           stageHost.innerHTML = pagesHtml[i];
           const pageEl = stageHost.firstElementChild;
-          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          await waitPaint();
           const captureH = Math.ceil(pageEl.scrollHeight || pageEl.getBoundingClientRect().height || 400);
           const canvas = await html2canvas(pageEl, {
             scale: 2,
@@ -15817,11 +15881,11 @@
             imgH = maxH;
           }
           const offsetX = 10 + (maxW - imgW) / 2;
-          pdf.addImage(canvas.toDataURL('image/png'), 'PNG', offsetX, 10, imgW, imgH, undefined, 'FAST');
+          pdf.addImage(canvas.toDataURL('image/png'), 'PNG', offsetX, 9, imgW, imgH, undefined, 'FAST');
           if (pagesHtml.length > 1) {
             pdf.setFontSize(9);
             pdf.setTextColor(100, 100, 100);
-            pdf.text(`Trang ${i + 1} / ${pagesHtml.length}`, 200, 290, { align: 'right' });
+            pdf.text(`Trang ${i + 1} / ${pagesHtml.length}`, 200, 291, { align: 'right' });
           }
         }
 
