@@ -415,7 +415,11 @@ window.SchoolStore = (function () {
     }
   }
 
-  function save() {
+  function save(opts = null) {
+    const fromSync = Boolean(opts && opts.fromSync);
+    if (!fromSync && state.role === 'teacher') {
+      state.lastLocalEditAt = Date.now();
+    }
     try {
       sessionStorage.setItem(
         'geo_tab_session_v1',
@@ -429,7 +433,9 @@ window.SchoolStore = (function () {
     }
     // Mọi thay đổi của Giáo viên (lớp, tài khoản HS, bài giao, đề, ngân hàng...) đều tự động được công bố lên Cloud cho điện thoại HS
     try {
-      if (state.role === 'teacher' && typeof scheduleAutoPublishWatch === 'function') scheduleAutoPublishWatch();
+      if (!fromSync && state.role === 'teacher' && typeof scheduleAutoPublishWatch === 'function') {
+        scheduleAutoPublishWatch();
+      }
     } catch (_) {}
   }
 
@@ -1799,6 +1805,22 @@ window.SchoolStore = (function () {
         (Array.isArray(pub.customMatrices) && pub.customMatrices.length > 0);
 
       const isCloudSrc = loadedFrom.includes('Cloud') || loadedFrom.includes('Live API');
+      // Không bao giờ để file tĩnh cũ (data/school-data.json) ghi đè dữ liệu mới hơn của GV hoặc dữ liệu HS đã đồng bộ từ Cloud
+      if (!isCloudSrc) {
+        const pubMs = pub.publishedAt ? Date.parse(pub.publishedAt) || 0 : 0;
+        const lastSyncMs = state.lastSyncedAt ? Date.parse(state.lastSyncedAt) || 0 : 0;
+        const lastEditMs = Number(state.lastLocalEditAt) || 0;
+        if (pubMs && ((lastSyncMs && pubMs <= lastSyncMs) || (lastEditMs && pubMs <= lastEditMs))) {
+          return { synced: false, count: 0, loadedFrom: '' };
+        }
+        if (
+          state.role === 'teacher' &&
+          ((state.students || []).length > (pub.students || []).length ||
+            (state.assignments || []).length > (pub.assignments || []).length)
+        ) {
+          return { synced: false, count: 0, loadedFrom: '' };
+        }
+      }
       const isCloudAuthoritativeForStudent = isCloudSrc && state.role !== 'teacher';
       const hasCloudAuthoritative =
         isCloudSrc &&
@@ -2010,7 +2032,7 @@ window.SchoolStore = (function () {
 
       state.lastSyncedAt = pub.publishedAt || new Date().toISOString();
       state.lastSyncedFrom = loadedFrom;
-      save();
+      save({ fromSync: true });
       return {
         synced: true,
         loadedFrom,
@@ -2162,9 +2184,24 @@ window.SchoolStore = (function () {
   let autoPublishWatchTimer = null;
   let autoPublishRetryTimer = null;
   let autoPublishRunning = false;
+  let autoPublishDirtyWhileRunning = false;
+  let pushInFlightPromise = null;
+  let pushQueuedAgain = false;
   let lastPublishedHash = '';
   let autoPublishFailCount = 0;
-  const cloudPublishStatus = { state: 'idle', at: 0, error: '', sizeKb: 0, students: 0, classes: 0, listeners: [] };
+  const cloudPublishStatus = {
+    state: 'idle',
+    at: 0,
+    error: '',
+    mode: '',
+    persistent: false,
+    fallbackReason: '',
+    apiOrigin: '',
+    sizeKb: 0,
+    students: 0,
+    classes: 0,
+    listeners: []
+  };
 
   function setCloudPublishStatus(patch) {
     Object.assign(cloudPublishStatus, patch || {});
@@ -2180,6 +2217,10 @@ window.SchoolStore = (function () {
       state: cloudPublishStatus.state,
       at: cloudPublishStatus.at,
       error: cloudPublishStatus.error,
+      mode: cloudPublishStatus.mode,
+      persistent: cloudPublishStatus.persistent,
+      fallbackReason: cloudPublishStatus.fallbackReason,
+      apiOrigin: cloudPublishStatus.apiOrigin,
       sizeKb: cloudPublishStatus.sizeKb,
       students: cloudPublishStatus.students,
       classes: cloudPublishStatus.classes
@@ -2241,52 +2282,66 @@ window.SchoolStore = (function () {
   }
 
   async function pushCloudSchoolData() {
-    try {
-      if (state.role !== 'teacher') return false;
-      if (!window.GeoLiveCloud || !window.GeoLiveCloud.pushSchoolData) return false;
-      if ((!window.GeoLiveCloud.isActive || !window.GeoLiveCloud.isActive()) && window.GeoLiveCloud.probeVercelApi) {
-        await window.GeoLiveCloud.probeVercelApi(true);
-      }
-      if (!window.GeoLiveCloud.isActive || !window.GeoLiveCloud.isActive()) {
-        setCloudPublishStatus({ state: 'offline', error: 'Chưa kết nối được Cloud (/api/school-sync) — kiểm tra mạng hoặc cấu hình Supabase.' });
-        return false;
-      }
-      setCloudPublishStatus({ state: 'sending', error: '' });
-      const payload = buildLightCloudSchoolPayload();
-      const bodyLen = JSON.stringify(payload).length;
-      const ok = await window.GeoLiveCloud.pushSchoolData(payload);
-      if (ok) {
-        lastPublishedHash = stablePayloadHash(payload);
-        autoPublishFailCount = 0;
-        const meta = window.GeoLiveCloud.getModeMeta ? window.GeoLiveCloud.getModeMeta() : {};
-        setCloudPublishStatus({
-          state: 'ok',
-          at: Date.now(),
-          error: '',
-          mode: meta.mode || '',
-          persistent: Boolean(meta.persistent),
-          fallbackReason: meta.fallbackReason || '',
-          apiOrigin: meta.apiOrigin || '',
-          sizeKb: Math.round(bodyLen / 1024),
-          students: (payload.students || []).length,
-          classes: (payload.classes || []).length
-        });
-      } else {
-        const tooBig = bodyLen > 4200000;
-        const lastErr = window.GeoLiveCloud.getLastError ? window.GeoLiveCloud.getLastError() : '';
-        setCloudPublishStatus({
-          state: 'error',
-          error: tooBig
-            ? `Gói dữ liệu quá lớn (${(bodyLen / 1048576).toFixed(1)} MB > 4,2 MB) — hãy xóa bớt đề/bài cũ có nhiều ảnh lớn.`
-            : `Gửi lên Cloud thất bại (${lastErr || 'mạng yếu hoặc máy chủ bận'}) — hệ thống sẽ tự thử lại.`,
-          sizeKb: Math.round(bodyLen / 1024)
-        });
-      }
-      return ok;
-    } catch (err) {
-      setCloudPublishStatus({ state: 'error', error: String((err && err.message) || err || 'Lỗi không xác định') });
-      return false;
+    if (pushInFlightPromise) {
+      pushQueuedAgain = true;
+      return pushInFlightPromise;
     }
+    pushInFlightPromise = (async () => {
+      let lastOk = false;
+      do {
+        pushQueuedAgain = false;
+        try {
+          if (state.role !== 'teacher') return false;
+          if (!window.GeoLiveCloud || !window.GeoLiveCloud.pushSchoolData) return false;
+          if ((!window.GeoLiveCloud.isActive || !window.GeoLiveCloud.isActive()) && window.GeoLiveCloud.probeVercelApi) {
+            await window.GeoLiveCloud.probeVercelApi(true);
+          }
+          if (!window.GeoLiveCloud.isActive || !window.GeoLiveCloud.isActive()) {
+            setCloudPublishStatus({ state: 'offline', error: 'Chưa kết nối được Cloud (/api/school-sync) — kiểm tra mạng hoặc cấu hình Supabase.' });
+            return false;
+          }
+          setCloudPublishStatus({ state: 'sending', error: '' });
+          const payload = buildLightCloudSchoolPayload();
+          const bodyLen = JSON.stringify(payload).length;
+          const ok = await window.GeoLiveCloud.pushSchoolData(payload);
+          lastOk = Boolean(ok);
+          if (ok) {
+            lastPublishedHash = stablePayloadHash(payload);
+            autoPublishFailCount = 0;
+            const meta = window.GeoLiveCloud.getModeMeta ? window.GeoLiveCloud.getModeMeta() : {};
+            setCloudPublishStatus({
+              state: 'ok',
+              at: Date.now(),
+              error: '',
+              mode: meta.mode || '',
+              persistent: Boolean(meta.persistent),
+              fallbackReason: meta.fallbackReason || '',
+              apiOrigin: meta.apiOrigin || '',
+              sizeKb: Math.round(bodyLen / 1024),
+              students: (payload.students || []).length,
+              classes: (payload.classes || []).length
+            });
+          } else {
+            const tooBig = bodyLen > 4200000;
+            const lastErr = window.GeoLiveCloud.getLastError ? window.GeoLiveCloud.getLastError() : '';
+            setCloudPublishStatus({
+              state: 'error',
+              error: tooBig
+                ? `Gói dữ liệu quá lớn (${(bodyLen / 1048576).toFixed(1)} MB > 4,2 MB) — hãy xóa bớt đề/bài cũ có nhiều ảnh lớn.`
+                : `Gửi lên Cloud thất bại (${lastErr || 'mạng yếu hoặc máy chủ bận'}) — hệ thống sẽ tự thử lại.`,
+              sizeKb: Math.round(bodyLen / 1024)
+            });
+          }
+        } catch (err) {
+          setCloudPublishStatus({ state: 'error', error: String((err && err.message) || err || 'Lỗi không xác định') });
+          lastOk = false;
+        }
+      } while (pushQueuedAgain);
+      return lastOk;
+    })().finally(() => {
+      pushInFlightPromise = null;
+    });
+    return pushInFlightPromise;
   }
 
   function scheduleCloudSchoolPublish() {
@@ -2300,7 +2355,11 @@ window.SchoolStore = (function () {
 
   // Tự động công bố mọi thay đổi của GV (tạo lớp, tạo tài khoản, giao bài, sửa đề, xóa...) lên Cloud để điện thoại HS nhận ngay, có tự thử lại khi lỗi
   async function runAutoPublishCheck() {
-    if (autoPublishRunning || state.role !== 'teacher') return;
+    if (state.role !== 'teacher') return;
+    if (autoPublishRunning) {
+      autoPublishDirtyWhileRunning = true;
+      return;
+    }
     autoPublishRunning = true;
     try {
       const payload = buildLightCloudSchoolPayload();
@@ -2321,6 +2380,10 @@ window.SchoolStore = (function () {
     } catch (_) {
     } finally {
       autoPublishRunning = false;
+      if (autoPublishDirtyWhileRunning) {
+        autoPublishDirtyWhileRunning = false;
+        scheduleAutoPublishWatch();
+      }
     }
   }
 
@@ -2381,6 +2444,8 @@ window.SchoolStore = (function () {
         if (Array.isArray(parsed.classes) && parsed.classes.length) state.classes = parsed.classes;
         if (Array.isArray(parsed.students) && parsed.students.length) state.students = parsed.students;
         if (Array.isArray(parsed.customNotifications)) state.customNotifications = parsed.customNotifications;
+        if (parsed.lastLocalEditAt) state.lastLocalEditAt = Number(parsed.lastLocalEditAt) || 0;
+        if (parsed.lastSyncedAt) state.lastSyncedAt = parsed.lastSyncedAt;
         if (parsed.cloudSyncConfig && typeof parsed.cloudSyncConfig === 'object') {
           state.cloudSyncConfig = parsed.cloudSyncConfig;
         }
