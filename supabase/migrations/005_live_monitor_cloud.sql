@@ -50,3 +50,20 @@ DROP POLICY IF EXISTS "geo_live_monitor_all" ON public.geo_live_monitor;
 
 CREATE POLICY "geo_live_monitor_all"
   ON public.geo_live_monitor FOR ALL USING (true) WITH CHECK (true);
+
+-- Bảng đồng bộ tự động Đề thi, Nhiệm vụ giao, Xóa đề & Mở đáp án từ Giáo viên → Học sinh
+CREATE TABLE IF NOT EXISTS public.geo_school_sync (
+  sync_key    TEXT PRIMARY KEY,
+  payload     JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at  TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.geo_school_sync ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "geo_school_sync_all" ON public.geo_school_sync;
+CREATE POLICY "geo_school_sync_all"
+  ON public.geo_school_sync FOR ALL USING (true) WITH CHECK (true);
+
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT ALL ON TABLE public.geo_live_monitor TO anon, authenticated;
+GRANT ALL ON TABLE public.geo_school_sync TO anon, authenticated;
