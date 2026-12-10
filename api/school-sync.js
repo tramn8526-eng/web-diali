@@ -16,7 +16,7 @@ const SYNC_KEY = 'geo_master_school_main';
 const REDIS_KEY = 'geo_master_school_sync_v1';
 
 if (!globalThis.__GEO_SCHOOL_SYNC__) {
-  globalThis.__GEO_SCHOOL_SYNC__ = { updatedAt: '', payload: null };
+  globalThis.__GEO_SCHOOL_SYNC__ = { updatedAt: '', payload: null, cacheAt: 0 };
 }
 
 function findEnvBySuffix(suffixes) {
@@ -26,7 +26,13 @@ function findEnvBySuffix(suffixes) {
   const keys = Object.keys(process.env || {});
   for (const s of suffixes) {
     const upper = s.toUpperCase();
-    const hit = keys.find((k) => k.toUpperCase().endsWith('_' + upper) && process.env[k] && String(process.env[k]).trim());
+    const hit = keys.find(
+      (k) =>
+        k.toUpperCase().endsWith('_' + upper) &&
+        !k.toUpperCase().includes('READ_ONLY') &&
+        process.env[k] &&
+        String(process.env[k]).trim()
+    );
     if (hit) return String(process.env[hit]).trim();
   }
   return '';
@@ -58,95 +64,134 @@ async function redisCmd(cfg, commandArr) {
     },
     body: JSON.stringify(commandArr)
   });
-  if (!resp.ok) throw new Error(`Redis HTTP ${resp.status}`);
+  if (!resp.ok) {
+    let detail = '';
+    try {
+      const txt = await resp.text();
+      if (txt) detail = ' - ' + txt.slice(0, 140);
+    } catch (_) {}
+    throw new Error(`Redis HTTP ${resp.status}${detail}`);
+  }
   const data = await resp.json();
+  if (data && data.error) throw new Error(`Redis: ${String(data.error).slice(0, 140)}`);
   return data.result;
 }
 
 async function readSnapshot(cfg) {
+  let fallbackReason = '';
   if (cfg.type === 'supabase') {
-    const resp = await fetch(
-      `${cfg.sbUrl}/rest/v1/${SYNC_TABLE}?sync_key=eq.${encodeURIComponent(SYNC_KEY)}&limit=1`,
-      { headers: { apikey: cfg.sbKey, Authorization: `Bearer ${cfg.sbKey}` } }
-    );
-    if (resp.ok) {
-      const arr = await resp.json();
-      const row = Array.isArray(arr) && arr[0] ? arr[0] : null;
-      if (row && row.payload) return { updatedAt: row.updated_at || '', payload: row.payload || null };
+    try {
+      const resp = await fetch(
+        `${cfg.sbUrl}/rest/v1/${SYNC_TABLE}?sync_key=eq.${encodeURIComponent(SYNC_KEY)}&limit=1`,
+        { headers: { apikey: cfg.sbKey, Authorization: `Bearer ${cfg.sbKey}` } }
+      );
+      if (resp.ok) {
+        const arr = await resp.json();
+        const row = Array.isArray(arr) && arr[0] ? arr[0] : null;
+        if (row && row.payload) {
+          globalThis.__GEO_SCHOOL_SYNC__ = { updatedAt: row.updated_at || '', payload: row.payload, cacheAt: Date.now() };
+          return { updatedAt: row.updated_at || '', payload: row.payload || null, actualBackend: 'supabase', persistent: true };
+        }
+      }
+      // Dự phòng: đọc từ bảng geo_live_monitor nếu geo_school_sync chưa được tạo
+      const resp2 = await fetch(
+        `${cfg.sbUrl}/rest/v1/geo_live_monitor?session_key=eq.${encodeURIComponent('__GEO_SCHOOL_SYNC__')}&limit=1`,
+        { headers: { apikey: cfg.sbKey, Authorization: `Bearer ${cfg.sbKey}` } }
+      );
+      if (resp2.ok) {
+        const arr2 = await resp2.json();
+        const row2 = Array.isArray(arr2) && arr2[0] ? arr2[0] : null;
+        const pl2 = row2 && Array.isArray(row2.violation_events) ? row2.violation_events[0] : null;
+        if (pl2) {
+          globalThis.__GEO_SCHOOL_SYNC__ = { updatedAt: (row2 && row2.updated_at) || '', payload: pl2, cacheAt: Date.now() };
+          return { updatedAt: (row2 && row2.updated_at) || '', payload: pl2, actualBackend: 'supabase', persistent: true };
+        }
+      }
+      if (resp.ok || resp2.ok) {
+        return { updatedAt: '', payload: null, actualBackend: 'supabase', persistent: true };
+      }
+      fallbackReason = `Supabase HTTP ${resp.status}/${resp2.status}`;
+    } catch (err) {
+      fallbackReason = String((err && err.message) || err || 'Supabase error');
     }
-    // Dự phòng: đọc từ bảng geo_live_monitor nếu geo_school_sync chưa được tạo
-    const resp2 = await fetch(
-      `${cfg.sbUrl}/rest/v1/geo_live_monitor?session_key=eq.${encodeURIComponent('__GEO_SCHOOL_SYNC__')}&limit=1`,
-      { headers: { apikey: cfg.sbKey, Authorization: `Bearer ${cfg.sbKey}` } }
-    );
-    if (!resp2.ok) return { updatedAt: '', payload: null };
-    const arr2 = await resp2.json();
-    const row2 = Array.isArray(arr2) && arr2[0] ? arr2[0] : null;
-    const pl2 = row2 && Array.isArray(row2.violation_events) ? row2.violation_events[0] : null;
-    return { updatedAt: (row2 && row2.updated_at) || '', payload: pl2 || null };
   }
   if (cfg.type === 'redis') {
-    const raw = await redisCmd(cfg, ['GET', REDIS_KEY]);
-    if (!raw) return { updatedAt: '', payload: null };
+    // Tận dụng cache 8 giây trong instance nóng để giảm 75% lượt gọi Redis miễn phí
+    const mem = globalThis.__GEO_SCHOOL_SYNC__;
+    if (mem && mem.payload && mem.cacheAt && Date.now() - mem.cacheAt < 8000) {
+      return { updatedAt: mem.updatedAt || '', payload: mem.payload, actualBackend: 'redis', persistent: true };
+    }
     try {
+      const raw = await redisCmd(cfg, ['GET', REDIS_KEY]);
+      if (!raw) return { updatedAt: '', payload: null, actualBackend: 'redis', persistent: true };
       const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-      return { updatedAt: parsed.updatedAt || '', payload: parsed.payload || null };
-    } catch (_) {
-      return { updatedAt: '', payload: null };
+      globalThis.__GEO_SCHOOL_SYNC__ = { updatedAt: parsed.updatedAt || '', payload: parsed.payload || null, cacheAt: Date.now() };
+      return { updatedAt: parsed.updatedAt || '', payload: parsed.payload || null, actualBackend: 'redis', persistent: true };
+    } catch (err) {
+      fallbackReason = String((err && err.message) || err || 'Redis error');
     }
   }
-  return globalThis.__GEO_SCHOOL_SYNC__;
+  const mem = globalThis.__GEO_SCHOOL_SYNC__ || { updatedAt: '', payload: null };
+  return { updatedAt: mem.updatedAt || '', payload: mem.payload || null, actualBackend: 'memory', persistent: false, fallbackReason };
 }
 
 async function writeSnapshot(cfg, payload) {
   const updatedAt = new Date().toISOString();
   const cleanPayload = Object.assign({}, payload, { publishedAt: updatedAt });
+  globalThis.__GEO_SCHOOL_SYNC__ = { updatedAt, payload: cleanPayload, cacheAt: Date.now() };
+  let fallbackReason = '';
 
   if (cfg.type === 'supabase') {
-    const resp = await fetch(`${cfg.sbUrl}/rest/v1/${SYNC_TABLE}?on_conflict=sync_key`, {
-      method: 'POST',
-      headers: {
-        apikey: cfg.sbKey,
-        Authorization: `Bearer ${cfg.sbKey}`,
-        'Content-Type': 'application/json',
-        Prefer: 'resolution=merge-duplicates,return=minimal'
-      },
-      body: JSON.stringify({
-        sync_key: SYNC_KEY,
-        payload: cleanPayload,
-        updated_at: updatedAt
-      })
-    });
-    if (resp.ok) return { updatedAt };
-    // Dự phòng: ghi vào geo_live_monitor nếu bảng geo_school_sync chưa tồn tại
-    const resp2 = await fetch(`${cfg.sbUrl}/rest/v1/geo_live_monitor?on_conflict=session_key`, {
-      method: 'POST',
-      headers: {
-        apikey: cfg.sbKey,
-        Authorization: `Bearer ${cfg.sbKey}`,
-        'Content-Type': 'application/json',
-        Prefer: 'resolution=merge-duplicates,return=minimal'
-      },
-      body: JSON.stringify({
-        session_key: '__GEO_SCHOOL_SYNC__',
-        student_id: '__GEO_SCHOOL_SYNC__',
-        student_name: '__SYSTEM__',
-        class_name: 'SYS',
-        exam_key: '__SCHOOL_SYNC__',
-        status: '__system_sync__',
-        violation_events: [cleanPayload],
-        updated_at: updatedAt
-      })
-    });
-    if (!resp2.ok) throw new Error(`Supabase school_sync HTTP ${resp.status}/${resp2.status}`);
-    return { updatedAt };
+    try {
+      const resp = await fetch(`${cfg.sbUrl}/rest/v1/${SYNC_TABLE}?on_conflict=sync_key`, {
+        method: 'POST',
+        headers: {
+          apikey: cfg.sbKey,
+          Authorization: `Bearer ${cfg.sbKey}`,
+          'Content-Type': 'application/json',
+          Prefer: 'resolution=merge-duplicates,return=minimal'
+        },
+        body: JSON.stringify({
+          sync_key: SYNC_KEY,
+          payload: cleanPayload,
+          updated_at: updatedAt
+        })
+      });
+      if (resp.ok) return { updatedAt, actualBackend: 'supabase', persistent: true };
+      const resp2 = await fetch(`${cfg.sbUrl}/rest/v1/geo_live_monitor?on_conflict=session_key`, {
+        method: 'POST',
+        headers: {
+          apikey: cfg.sbKey,
+          Authorization: `Bearer ${cfg.sbKey}`,
+          'Content-Type': 'application/json',
+          Prefer: 'resolution=merge-duplicates,return=minimal'
+        },
+        body: JSON.stringify({
+          session_key: '__GEO_SCHOOL_SYNC__',
+          student_id: '__GEO_SCHOOL_SYNC__',
+          student_name: '__SYSTEM__',
+          class_name: 'SYS',
+          exam_key: '__SCHOOL_SYNC__',
+          status: '__system_sync__',
+          violation_events: [cleanPayload],
+          updated_at: updatedAt
+        })
+      });
+      if (resp2.ok) return { updatedAt, actualBackend: 'supabase', persistent: true };
+      fallbackReason = `Supabase HTTP ${resp.status}/${resp2.status}`;
+    } catch (err) {
+      fallbackReason = String((err && err.message) || err || 'Supabase write error');
+    }
   }
   if (cfg.type === 'redis') {
-    await redisCmd(cfg, ['SET', REDIS_KEY, JSON.stringify({ updatedAt, payload: cleanPayload })]);
-    return { updatedAt };
+    try {
+      await redisCmd(cfg, ['SET', REDIS_KEY, JSON.stringify({ updatedAt, payload: cleanPayload })]);
+      return { updatedAt, actualBackend: 'redis', persistent: true };
+    } catch (err) {
+      fallbackReason = String((err && err.message) || err || 'Redis write error');
+    }
   }
-  globalThis.__GEO_SCHOOL_SYNC__ = { updatedAt, payload: cleanPayload };
-  return { updatedAt };
+  return { updatedAt, actualBackend: 'memory', persistent: false, fallbackReason };
 }
 
 module.exports = async function handler(req, res) {
@@ -167,12 +212,21 @@ module.exports = async function handler(req, res) {
       const snap = await readSnapshot(cfg);
       const since = String((req.query && req.query.since) || '').trim();
       if (since && snap.updatedAt && snap.updatedAt <= since) {
-        res.status(200).json({ ok: true, backend: cfg.type, unchanged: true, updatedAt: snap.updatedAt });
+        res.status(200).json({
+          ok: true,
+          backend: snap.actualBackend || cfg.type,
+          persistent: Boolean(snap.persistent),
+          fallbackReason: snap.fallbackReason || '',
+          unchanged: true,
+          updatedAt: snap.updatedAt
+        });
         return;
       }
       res.status(200).json({
         ok: true,
-        backend: cfg.type,
+        backend: snap.actualBackend || cfg.type,
+        persistent: Boolean(snap.persistent),
+        fallbackReason: snap.fallbackReason || '',
         unchanged: false,
         updatedAt: snap.updatedAt || '',
         payload: snap.payload || null
@@ -188,7 +242,13 @@ module.exports = async function handler(req, res) {
         return;
       }
       const saved = await writeSnapshot(cfg, payload);
-      res.status(200).json({ ok: true, backend: cfg.type, updatedAt: saved.updatedAt });
+      res.status(200).json({
+        ok: true,
+        backend: saved.actualBackend || cfg.type,
+        persistent: Boolean(saved.persistent),
+        fallbackReason: saved.fallbackReason || '',
+        updatedAt: saved.updatedAt
+      });
       return;
     }
 

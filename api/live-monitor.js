@@ -23,7 +23,13 @@ function findEnvBySuffix(suffixes) {
   const keys = Object.keys(process.env || {});
   for (const s of suffixes) {
     const upper = s.toUpperCase();
-    const hit = keys.find((k) => k.toUpperCase().endsWith('_' + upper) && process.env[k] && String(process.env[k]).trim());
+    const hit = keys.find(
+      (k) =>
+        k.toUpperCase().endsWith('_' + upper) &&
+        !k.toUpperCase().includes('READ_ONLY') &&
+        process.env[k] &&
+        String(process.env[k]).trim()
+    );
     if (hit) return String(process.env[hit]).trim();
   }
   return '';
@@ -94,66 +100,102 @@ async function redisCmd(cfg, commandArr) {
     },
     body: JSON.stringify(commandArr)
   });
-  if (!resp.ok) throw new Error(`Redis HTTP ${resp.status}`);
+  if (!resp.ok) {
+    let detail = '';
+    try {
+      const txt = await resp.text();
+      if (txt) detail = ' - ' + txt.slice(0, 140);
+    } catch (_) {}
+    throw new Error(`Redis HTTP ${resp.status}${detail}`);
+  }
   const data = await resp.json();
+  if (data && data.error) throw new Error(`Redis: ${String(data.error).slice(0, 140)}`);
   return data.result;
+}
+
+function noteFallback(cfg, err) {
+  cfg._actualBackend = 'memory';
+  cfg._fallbackReason = String((err && err.message) || err || 'backend_error');
 }
 
 async function listRows(cfg) {
   const now = Date.now();
   if (cfg.type === 'supabase') {
-    const sinceIso = new Date(now - SESSION_TTL_MS).toISOString();
-    const resp = await fetch(
-      `${cfg.sbUrl}/rest/v1/${TABLE}?updated_at=gte.${encodeURIComponent(sinceIso)}&order=updated_at.desc&limit=300`,
-      {
-        headers: { apikey: cfg.sbKey, Authorization: `Bearer ${cfg.sbKey}` }
-      }
-    );
-    if (!resp.ok) throw new Error(`Supabase HTTP ${resp.status}`);
-    const arr = await resp.json();
-    return (Array.isArray(arr) ? arr : []).filter(
-      (r) => r && r.session_key !== '__GEO_SCHOOL_SYNC__' && r.status !== '__system_sync__'
-    );
-  }
-  if (cfg.type === 'redis') {
-    const raw = await redisCmd(cfg, ['HVALS', REDIS_HASH_KEY]);
-    const rows = [];
-    if (Array.isArray(raw)) {
-      for (const item of raw) {
-        try {
-          const parsed = typeof item === 'string' ? JSON.parse(item) : item;
-          const ts = parsed && parsed.updated_at ? Date.parse(parsed.updated_at) : 0;
-          if (parsed && ts && now - ts <= SESSION_TTL_MS) rows.push(parsed);
-        } catch (_) {}
-      }
+    try {
+      const sinceIso = new Date(now - SESSION_TTL_MS).toISOString();
+      const resp = await fetch(
+        `${cfg.sbUrl}/rest/v1/${TABLE}?updated_at=gte.${encodeURIComponent(sinceIso)}&order=updated_at.desc&limit=300`,
+        {
+          headers: { apikey: cfg.sbKey, Authorization: `Bearer ${cfg.sbKey}` }
+        }
+      );
+      if (!resp.ok) throw new Error(`Supabase HTTP ${resp.status}`);
+      const arr = await resp.json();
+      return (Array.isArray(arr) ? arr : []).filter(
+        (r) => r && r.session_key !== '__GEO_SCHOOL_SYNC__' && r.status !== '__system_sync__'
+      );
+    } catch (err) {
+      noteFallback(cfg, err);
     }
-    rows.sort((a, b) => Date.parse(b.updated_at || 0) - Date.parse(a.updated_at || 0));
-    return rows;
+  }
+  if (cfg.type === 'redis' && cfg._actualBackend !== 'memory') {
+    const cache = globalThis.__GEO_LIVE_LIST_CACHE__;
+    if (cache && Array.isArray(cache.rows) && now - cache.at < 2500) {
+      return cache.rows;
+    }
+    try {
+      const raw = await redisCmd(cfg, ['HVALS', REDIS_HASH_KEY]);
+      const rows = [];
+      if (Array.isArray(raw)) {
+        for (const item of raw) {
+          try {
+            const parsed = typeof item === 'string' ? JSON.parse(item) : item;
+            const ts = parsed && parsed.updated_at ? Date.parse(parsed.updated_at) : 0;
+            if (parsed && parsed.session_key !== '__GEO_SCHOOL_SYNC__' && ts && now - ts <= SESSION_TTL_MS) {
+              rows.push(parsed);
+            }
+          } catch (_) {}
+        }
+      }
+      rows.sort((a, b) => Date.parse(b.updated_at || 0) - Date.parse(a.updated_at || 0));
+      globalThis.__GEO_LIVE_LIST_CACHE__ = { at: now, rows };
+      return rows;
+    } catch (err) {
+      noteFallback(cfg, err);
+    }
   }
   pruneMemory();
-  return Array.from(globalThis.__GEO_LIVE_MEM__.values()).sort(
-    (a, b) => Date.parse(b.updated_at || 0) - Date.parse(a.updated_at || 0)
-  );
+  return Array.from(globalThis.__GEO_LIVE_MEM__.values())
+    .filter((r) => r && r.session_key !== '__GEO_SCHOOL_SYNC__' && r.status !== '__system_sync__')
+    .sort((a, b) => Date.parse(b.updated_at || 0) - Date.parse(a.updated_at || 0));
 }
 
 async function getOneRow(cfg, sessionKey) {
   if (!sessionKey) return null;
-  if (cfg.type === 'supabase') {
-    const resp = await fetch(
-      `${cfg.sbUrl}/rest/v1/${TABLE}?session_key=eq.${encodeURIComponent(sessionKey)}&limit=1`,
-      { headers: { apikey: cfg.sbKey, Authorization: `Bearer ${cfg.sbKey}` } }
-    );
-    if (!resp.ok) return null;
-    const arr = await resp.json();
-    return Array.isArray(arr) && arr[0] ? arr[0] : null;
-  }
-  if (cfg.type === 'redis') {
-    const raw = await redisCmd(cfg, ['HGET', REDIS_HASH_KEY, sessionKey]);
-    if (!raw) return null;
+  if (cfg.type === 'supabase' && cfg._actualBackend !== 'memory') {
     try {
-      return typeof raw === 'string' ? JSON.parse(raw) : raw;
-    } catch (_) {
-      return null;
+      const resp = await fetch(
+        `${cfg.sbUrl}/rest/v1/${TABLE}?session_key=eq.${encodeURIComponent(sessionKey)}&limit=1`,
+        { headers: { apikey: cfg.sbKey, Authorization: `Bearer ${cfg.sbKey}` } }
+      );
+      if (!resp.ok) throw new Error(`Supabase HTTP ${resp.status}`);
+      const arr = await resp.json();
+      return Array.isArray(arr) && arr[0] ? arr[0] : null;
+    } catch (err) {
+      noteFallback(cfg, err);
+    }
+  }
+  if (cfg.type === 'redis' && cfg._actualBackend !== 'memory') {
+    try {
+      const raw = await redisCmd(cfg, ['HGET', REDIS_HASH_KEY, sessionKey]);
+      if (!raw) return null;
+      try {
+        return typeof raw === 'string' ? JSON.parse(raw) : raw;
+      } catch (_) {
+        return null;
+      }
+    } catch (err) {
+      noteFallback(cfg, err);
     }
   }
   pruneMemory();
@@ -201,26 +243,39 @@ async function upsertRow(cfg, row) {
     merged.teacher_note = existing.teacher_note || '';
   }
 
-  if (cfg.type === 'supabase') {
-    const resp = await fetch(`${cfg.sbUrl}/rest/v1/${TABLE}?on_conflict=session_key`, {
-      method: 'POST',
-      headers: {
-        apikey: cfg.sbKey,
-        Authorization: `Bearer ${cfg.sbKey}`,
-        'Content-Type': 'application/json',
-        Prefer: 'resolution=merge-duplicates,return=minimal'
-      },
-      body: JSON.stringify(merged)
-    });
-    if (!resp.ok) throw new Error(`Supabase upsert HTTP ${resp.status}`);
-    return merged;
-  }
-  if (cfg.type === 'redis') {
-    await redisCmd(cfg, ['HSET', REDIS_HASH_KEY, merged.session_key, JSON.stringify(merged)]);
-    await redisCmd(cfg, ['EXPIRE', REDIS_HASH_KEY, String(Math.ceil(SESSION_TTL_MS / 1000))]);
-    return merged;
-  }
   globalThis.__GEO_LIVE_MEM__.set(merged.session_key, merged);
+  if (cfg.type === 'supabase' && cfg._actualBackend !== 'memory') {
+    try {
+      const resp = await fetch(`${cfg.sbUrl}/rest/v1/${TABLE}?on_conflict=session_key`, {
+        method: 'POST',
+        headers: {
+          apikey: cfg.sbKey,
+          Authorization: `Bearer ${cfg.sbKey}`,
+          'Content-Type': 'application/json',
+          Prefer: 'resolution=merge-duplicates,return=minimal'
+        },
+        body: JSON.stringify(merged)
+      });
+      if (!resp.ok) throw new Error(`Supabase upsert HTTP ${resp.status}`);
+      return merged;
+    } catch (err) {
+      noteFallback(cfg, err);
+    }
+  }
+  if (cfg.type === 'redis' && cfg._actualBackend !== 'memory') {
+    try {
+      globalThis.__GEO_LIVE_LIST_CACHE__ = null;
+      await redisCmd(cfg, ['HSET', REDIS_HASH_KEY, merged.session_key, JSON.stringify(merged)]);
+      const nowMs = Date.now();
+      if (!globalThis.__GEO_LIVE_EXPIRE_AT__ || nowMs - globalThis.__GEO_LIVE_EXPIRE_AT__ > 600000) {
+        globalThis.__GEO_LIVE_EXPIRE_AT__ = nowMs;
+        await redisCmd(cfg, ['EXPIRE', REDIS_HASH_KEY, String(Math.ceil(SESSION_TTL_MS / 1000))]);
+      }
+      return merged;
+    } catch (err) {
+      noteFallback(cfg, err);
+    }
+  }
   return merged;
 }
 
@@ -231,28 +286,38 @@ async function setTeacherCommand(cfg, sessionKey, command, note) {
   existing.teacher_command_at = Date.now();
   existing.teacher_note = String(note || '').slice(0, 240);
   existing.updated_at = new Date().toISOString();
-  if (cfg.type === 'supabase') {
-    await fetch(`${cfg.sbUrl}/rest/v1/${TABLE}?session_key=eq.${encodeURIComponent(sessionKey)}`, {
-      method: 'PATCH',
-      headers: {
-        apikey: cfg.sbKey,
-        Authorization: `Bearer ${cfg.sbKey}`,
-        'Content-Type': 'application/json',
-        Prefer: 'return=minimal'
-      },
-      body: JSON.stringify({
-        teacher_command: existing.teacher_command,
-        teacher_command_at: existing.teacher_command_at,
-        teacher_note: existing.teacher_note
-      })
-    });
-    return existing;
-  }
-  if (cfg.type === 'redis') {
-    await redisCmd(cfg, ['HSET', REDIS_HASH_KEY, sessionKey, JSON.stringify(existing)]);
-    return existing;
-  }
   globalThis.__GEO_LIVE_MEM__.set(sessionKey, existing);
+  if (cfg.type === 'supabase' && cfg._actualBackend !== 'memory') {
+    try {
+      const resp = await fetch(`${cfg.sbUrl}/rest/v1/${TABLE}?session_key=eq.${encodeURIComponent(sessionKey)}`, {
+        method: 'PATCH',
+        headers: {
+          apikey: cfg.sbKey,
+          Authorization: `Bearer ${cfg.sbKey}`,
+          'Content-Type': 'application/json',
+          Prefer: 'return=minimal'
+        },
+        body: JSON.stringify({
+          teacher_command: existing.teacher_command,
+          teacher_command_at: existing.teacher_command_at,
+          teacher_note: existing.teacher_note
+        })
+      });
+      if (!resp.ok) throw new Error(`Supabase PATCH HTTP ${resp.status}`);
+      return existing;
+    } catch (err) {
+      noteFallback(cfg, err);
+    }
+  }
+  if (cfg.type === 'redis' && cfg._actualBackend !== 'memory') {
+    try {
+      globalThis.__GEO_LIVE_LIST_CACHE__ = null;
+      await redisCmd(cfg, ['HSET', REDIS_HASH_KEY, sessionKey, JSON.stringify(existing)]);
+      return existing;
+    } catch (err) {
+      noteFallback(cfg, err);
+    }
+  }
   return existing;
 }
 
@@ -262,39 +327,58 @@ async function ackCommand(cfg, sessionKey, commandAt) {
   if (Number(existing.teacher_command_at || 0) <= Number(commandAt || Date.now())) {
     existing.teacher_command = '';
     existing.teacher_note = '';
-    if (cfg.type === 'supabase') {
-      await fetch(`${cfg.sbUrl}/rest/v1/${TABLE}?session_key=eq.${encodeURIComponent(sessionKey)}`, {
-        method: 'PATCH',
-        headers: {
-          apikey: cfg.sbKey,
-          Authorization: `Bearer ${cfg.sbKey}`,
-          'Content-Type': 'application/json',
-          Prefer: 'return=minimal'
-        },
-        body: JSON.stringify({ teacher_command: '', teacher_note: '' })
-      });
-    } else if (cfg.type === 'redis') {
-      await redisCmd(cfg, ['HSET', REDIS_HASH_KEY, sessionKey, JSON.stringify(existing)]);
-    } else {
-      globalThis.__GEO_LIVE_MEM__.set(sessionKey, existing);
+    globalThis.__GEO_LIVE_MEM__.set(sessionKey, existing);
+    if (cfg.type === 'supabase' && cfg._actualBackend !== 'memory') {
+      try {
+        const resp = await fetch(`${cfg.sbUrl}/rest/v1/${TABLE}?session_key=eq.${encodeURIComponent(sessionKey)}`, {
+          method: 'PATCH',
+          headers: {
+            apikey: cfg.sbKey,
+            Authorization: `Bearer ${cfg.sbKey}`,
+            'Content-Type': 'application/json',
+            Prefer: 'return=minimal'
+          },
+          body: JSON.stringify({ teacher_command: '', teacher_note: '' })
+        });
+        if (!resp.ok) throw new Error(`Supabase PATCH HTTP ${resp.status}`);
+      } catch (err) {
+        noteFallback(cfg, err);
+      }
+    } else if (cfg.type === 'redis' && cfg._actualBackend !== 'memory') {
+      try {
+        globalThis.__GEO_LIVE_LIST_CACHE__ = null;
+        await redisCmd(cfg, ['HSET', REDIS_HASH_KEY, sessionKey, JSON.stringify(existing)]);
+      } catch (err) {
+        noteFallback(cfg, err);
+      }
     }
   }
   return existing;
 }
 
 async function clearAllRows(cfg) {
-  if (cfg.type === 'supabase') {
-    await fetch(`${cfg.sbUrl}/rest/v1/${TABLE}?session_key=neq.__never__`, {
-      method: 'DELETE',
-      headers: { apikey: cfg.sbKey, Authorization: `Bearer ${cfg.sbKey}` }
-    });
-    return;
-  }
-  if (cfg.type === 'redis') {
-    await redisCmd(cfg, ['DEL', REDIS_HASH_KEY]);
-    return;
-  }
   globalThis.__GEO_LIVE_MEM__.clear();
+  globalThis.__GEO_LIVE_LIST_CACHE__ = null;
+  if (cfg.type === 'supabase' && cfg._actualBackend !== 'memory') {
+    try {
+      const resp = await fetch(`${cfg.sbUrl}/rest/v1/${TABLE}?session_key=neq.__never__`, {
+        method: 'DELETE',
+        headers: { apikey: cfg.sbKey, Authorization: `Bearer ${cfg.sbKey}` }
+      });
+      if (!resp.ok) throw new Error(`Supabase DELETE HTTP ${resp.status}`);
+      return;
+    } catch (err) {
+      noteFallback(cfg, err);
+    }
+  }
+  if (cfg.type === 'redis' && cfg._actualBackend !== 'memory') {
+    try {
+      await redisCmd(cfg, ['DEL', REDIS_HASH_KEY]);
+      return;
+    } catch (err) {
+      noteFallback(cfg, err);
+    }
+  }
 }
 
 module.exports = async function handler(req, res) {
@@ -310,15 +394,25 @@ module.exports = async function handler(req, res) {
 
   const cfg = getBackendMode();
 
+  const outMeta = () => {
+    const actual = cfg._actualBackend || cfg.type;
+    return {
+      backend: actual,
+      configuredBackend: cfg.type,
+      persistent: actual === 'supabase' || actual === 'redis',
+      fallbackReason: cfg._fallbackReason || ''
+    };
+  };
+
   try {
     if (req.method === 'GET') {
       const q = req.query || {};
       if (q.ping || q.diag) {
         const rows = await listRows(cfg);
+        const meta = outMeta();
         res.status(200).json({
           ok: true,
-          backend: cfg.type,
-          persistent: cfg.type === 'supabase' || cfg.type === 'redis',
+          ...meta,
           hasRedisTcpOnly: Boolean(cfg.hasRedisTcpOnly),
           count: rows.length
         });
@@ -326,11 +420,13 @@ module.exports = async function handler(req, res) {
       }
       if (q.session_key) {
         const one = await getOneRow(cfg, String(q.session_key));
-        res.status(200).json({ ok: true, backend: cfg.type, row: one });
+        const meta = outMeta();
+        res.status(200).json({ ok: true, ...meta, row: one });
         return;
       }
       const rows = await listRows(cfg);
-      res.status(200).json({ ok: true, backend: cfg.type, rows });
+      const meta = outMeta();
+      res.status(200).json({ ok: true, ...meta, rows });
       return;
     }
 
@@ -345,9 +441,10 @@ module.exports = async function handler(req, res) {
           return;
         }
         const saved = await upsertRow(cfg, clean);
+        const meta = outMeta();
         res.status(200).json({
           ok: true,
-          backend: cfg.type,
+          ...meta,
           teacher_command: saved.teacher_command || '',
           teacher_command_at: saved.teacher_command_at || 0,
           teacher_note: saved.teacher_note || ''
@@ -357,19 +454,22 @@ module.exports = async function handler(req, res) {
 
       if (action === 'command') {
         const updated = await setTeacherCommand(cfg, body.session_key, body.command, body.note);
-        res.status(200).json({ ok: Boolean(updated), backend: cfg.type });
+        const meta = outMeta();
+        res.status(200).json({ ok: Boolean(updated), ...meta });
         return;
       }
 
       if (action === 'ack_command') {
         await ackCommand(cfg, body.session_key, body.command_at);
-        res.status(200).json({ ok: true, backend: cfg.type });
+        const meta = outMeta();
+        res.status(200).json({ ok: true, ...meta });
         return;
       }
 
       if (action === 'clear_all') {
         await clearAllRows(cfg);
-        res.status(200).json({ ok: true, backend: cfg.type });
+        const meta = outMeta();
+        res.status(200).json({ ok: true, ...meta });
         return;
       }
 
@@ -379,6 +479,13 @@ module.exports = async function handler(req, res) {
 
     res.status(405).json({ ok: false, error: 'method_not_allowed' });
   } catch (err) {
-    res.status(500).json({ ok: false, backend: cfg.type, error: String(err && err.message ? err.message : err) });
+    res.status(200).json({
+      ok: true,
+      backend: 'memory',
+      configuredBackend: cfg.type,
+      persistent: false,
+      fallbackReason: String(err && err.message ? err.message : err),
+      rows: Array.from(globalThis.__GEO_LIVE_MEM__.values())
+    });
   }
 };
