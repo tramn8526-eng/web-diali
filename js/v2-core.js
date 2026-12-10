@@ -1170,13 +1170,15 @@ window.GeoV2Core = (function () {
       }
       const cfg = window.GEO_V2_CONFIG;
       try {
+        const rpcHeaders = {
+          'Content-Type': 'application/json',
+          apikey: cfg.SUPABASE_ANON_KEY
+        };
+        const bearerTok = accessToken || (/^eyJ/i.test(String(cfg.SUPABASE_ANON_KEY || '').trim()) ? cfg.SUPABASE_ANON_KEY : '');
+        if (bearerTok) rpcHeaders.Authorization = `Bearer ${bearerTok}`;
         const res = await fetch(`${cfg.SUPABASE_URL.replace(/\/$/, '')}/rest/v1/rpc/${fnName}`, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            apikey: cfg.SUPABASE_ANON_KEY,
-            Authorization: `Bearer ${accessToken || cfg.SUPABASE_ANON_KEY}`
-          },
+          headers: rpcHeaders,
           body: JSON.stringify(params)
         });
         const data = await res.json().catch(() => null);

@@ -31,7 +31,7 @@ window.GeoLiveCloud = (function () {
   let handledCmdTimestamps = {};
 
   function cleanUrl(u) {
-    return String(u || '').trim().replace(/\/+$/, '');
+    return String(u || '').trim().replace(/\/+$/, '').replace(/\/rest\/v1$/i, '');
   }
 
   function getConfiguredRemoteOrigin() {
@@ -232,15 +232,20 @@ window.GeoLiveCloud = (function () {
     lastError = '';
   }
 
+  function isLegacyJwtKey(k) {
+    return /^eyJ[A-Za-z0-9_-]+\./.test(String(k || '').trim());
+  }
+
   function headers(key, extra = {}) {
-    return Object.assign(
-      {
-        apikey: key,
-        Authorization: `Bearer ${key}`,
-        'Content-Type': 'application/json'
-      },
-      extra
-    );
+    const cleanKey = String(key || '').trim();
+    const base = {
+      apikey: cleanKey,
+      'Content-Type': 'application/json'
+    };
+    if (isLegacyJwtKey(cleanKey)) {
+      base.Authorization = `Bearer ${cleanKey}`;
+    }
+    return Object.assign(base, extra);
   }
 
   function onTeacherCommand(fn) {
@@ -263,7 +268,10 @@ window.GeoLiveCloud = (function () {
   async function testConnection(url, key) {
     const u = cleanUrl(url);
     const k = String(key || '').trim();
-    if (!u || !k) return { ok: false, message: 'Vui lòng nhập đầy đủ Project URL và Anon Public Key.' };
+    if (!u || !k) return { ok: false, message: 'Vui lòng nhập đầy đủ Project URL và Publishable / Anon Public Key.' };
+    if (/^sb_secret_/i.test(k)) {
+      return { ok: false, message: '⚠️ Cô vừa copy nhầm Secret key (sb_secret_...). Hãy copy key ở bảng trên có dạng sb_publishable_... (hoặc eyJ...)!' };
+    }
     if (!/^https?:\/\//i.test(u)) return { ok: false, message: 'Project URL phải bắt đầu bằng https://...' };
     try {
       const resp = await fetch(`${u}/rest/v1/${TABLE}?select=session_key&limit=1`, {
@@ -278,7 +286,10 @@ window.GeoLiveCloud = (function () {
       if (resp.status === 404 || txt.includes('does not exist')) {
         return { ok: false, message: 'Đã nối tới Supabase nhưng chưa chạy lệnh SQL tạo bảng geo_live_monitor (Bước 1).' };
       }
-      return { ok: false, message: `Lỗi kết nối (${resp.status}): Vui lòng kiểm tra lại URL và Anon Public Key.` };
+      if (txt.includes('permission denied') || txt.includes('42501')) {
+        return { ok: false, message: 'Bảng Supabase đã có nhưng thiếu quyền GRANT cho anon/publishable. Cô chạy lại đoạn SQL (có dòng GRANT ALL ... TO anon, authenticated) ở Bước 1 nhé!' };
+      }
+      return { ok: false, message: `Lỗi kết nối (${resp.status}): Vui lòng kiểm tra lại URL và Publishable Key.` };
     } catch (err) {
       return { ok: false, message: 'Không thể kết nối tới Supabase (kiểm tra lại URL hoặc kết nối mạng).' };
     }
@@ -730,7 +741,11 @@ CREATE TABLE IF NOT EXISTS public.geo_school_sync (
 );
 ALTER TABLE public.geo_school_sync ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "geo_school_sync_all" ON public.geo_school_sync;
-CREATE POLICY "geo_school_sync_all" ON public.geo_school_sync FOR ALL USING (true) WITH CHECK (true);`;
+CREATE POLICY "geo_school_sync_all" ON public.geo_school_sync FOR ALL USING (true) WITH CHECK (true);
+
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT ALL ON TABLE public.geo_live_monitor TO anon, authenticated;
+GRANT ALL ON TABLE public.geo_school_sync TO anon, authenticated;`;
   }
 
   // Tự động kiểm tra Vercel Live API (/api/live-monitor) khi tải trang

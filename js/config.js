@@ -10,8 +10,8 @@ window.GEO_V2_CONFIG = {
   APP_NAME: 'GEO MASTER 2027 — Địa Lí THPT',
   VERSION: '2.0.0',
   TIMEZONE: 'Asia/Ho_Chi_Minh',
-  SUPABASE_URL: '',       // VD: 'https://your-project.supabase.co'
-  SUPABASE_ANON_KEY: '',  // Public anon key từ Supabase Dashboard → Project Settings → API
+  SUPABASE_URL: 'https://zyehbvfdhjndepsktfue.supabase.co',
+  SUPABASE_ANON_KEY: 'sb_publishable_synIqj2ICYVOK52ajjW9dA_HdtSR5dV',
   DEFAULT_EXAM_MINUTES: 35, // Có thể đổi 35 hoặc 50 phút trong Cấu hình Giáo viên
   DAILY_XP_CAP: 100
 };
