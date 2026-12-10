@@ -17105,25 +17105,31 @@
         lines.push(r.ok ? '✅ Supabase Cloud: KẾT NỐI TỐT (bền vững 100% cho 100–500 HS)' : '❌ Supabase Cloud: ' + r.message);
       }
       try {
-        const resp = await fetch('/api/live-monitor?diag=1', { cache: 'no-store' });
+        if (window.GeoLiveCloud && window.GeoLiveCloud.probeVercelApi) {
+          await window.GeoLiveCloud.probeVercelApi(true);
+        }
+        const apiOrigin =
+          window.GeoLiveCloud && window.GeoLiveCloud.getApiOrigin ? window.GeoLiveCloud.getApiOrigin() : '';
+        const resp = await fetch(`${apiOrigin}/api/live-monitor?diag=1`, { cache: 'no-store' });
         if (resp.ok) {
           const d = await resp.json();
           if (d.backend === 'redis') {
-            lines.push(`✅ Vercel Upstash Redis: HOẠT ĐỘNG BỀN VỮNG (hiện có ${d.count || 0} phiên).`);
+            lines.push(`✅ Vercel Upstash Redis (${apiOrigin || 'same-origin'}): HOẠT ĐỘNG BỀN VỮNG (hiện có ${d.count || 0} phiên).`);
           } else if (d.backend === 'supabase') {
-            lines.push(`✅ Vercel Supabase Env: HOẠT ĐỘNG BỀN VỮNG (hiện có ${d.count || 0} phiên).`);
+            lines.push(`✅ Vercel Supabase Env (${apiOrigin || 'same-origin'}): HOẠT ĐỘNG BỀN VỮNG (hiện có ${d.count || 0} phiên).`);
           } else {
+            const fbNote = d.fallbackReason ? ` [Lỗi DB cũ: ${d.fallbackReason}]` : '';
             lines.push(
               d.hasRedisTcpOnly
-                ? '⚠️ Vercel đang có REDIS_URL (TCP) nhưng chưa có Upstash REST (UPSTASH_REDIS_REST_URL). Hãy tạo Upstash Redis trong Storage hoặc dán Supabase Free ở trên!'
-                : `⚠️ Vercel API đang chạy BỘ NHỚ TẠM (memory, ${d.count || 0} phiên). Khi >10 HS thi cùng lúc sẽ bị tách máy chủ — hãy bật Upstash Redis trên Vercel Storage hoặc dán Supabase Free!`
+                ? `⚠️ Vercel đang có REDIS_URL (TCP) nhưng chưa có Upstash REST.${fbNote} Hãy dán Supabase Free ở trên để lưu vĩnh viễn!`
+                : `⚠️ Cloud (${apiOrigin || 'same-origin'}) đang chạy BỘ NHỚ TẠM (memory, ${d.count || 0} phiên).${fbNote} Hãy nối Supabase Cloud Free hoặc sửa Upstash Redis để lưu vĩnh viễn 100%!`
             );
           }
         } else {
-          lines.push('ℹ️ Không tìm thấy /api/live-monitor (web đang chạy file tĩnh — cần dán Supabase Cloud Free ở trên).');
+          lines.push('ℹ️ Không tìm thấy /api/live-monitor (cần đẩy thư mục api/ lên Vercel hoặc dán Supabase Cloud Free ở trên).');
         }
       } catch (_) {
-        lines.push('ℹ️ Không gọi được /api/live-monitor (web đang chạy cục bộ/tĩnh).');
+        lines.push('ℹ️ Không gọi được /api/live-monitor (kiểm tra mạng hoặc dán Supabase Cloud Free ở trên).');
       }
       if (stEl) {
         const ok = lines.some((l) => l.startsWith('✅'));
@@ -17325,7 +17331,7 @@
       } else if (ui.route === 'trac-nghiem') {
         renderTeacherExamsBanner();
       } else if (ui.route === 'hoc-sinh') {
-        renderStudent();
+        renderStudentHub();
       } else if (ui.route === 'ly-thuyet') {
         renderTheory();
       }
@@ -17942,8 +17948,13 @@
     const hh = s.at ? new Date(s.at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '';
     if (s.state === 'ok') {
       pill.classList.add('is-ok');
-      pill.textContent = `☁️ HS đã nhận lúc ${hh} · ${s.students} HS · ${s.classes} lớp`;
-      pill.title = 'Dữ liệu GV đã gửi lên Cloud. Điện thoại HS tự cập nhật sau tối đa vài giây. Bấm để gửi lại ngay.';
+      const isTempMem = s.persistent === false;
+      pill.textContent = isTempMem
+        ? `🟡 HS đã nhận (Tạm) ${hh} · ${s.students} HS · ${s.classes} lớp`
+        : `☁️ HS đã nhận lúc ${hh} · ${s.students} HS · ${s.classes} lớp`;
+      pill.title = isTempMem
+        ? `Dữ liệu GV đã gửi lên Cloud (${s.apiOrigin || ''}) nhưng máy chủ đang chạy bộ nhớ tạm${s.fallbackReason ? ' (' + s.fallbackReason + ')' : ''}. Nên nối Supabase Free hoặc sửa Redis để lưu vĩnh viễn!`
+        : 'Dữ liệu GV đã lưu bền vững lên Cloud. Điện thoại HS tự cập nhật sau tối đa vài giây. Bấm để gửi lại ngay.';
     } else if (s.state === 'sending') {
       pill.classList.add('is-busy');
       pill.textContent = '⏳ Đang gửi sang điện thoại HS...';
@@ -17984,10 +17995,11 @@
         renderCurrentView();
       }
       if (window.GeoLiveCloud && window.GeoLiveCloud.probeVercelApi) {
-        await window.GeoLiveCloud.probeVercelApi();
+        await window.GeoLiveCloud.probeVercelApi(true);
       }
       if (Store.getState().role === 'teacher') {
         await Store.pushCloudSchoolData();
+        updateTeacherSyncPill(Store.getCloudPublishStatus());
       } else {
         const cloudRes = await Store.pullCloudSchoolData(true);
         if (cloudRes && cloudRes.synced) {
@@ -17997,10 +18009,14 @@
       }
     });
 
-    // Tự động kiểm tra bài giao / đề thi / lệnh xóa đề mới từ cô Trâm mỗi 6 giây (HS) và kéo bài nộp + vi phạm mới (GV)
+    // Tự động kiểm tra bài giao / đề thi / lệnh xóa đề mới từ cô Trâm mỗi 8 giây (HS) và kéo bài nộp + vi phạm mới (GV)
     setInterval(async () => {
       if (document.hidden) return;
       if (Store.getState().role === 'teacher') {
+        const ps = Store.getCloudPublishStatus();
+        if (ps && (ps.state === 'error' || ps.state === 'offline')) {
+          Store.forcePublishNow();
+        }
         if (ui.route === 'giao-vien') {
           syncCloudSubmissionsToTeacher(false, false);
         }
@@ -18041,7 +18057,7 @@
         renderHeader();
         renderCurrentView();
       }
-    }, 6000);
+    }, 8000);
   }
 
   document.addEventListener('DOMContentLoaded', init);

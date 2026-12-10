@@ -1073,6 +1073,8 @@ window.SchoolStore = (function () {
       existing.stt = creds.stt;
       existing.password = creds.password;
       save();
+      broadcastMonitorUpdate('school_data_update', creds.accountId);
+      scheduleCloudSchoolPublish();
       return { student: existing, updated: true };
     }
     const st = {
@@ -1095,6 +1097,8 @@ window.SchoolStore = (function () {
     };
     state.students.push(st);
     save();
+    broadcastMonitorUpdate('school_data_update', creds.accountId);
+    scheduleCloudSchoolPublish();
     return { student: st, updated: false };
   }
 
@@ -1103,7 +1107,9 @@ window.SchoolStore = (function () {
     let created = 0;
     let updated = 0;
     parsedRecords.forEach((rec) => {
-      addClass(rec.className);
+      if (!Array.isArray(state.classes)) state.classes = [];
+      const cleanCls = normalizeClassName(rec.className);
+      if (cleanCls && !state.classes.includes(cleanCls)) state.classes.push(cleanCls);
       const existing = state.students.find((s) => s.accountId === rec.accountId);
       if (existing) {
         existing.name = rec.name;
@@ -1135,6 +1141,8 @@ window.SchoolStore = (function () {
       }
     });
     save();
+    broadcastMonitorUpdate('school_data_update', 'bulk_students');
+    scheduleCloudSchoolPublish();
     return { created, updated };
   }
 
@@ -1145,6 +1153,8 @@ window.SchoolStore = (function () {
       state.currentStudentId = state.students[0].id;
     }
     save();
+    broadcastMonitorUpdate('school_data_update', 'delete_student');
+    scheduleCloudSchoolPublish();
     return true;
   }
 
@@ -1161,6 +1171,8 @@ window.SchoolStore = (function () {
     if (!state.classes.includes(clean)) {
       state.classes.push(clean);
       save();
+      broadcastMonitorUpdate('school_data_update', 'add_class_' + clean);
+      scheduleCloudSchoolPublish();
     }
     return clean;
   }
@@ -1168,6 +1180,8 @@ window.SchoolStore = (function () {
   function deleteClass(className) {
     state.classes = (state.classes || []).filter((c) => c !== className);
     save();
+    broadcastMonitorUpdate('school_data_update', 'del_class_' + className);
+    scheduleCloudSchoolPublish();
   }
 
   function addCustomLesson(lessonObj) {
@@ -1248,6 +1262,8 @@ window.SchoolStore = (function () {
     );
     state[key] = [...stamped, ...state[key]];
     save();
+    broadcastMonitorUpdate('school_data_update', batchId);
+    scheduleCloudSchoolPublish();
     return stamped;
   }
 
@@ -1257,6 +1273,8 @@ window.SchoolStore = (function () {
     if (!key) return;
     state[key] = (state[key] || []).filter((q) => q.batchId !== batchId);
     save();
+    broadcastMonitorUpdate('school_data_update', batchId);
+    scheduleCloudSchoolPublish();
   }
 
   function saveCustomMatrix(matrixObj) {
@@ -1266,12 +1284,16 @@ window.SchoolStore = (function () {
     if (idx >= 0) state.customMatrices[idx] = matrixObj;
     else state.customMatrices.unshift(matrixObj);
     save();
+    broadcastMonitorUpdate('school_data_update', matrixObj.id);
+    scheduleCloudSchoolPublish();
     return matrixObj;
   }
 
   function deleteCustomMatrix(id) {
     state.customMatrices = (state.customMatrices || []).filter((m) => m.id !== id);
     save();
+    broadcastMonitorUpdate('school_data_update', id);
+    scheduleCloudSchoolPublish();
   }
 
   function broadcastMonitorUpdate(type = 'live_update', examKey = '') {
@@ -1777,6 +1799,7 @@ window.SchoolStore = (function () {
         (Array.isArray(pub.customMatrices) && pub.customMatrices.length > 0);
 
       const isCloudSrc = loadedFrom.includes('Cloud') || loadedFrom.includes('Live API');
+      const isCloudAuthoritativeForStudent = isCloudSrc && state.role !== 'teacher';
       const hasCloudAuthoritative =
         isCloudSrc &&
         (Array.isArray(pub.customExams) || Array.isArray(pub.assignments) || Array.isArray(pub.customLessons));
@@ -1787,7 +1810,9 @@ window.SchoolStore = (function () {
 
       // 1. Gộp danh sách Lớp học
       if (hasClasses) {
-        const clsSet = new Set(pub.replaceDemo ? pub.classes : [...(state.classes || []), ...pub.classes]);
+        const clsSet = new Set(
+          pub.replaceDemo || isCloudAuthoritativeForStudent ? pub.classes : [...(state.classes || []), ...pub.classes]
+        );
         state.classes = Array.from(clsSet);
       }
 
@@ -1855,8 +1880,8 @@ window.SchoolStore = (function () {
           });
         });
 
-        // Nếu chưa đánh dấu replaceDemo thì vẫn giữ các học sinh cục bộ khác
-        if (!pub.replaceDemo) {
+        // Nếu chưa đánh dấu replaceDemo và chưa có nguồn Cloud chuẩn -> giữ thêm học sinh cục bộ khác
+        if (!pub.replaceDemo && !isCloudAuthoritativeForStudent) {
           const pubAccSet = new Set(pub.students.map((s) => String(s.accountId)));
           (state.students || []).forEach((ls) => {
             if (!pubAccSet.has(String(ls.accountId))) mergedStudents.push(ls);
@@ -1892,8 +1917,6 @@ window.SchoolStore = (function () {
       }
 
       // 3b. Gộp Bài Lý thuyết Word đã tải lên (trên máy HS lấy danh sách chuẩn từ Cloud GV để xóa đề/bài đồng bộ 100%)
-      const isCloudAuthoritativeForStudent =
-        (loadedFrom.includes('Cloud') || loadedFrom.includes('Live API')) && state.role !== 'teacher';
       const delL = new Set(state.deletedLessonIds || []);
       if (isCloudAuthoritativeForStudent && Array.isArray(pub.customLessons)) {
         state.customLessons = pub.customLessons.filter((l) => l && !delL.has(l.id));
@@ -1921,7 +1944,9 @@ window.SchoolStore = (function () {
         state.customExams = (state.customExams || []).filter((e) => !delE.has(e.id));
       }
       ['customMcqBank', 'customTfBank', 'customSaBank', 'customMatrices'].forEach((k) => {
-        if (Array.isArray(pub[k]) && pub[k].length > 0) {
+        if (isCloudAuthoritativeForStudent && Array.isArray(pub[k])) {
+          state[k] = pub[k];
+        } else if (Array.isArray(pub[k]) && pub[k].length > 0) {
           const m = new Map((state[k] || []).map((item) => [item.id, item]));
           pub[k].forEach((item) => m.set(item.id, item));
           state[k] = Array.from(m.values());
@@ -2220,10 +2245,10 @@ window.SchoolStore = (function () {
       if (state.role !== 'teacher') return false;
       if (!window.GeoLiveCloud || !window.GeoLiveCloud.pushSchoolData) return false;
       if ((!window.GeoLiveCloud.isActive || !window.GeoLiveCloud.isActive()) && window.GeoLiveCloud.probeVercelApi) {
-        await window.GeoLiveCloud.probeVercelApi();
+        await window.GeoLiveCloud.probeVercelApi(true);
       }
       if (!window.GeoLiveCloud.isActive || !window.GeoLiveCloud.isActive()) {
-        setCloudPublishStatus({ state: 'offline', error: 'Chưa kết nối Cloud (/api/school-sync) — chạy trên localhost hoặc chưa đẩy thư mục api/ lên Vercel.' });
+        setCloudPublishStatus({ state: 'offline', error: 'Chưa kết nối được Cloud (/api/school-sync) — kiểm tra mạng hoặc cấu hình Supabase.' });
         return false;
       }
       setCloudPublishStatus({ state: 'sending', error: '' });
@@ -2233,21 +2258,27 @@ window.SchoolStore = (function () {
       if (ok) {
         lastPublishedHash = stablePayloadHash(payload);
         autoPublishFailCount = 0;
+        const meta = window.GeoLiveCloud.getModeMeta ? window.GeoLiveCloud.getModeMeta() : {};
         setCloudPublishStatus({
           state: 'ok',
           at: Date.now(),
           error: '',
+          mode: meta.mode || '',
+          persistent: Boolean(meta.persistent),
+          fallbackReason: meta.fallbackReason || '',
+          apiOrigin: meta.apiOrigin || '',
           sizeKb: Math.round(bodyLen / 1024),
           students: (payload.students || []).length,
           classes: (payload.classes || []).length
         });
       } else {
         const tooBig = bodyLen > 4200000;
+        const lastErr = window.GeoLiveCloud.getLastError ? window.GeoLiveCloud.getLastError() : '';
         setCloudPublishStatus({
           state: 'error',
           error: tooBig
             ? `Gói dữ liệu quá lớn (${(bodyLen / 1048576).toFixed(1)} MB > 4,2 MB) — hãy xóa bớt đề/bài cũ có nhiều ảnh lớn.`
-            : 'Gửi lên Cloud thất bại (mạng yếu hoặc máy chủ bận) — hệ thống sẽ tự thử lại.',
+            : `Gửi lên Cloud thất bại (${lastErr || 'mạng yếu hoặc máy chủ bận'}) — hệ thống sẽ tự thử lại.`,
           sizeKb: Math.round(bodyLen / 1024)
         });
       }

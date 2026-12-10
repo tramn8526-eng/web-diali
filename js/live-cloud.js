@@ -13,15 +13,18 @@ window.GeoLiveCloud = (function () {
   const SCHOOL_KEY = 'geo_master_school_main';
   const API_URL = '/api/live-monitor';
   const SCHOOL_API_URL = '/api/school-sync';
+  const DEFAULT_REMOTE_API_ORIGIN = 'https://web-diali.vercel.app';
 
   let cachedRows = [];
   let lastFetchTs = 0;
   let lastSchoolUpdatedAt = '';
   let lastSchoolPullTs = 0;
   let lastError = '';
+  let lastFallbackReason = '';
   let inFlightFetch = null;
   let vercelApiState = 'unknown'; // 'unknown' | 'available' | 'unavailable'
   let vercelBackendType = ''; // 'supabase' | 'redis' | 'memory'
+  let apiBasePrefix = ''; // '' = cùng origin; hoặc https://web-diali.vercel.app khi GV chạy trên localhost
   let lastProbeTs = 0;
   let probePromise = null;
   let commandListeners = [];
@@ -29,6 +32,32 @@ window.GeoLiveCloud = (function () {
 
   function cleanUrl(u) {
     return String(u || '').trim().replace(/\/+$/, '');
+  }
+
+  function getConfiguredRemoteOrigin() {
+    try {
+      const cfg = window.GEO_V2_CONFIG || {};
+      if (cfg.REMOTE_API_ORIGIN && /^https?:\/\//i.test(String(cfg.REMOTE_API_ORIGIN))) {
+        return cleanUrl(cfg.REMOTE_API_ORIGIN);
+      }
+    } catch (_) {}
+    return DEFAULT_REMOTE_API_ORIGIN;
+  }
+
+  function apiEndpoint(relPath) {
+    return apiBasePrefix ? `${apiBasePrefix}${relPath}` : relPath;
+  }
+
+  function getApiOrigin() {
+    if (apiBasePrefix) return apiBasePrefix;
+    if (typeof window !== 'undefined' && window.location && window.location.origin) {
+      return window.location.origin;
+    }
+    return '';
+  }
+
+  function getLastFallbackReason() {
+    return lastFallbackReason;
   }
 
   function getConfig() {
@@ -92,21 +121,48 @@ window.GeoLiveCloud = (function () {
       };
     }
     if (m === 'vercel-memory') {
+      const reasonSuffix = lastFallbackReason ? ` (Lý do dự phòng: ${lastFallbackReason})` : '';
       return {
         mode: m,
         live: true,
         persistent: false,
+        fallbackReason: lastFallbackReason,
+        apiOrigin: getApiOrigin(),
         badge: '🟡 Live API (Tạm)',
-        hint: '⚠️ Vercel Live API đang chạy chế độ BỘ NHỚ TẠM (không bền vững khi >10 HS thi cùng lúc vì Vercel tách nhiều máy chủ). Cô hãy bật Storage → Upstash Redis trên Vercel (1 phút) hoặc bấm ☁️ Kết nối Supabase Cloud!'
+        hint:
+          '⚠️ Cloud đang chạy BỘ NHỚ TẠM trên máy chủ' +
+          reasonSuffix +
+          ' — học sinh vẫn nhận bài khi máy chủ ấm, nhưng nên nối Supabase Free hoặc sửa Upstash Redis để lưu vĩnh viễn 100%.'
       };
     }
     return {
       mode: 'offline',
       live: false,
       persistent: false,
+      fallbackReason: lastFallbackReason,
+      apiOrigin: getApiOrigin(),
       badge: '☁️ Kết nối ĐT HS',
-      hint: 'Đang chạy cục bộ trên trình duyệt này (đẩy thư mục api/ lên Vercel hoặc bấm ☁️ Kết nối ĐT HS để theo dõi điện thoại học sinh)'
+      hint: 'Đang chạy cục bộ trên trình duyệt này (chưa kết nối được Cloud /api/school-sync hoặc Supabase).'
     };
+  }
+
+  async function tryProbeOrigin(prefix) {
+    const now = Date.now();
+    try {
+      const resp = await fetch(`${prefix}${API_URL}?ping=1&_t=${now}`, { method: 'GET', cache: 'no-store' });
+      if (!resp.ok) return null;
+      const ct = resp.headers.get('content-type') || '';
+      if (!ct.includes('application/json')) return null;
+      const data = await resp.json();
+      if (data && data.ok) {
+        return {
+          prefix,
+          backend: data.backend || 'memory',
+          fallbackReason: data.fallbackReason || ''
+        };
+      }
+    } catch (_) {}
+    return null;
   }
 
   async function probeVercelApi(force = false) {
@@ -116,32 +172,32 @@ window.GeoLiveCloud = (function () {
     }
     const now = Date.now();
     if (!force && vercelApiState === 'available') return true;
-    if (!force && vercelApiState === 'unavailable' && now - lastProbeTs < 30000) return false;
+    if (!force && vercelApiState === 'unavailable' && now - lastProbeTs < 15000) return false;
     if (probePromise) return probePromise;
     lastProbeTs = now;
-    probePromise = fetch(`${API_URL}?ping=1&_t=${now}`, { method: 'GET', cache: 'no-store' })
-      .then(async (resp) => {
-        if (resp.ok) {
-          const ct = resp.headers.get('content-type') || '';
-          if (ct.includes('application/json')) {
-            const data = await resp.json();
-            if (data && data.ok) {
-              vercelApiState = 'available';
-              vercelBackendType = data.backend || 'memory';
-              return true;
-            }
-          }
+    probePromise = (async () => {
+      const curOrigin = cleanUrl(window.location.origin || '');
+      const remoteOrigin = getConfiguredRemoteOrigin();
+      const candidates = [''];
+      if (remoteOrigin && remoteOrigin !== curOrigin) {
+        candidates.push(remoteOrigin);
+      }
+      for (const prefix of candidates) {
+        const hit = await tryProbeOrigin(prefix);
+        if (hit) {
+          apiBasePrefix = hit.prefix;
+          vercelApiState = 'available';
+          vercelBackendType = hit.backend;
+          lastFallbackReason = hit.fallbackReason || '';
+          lastError = '';
+          return true;
         }
-        vercelApiState = 'unavailable';
-        return false;
-      })
-      .catch(() => {
-        vercelApiState = 'unavailable';
-        return false;
-      })
-      .finally(() => {
-        probePromise = null;
-      });
+      }
+      vercelApiState = 'unavailable';
+      return false;
+    })().finally(() => {
+      probePromise = null;
+    });
     return probePromise;
   }
 
@@ -296,7 +352,7 @@ window.GeoLiveCloud = (function () {
     }
     if (vercelApiState === 'available') {
       try {
-        const resp = await fetch(API_URL, {
+        const resp = await fetch(apiEndpoint(API_URL), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'upsert', row: body }),
@@ -309,6 +365,8 @@ window.GeoLiveCloud = (function () {
         lastError = '';
         try {
           const data = await resp.json();
+          if (data && data.backend) vercelBackendType = data.backend;
+          if (data && data.fallbackReason !== undefined) lastFallbackReason = data.fallbackReason || '';
           if (data && data.teacher_command) {
             dispatchCommandIfFresh(body.session_key, data.teacher_command, data.teacher_command_at, data.teacher_note);
           }
@@ -358,7 +416,7 @@ window.GeoLiveCloud = (function () {
     }
 
     if (vercelApiState === 'available') {
-      inFlightFetch = fetch(`${API_URL}?_t=${now}`, { method: 'GET', cache: 'no-store' })
+      inFlightFetch = fetch(`${apiEndpoint(API_URL)}?_t=${now}`, { method: 'GET', cache: 'no-store' })
         .then(async (resp) => {
           if (!resp.ok) {
             lastError = `API ${resp.status}`;
@@ -368,6 +426,7 @@ window.GeoLiveCloud = (function () {
           lastError = '';
           lastFetchTs = Date.now();
           if (data && data.backend) vercelBackendType = data.backend;
+          if (data && data.fallbackReason !== undefined) lastFallbackReason = data.fallbackReason || '';
           cachedRows = (Array.isArray(data && data.rows) ? data.rows : []).filter(
             (r) => r && r.session_key !== '__GEO_SCHOOL_SYNC__' && r.status !== '__system_sync__'
           );
@@ -419,7 +478,7 @@ window.GeoLiveCloud = (function () {
 
     if (vercelApiState === 'available') {
       try {
-        const resp = await fetch(API_URL, {
+        const resp = await fetch(apiEndpoint(API_URL), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'command', session_key: sessionKey, command, note })
@@ -448,7 +507,7 @@ window.GeoLiveCloud = (function () {
     }
     if (vercelApiState === 'available') {
       try {
-        await fetch(API_URL, {
+        await fetch(apiEndpoint(API_URL), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'ack_command', session_key: sessionKey, command_at: commandAt })
@@ -475,7 +534,7 @@ window.GeoLiveCloud = (function () {
     }
     if (vercelApiState === 'available') {
       try {
-        await fetch(API_URL, {
+        await fetch(apiEndpoint(API_URL), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'clear_all' })
@@ -524,29 +583,39 @@ window.GeoLiveCloud = (function () {
         }
       } catch (_) {}
     }
-    if (vercelApiState === 'unknown') {
-      await probeVercelApi();
+    if (vercelApiState !== 'available') {
+      await probeVercelApi(true);
     }
     if (vercelApiState === 'available') {
       try {
-        const resp = await fetch(SCHOOL_API_URL, {
+        const resp = await fetch(apiEndpoint(SCHOOL_API_URL), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ payload })
         });
         if (resp.ok) {
           const d = await resp.json().catch(() => ({}));
-          if (d && d.updatedAt) lastSchoolUpdatedAt = d.updatedAt;
-          return true;
+          if (d && d.ok) {
+            if (d.updatedAt) lastSchoolUpdatedAt = d.updatedAt;
+            if (d.backend) vercelBackendType = d.backend;
+            if (d.fallbackReason !== undefined) lastFallbackReason = d.fallbackReason || '';
+            lastError = '';
+            return true;
+          }
+          if (d && d.error) lastError = String(d.error);
+        } else {
+          lastError = `HTTP ${resp.status}`;
         }
-      } catch (_) {}
+      } catch (_) {
+        lastError = 'network_error';
+      }
     }
     return false;
   }
 
   async function pullSchoolData(force = false) {
     const now = Date.now();
-    if (!force && now - lastSchoolPullTs < 4000) return { ok: false, unchanged: true };
+    if (!force && now - lastSchoolPullTs < 7000) return { ok: false, unchanged: true };
     lastSchoolPullTs = now;
 
     const cfg = getConfig();
@@ -588,16 +657,18 @@ window.GeoLiveCloud = (function () {
         }
       } catch (_) {}
     }
-    if (vercelApiState === 'unknown') {
-      await probeVercelApi();
+    if (vercelApiState !== 'available') {
+      await probeVercelApi(force);
     }
     if (vercelApiState === 'available') {
       try {
         const q = !force && lastSchoolUpdatedAt ? `?since=${encodeURIComponent(lastSchoolUpdatedAt)}` : '';
-        const resp = await fetch(`${SCHOOL_API_URL}${q}`, { method: 'GET', cache: 'no-store' });
+        const resp = await fetch(`${apiEndpoint(SCHOOL_API_URL)}${q}`, { method: 'GET', cache: 'no-store' });
         if (resp.ok) {
           const data = await resp.json();
           if (data && data.ok) {
+            if (data.backend) vercelBackendType = data.backend;
+            if (data.fallbackReason !== undefined) lastFallbackReason = data.fallbackReason || '';
             if (data.unchanged) return { ok: true, unchanged: true, source: 'Vercel Live API' };
             if (data.payload) {
               lastSchoolUpdatedAt = data.updatedAt || new Date().toISOString();
@@ -687,6 +758,8 @@ CREATE POLICY "geo_school_sync_all" ON public.geo_school_sync FOR ALL USING (tru
     onTeacherCommand,
     getCachedRows,
     getLastError,
+    getLastFallbackReason,
+    getApiOrigin,
     getQuickSetupSql
   };
 })();
