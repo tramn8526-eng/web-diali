@@ -77,13 +77,20 @@ async function redisCmd(cfg, commandArr) {
   return data.result;
 }
 
+function sbHeaders(sbKey, extra = {}) {
+  const k = String(sbKey || '').trim();
+  const h = { apikey: k };
+  if (/^eyJ/i.test(k)) h.Authorization = `Bearer ${k}`;
+  return Object.assign(h, extra);
+}
+
 async function readSnapshot(cfg) {
   let fallbackReason = '';
   if (cfg.type === 'supabase') {
     try {
       const resp = await fetch(
         `${cfg.sbUrl}/rest/v1/${SYNC_TABLE}?sync_key=eq.${encodeURIComponent(SYNC_KEY)}&limit=1`,
-        { headers: { apikey: cfg.sbKey, Authorization: `Bearer ${cfg.sbKey}` } }
+        { headers: sbHeaders(cfg.sbKey) }
       );
       if (resp.ok) {
         const arr = await resp.json();
@@ -96,7 +103,7 @@ async function readSnapshot(cfg) {
       // Dự phòng: đọc từ bảng geo_live_monitor nếu geo_school_sync chưa được tạo
       const resp2 = await fetch(
         `${cfg.sbUrl}/rest/v1/geo_live_monitor?session_key=eq.${encodeURIComponent('__GEO_SCHOOL_SYNC__')}&limit=1`,
-        { headers: { apikey: cfg.sbKey, Authorization: `Bearer ${cfg.sbKey}` } }
+        { headers: sbHeaders(cfg.sbKey) }
       );
       if (resp2.ok) {
         const arr2 = await resp2.json();
@@ -145,12 +152,10 @@ async function writeSnapshot(cfg, payload) {
     try {
       const resp = await fetch(`${cfg.sbUrl}/rest/v1/${SYNC_TABLE}?on_conflict=sync_key`, {
         method: 'POST',
-        headers: {
-          apikey: cfg.sbKey,
-          Authorization: `Bearer ${cfg.sbKey}`,
+        headers: sbHeaders(cfg.sbKey, {
           'Content-Type': 'application/json',
           Prefer: 'resolution=merge-duplicates,return=minimal'
-        },
+        }),
         body: JSON.stringify({
           sync_key: SYNC_KEY,
           payload: cleanPayload,
@@ -160,12 +165,10 @@ async function writeSnapshot(cfg, payload) {
       if (resp.ok) return { updatedAt, actualBackend: 'supabase', persistent: true };
       const resp2 = await fetch(`${cfg.sbUrl}/rest/v1/geo_live_monitor?on_conflict=session_key`, {
         method: 'POST',
-        headers: {
-          apikey: cfg.sbKey,
-          Authorization: `Bearer ${cfg.sbKey}`,
+        headers: sbHeaders(cfg.sbKey, {
           'Content-Type': 'application/json',
           Prefer: 'resolution=merge-duplicates,return=minimal'
-        },
+        }),
         body: JSON.stringify({
           session_key: '__GEO_SCHOOL_SYNC__',
           student_id: '__GEO_SCHOOL_SYNC__',

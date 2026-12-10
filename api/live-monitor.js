@@ -113,6 +113,13 @@ async function redisCmd(cfg, commandArr) {
   return data.result;
 }
 
+function sbHeaders(sbKey, extra = {}) {
+  const k = String(sbKey || '').trim();
+  const h = { apikey: k };
+  if (/^eyJ/i.test(k)) h.Authorization = `Bearer ${k}`;
+  return Object.assign(h, extra);
+}
+
 function noteFallback(cfg, err) {
   cfg._actualBackend = 'memory';
   cfg._fallbackReason = String((err && err.message) || err || 'backend_error');
@@ -126,7 +133,7 @@ async function listRows(cfg) {
       const resp = await fetch(
         `${cfg.sbUrl}/rest/v1/${TABLE}?updated_at=gte.${encodeURIComponent(sinceIso)}&order=updated_at.desc&limit=300`,
         {
-          headers: { apikey: cfg.sbKey, Authorization: `Bearer ${cfg.sbKey}` }
+          headers: sbHeaders(cfg.sbKey)
         }
       );
       if (!resp.ok) throw new Error(`Supabase HTTP ${resp.status}`);
@@ -176,7 +183,7 @@ async function getOneRow(cfg, sessionKey) {
     try {
       const resp = await fetch(
         `${cfg.sbUrl}/rest/v1/${TABLE}?session_key=eq.${encodeURIComponent(sessionKey)}&limit=1`,
-        { headers: { apikey: cfg.sbKey, Authorization: `Bearer ${cfg.sbKey}` } }
+        { headers: sbHeaders(cfg.sbKey) }
       );
       if (!resp.ok) throw new Error(`Supabase HTTP ${resp.status}`);
       const arr = await resp.json();
@@ -248,12 +255,10 @@ async function upsertRow(cfg, row) {
     try {
       const resp = await fetch(`${cfg.sbUrl}/rest/v1/${TABLE}?on_conflict=session_key`, {
         method: 'POST',
-        headers: {
-          apikey: cfg.sbKey,
-          Authorization: `Bearer ${cfg.sbKey}`,
+        headers: sbHeaders(cfg.sbKey, {
           'Content-Type': 'application/json',
           Prefer: 'resolution=merge-duplicates,return=minimal'
-        },
+        }),
         body: JSON.stringify(merged)
       });
       if (!resp.ok) throw new Error(`Supabase upsert HTTP ${resp.status}`);
@@ -291,12 +296,10 @@ async function setTeacherCommand(cfg, sessionKey, command, note) {
     try {
       const resp = await fetch(`${cfg.sbUrl}/rest/v1/${TABLE}?session_key=eq.${encodeURIComponent(sessionKey)}`, {
         method: 'PATCH',
-        headers: {
-          apikey: cfg.sbKey,
-          Authorization: `Bearer ${cfg.sbKey}`,
+        headers: sbHeaders(cfg.sbKey, {
           'Content-Type': 'application/json',
           Prefer: 'return=minimal'
-        },
+        }),
         body: JSON.stringify({
           teacher_command: existing.teacher_command,
           teacher_command_at: existing.teacher_command_at,
@@ -332,12 +335,10 @@ async function ackCommand(cfg, sessionKey, commandAt) {
       try {
         const resp = await fetch(`${cfg.sbUrl}/rest/v1/${TABLE}?session_key=eq.${encodeURIComponent(sessionKey)}`, {
           method: 'PATCH',
-          headers: {
-            apikey: cfg.sbKey,
-            Authorization: `Bearer ${cfg.sbKey}`,
+          headers: sbHeaders(cfg.sbKey, {
             'Content-Type': 'application/json',
             Prefer: 'return=minimal'
-          },
+          }),
           body: JSON.stringify({ teacher_command: '', teacher_note: '' })
         });
         if (!resp.ok) throw new Error(`Supabase PATCH HTTP ${resp.status}`);
@@ -363,7 +364,7 @@ async function clearAllRows(cfg) {
     try {
       const resp = await fetch(`${cfg.sbUrl}/rest/v1/${TABLE}?session_key=neq.__never__`, {
         method: 'DELETE',
-        headers: { apikey: cfg.sbKey, Authorization: `Bearer ${cfg.sbKey}` }
+        headers: sbHeaders(cfg.sbKey)
       });
       if (!resp.ok) throw new Error(`Supabase DELETE HTTP ${resp.status}`);
       return;
