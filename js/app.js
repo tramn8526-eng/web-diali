@@ -15123,10 +15123,18 @@
       }
 
       let loginRes = Store.loginStudentDetailed(idVal, pwVal);
-      // Nếu chưa tìm thấy ID trên máy này, tự động gọi đồng bộ lại từ school-data.json trên web rồi thử lại ngay!
+      // Nếu chưa tìm thấy ID trên máy này, tự động kéo danh sách tài khoản MỚI NHẤT từ Cloud giáo viên (và file school-data.json) rồi thử lại ngay!
       if (!loginRes.ok && loginRes.reason === 'not_found') {
-        const syncRes = await Store.syncPublishedData();
-        if (syncRes && syncRes.synced) {
+        let pulledAny = false;
+        try {
+          const cloudRes = await Store.pullCloudSchoolData(true);
+          if (cloudRes && cloudRes.synced) pulledAny = true;
+        } catch (_) {}
+        try {
+          const syncRes = await Store.syncPublishedData();
+          if (syncRes && syncRes.synced) pulledAny = true;
+        } catch (_) {}
+        if (pulledAny) {
           renderHeader();
           loginRes = Store.loginStudentDetailed(idVal, pwVal);
         }
@@ -15138,7 +15146,7 @@
           const ms = loginRes.matchedStudent;
           errMsg = `❌ Sai mật khẩu cho ${ms.name} (Lớp ${ms.className} · ID: ${ms.accountId}). Gợi ý: chữ cái đầu mỗi tiếng họ tên (không dấu) + 123@.`;
         } else {
-          errMsg = `❌ Không tìm thấy ID "${idVal}" trong ${loginRes.totalStudents} tài khoản đang có trên điện thoại này. Nếu cô vừa tạo tài khoản trên máy tính, hãy bấm "🚀 Xuất file school-data.json" trong mục Giáo viên rồi tải lên GitHub để đồng bộ sang điện thoại!`;
+          errMsg = `❌ Không tìm thấy ID "${idVal}" trong ${loginRes.totalStudents} tài khoản đang có trên điện thoại này (đã thử tải mới nhất từ máy chủ). Em kiểm tra lại ID, hoặc nhờ cô mở trang Giáo viên trên máy tính 1 lần để gửi tài khoản mới lên hệ thống rồi bấm "🔄 Tải lại danh sách tài khoản".`;
         }
         if (errBox) {
           errBox.textContent = errMsg;
@@ -15176,13 +15184,19 @@
       if (errBox) errBox.classList.add('hidden');
       if (btn) btn.textContent = '⏳ Đang tải danh sách tài khoản...';
       const res = await Store.syncPublishedData();
+      let cloudRes = null;
+      try {
+        cloudRes = await Store.pullCloudSchoolData(true);
+      } catch (_) {}
       if (btn) btn.textContent = '🔄 Tải lại danh sách tài khoản từ Web';
       renderHeader();
       renderCurrentView();
-      if (res && res.synced) {
-        toast(`✅ Đã đồng bộ ${res.studentCount} tài khoản học sinh từ ${res.loadedFrom}!`, 'success');
+      if ((res && res.synced) || (cloudRes && cloudRes.synced)) {
+        const cnt = Store.getState().students.length;
+        const src = (cloudRes && cloudRes.synced ? cloudRes.loadedFrom : res.loadedFrom) || 'Cloud';
+        toast(`✅ Đã đồng bộ ${cnt} tài khoản học sinh từ ${src}!`, 'success');
       } else {
-        const msg = '⚠️ Chưa tìm thấy file school-data.json có danh sách học sinh trên web! Cô cần xuất school-data.json từ máy tính và tải lên GitHub (thư mục gốc hoặc data/).';
+        const msg = '⚠️ Chưa tải được danh sách mới (mạng yếu hoặc cô chưa mở trang Giáo viên để gửi lên). Em thử lại sau ít phút nhé!';
         if (errBox) {
           errBox.textContent = msg;
           errBox.classList.remove('hidden');
@@ -17894,11 +17908,72 @@
     }
   }
 
+  // Huy hiệu trạng thái đồng bộ Cloud cho Giáo viên: luôn thấy rõ dữ liệu đã tới điện thoại HS chưa, bấm để gửi lại ngay
+  function ensureTeacherSyncPill() {
+    let pill = document.getElementById('geoTeacherSyncPill');
+    const isTeacher = Store.getState().role === 'teacher';
+    if (!isTeacher) {
+      if (pill) pill.style.display = 'none';
+      return;
+    }
+    if (!pill) {
+      pill = document.createElement('button');
+      pill.id = 'geoTeacherSyncPill';
+      pill.type = 'button';
+      pill.className = 'geo-sync-pill';
+      pill.addEventListener('click', async () => {
+        pill.classList.add('is-busy');
+        pill.textContent = '⏳ Đang gửi lên Cloud...';
+        const ok = await Store.forcePublishNow();
+        toast(ok ? '☁️ Đã gửi toàn bộ dữ liệu mới nhất sang điện thoại học sinh!' : '⚠️ Chưa gửi được: ' + (Store.getCloudPublishStatus().error || 'kiểm tra kết nối mạng'), ok ? 'success' : 'warn');
+        updateTeacherSyncPill(Store.getCloudPublishStatus());
+      });
+      document.body.appendChild(pill);
+      Store.onCloudPublishStatus(updateTeacherSyncPill);
+    }
+    pill.style.display = '';
+    updateTeacherSyncPill(Store.getCloudPublishStatus());
+  }
+
+  function updateTeacherSyncPill(s) {
+    const pill = document.getElementById('geoTeacherSyncPill');
+    if (!pill) return;
+    pill.classList.remove('is-busy', 'is-ok', 'is-err');
+    const hh = s.at ? new Date(s.at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '';
+    if (s.state === 'ok') {
+      pill.classList.add('is-ok');
+      pill.textContent = `☁️ HS đã nhận lúc ${hh} · ${s.students} HS · ${s.classes} lớp`;
+      pill.title = 'Dữ liệu GV đã gửi lên Cloud. Điện thoại HS tự cập nhật sau tối đa vài giây. Bấm để gửi lại ngay.';
+    } else if (s.state === 'sending') {
+      pill.classList.add('is-busy');
+      pill.textContent = '⏳ Đang gửi sang điện thoại HS...';
+    } else if (s.state === 'error' || s.state === 'offline') {
+      pill.classList.add('is-err');
+      pill.textContent = s.state === 'offline' ? '⚠️ Chưa nối Cloud HS · bấm để thử lại' : '⚠️ Chưa gửi được · bấm gửi lại';
+      pill.title = s.error || '';
+    } else {
+      pill.textContent = '☁️ Đồng bộ HS: bấm để gửi ngay';
+      pill.title = 'Bấm để gửi toàn bộ dữ liệu mới nhất sang điện thoại học sinh.';
+    }
+  }
+
   function init() {
     bindGlobalEvents();
     populateMcqTopics();
     startMcqSession(false);
     renderHeader();
+    ensureTeacherSyncPill();
+    setInterval(ensureTeacherSyncPill, 3000);
+    // Khi GV mở lại tab / có mạng trở lại -> tự gửi lại nếu còn dữ liệu chưa tới HS
+    window.addEventListener('online', () => {
+      if (Store.getState().role === 'teacher') Store.forcePublishNow();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && Store.getState().role === 'teacher') {
+        const s = Store.getCloudPublishStatus();
+        if (s.state === 'error' || s.state === 'offline') Store.forcePublishNow();
+      }
+    });
     const initialRoute = (window.location.hash || '#home').replace('#', '');
     navigate(initialRoute || 'home');
 
