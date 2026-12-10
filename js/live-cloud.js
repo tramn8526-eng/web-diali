@@ -569,9 +569,13 @@ window.GeoLiveCloud = (function () {
         });
         if (resp.ok) {
           lastSchoolUpdatedAt = nowIso;
+          lastError = '';
           return true;
         }
-      } catch (_) {}
+        lastError = `Supabase HTTP ${resp.status}`;
+      } catch (_) {
+        lastError = 'Supabase network_error';
+      }
       // Dự phòng thông minh: nếu bảng geo_school_sync chưa tạo trên Supabase -> tự lưu vào bảng geo_live_monitor sẵn có!
       try {
         const resp2 = await fetch(`${cfg.url}/rest/v1/${TABLE}?on_conflict=session_key`, {
@@ -632,6 +636,24 @@ window.GeoLiveCloud = (function () {
     const cfg = getConfig();
     if (cfg.url && cfg.key) {
       try {
+        const lastMs = lastSchoolUpdatedAt ? Date.parse(lastSchoolUpdatedAt) || 0 : 0;
+        // Tiết kiệm 99% băng thông cho 363 ĐT HS: thăm dò cột updated_at (~60 byte) trước khi tải toàn bộ payload
+        if (!force && lastMs) {
+          const headResp = await fetch(
+            `${cfg.url}/rest/v1/${SCHOOL_TABLE}?sync_key=eq.${encodeURIComponent(SCHOOL_KEY)}&select=updated_at&limit=1`,
+            { method: 'GET', headers: headers(cfg.key) }
+          );
+          if (headResp.ok) {
+            const headArr = await headResp.json();
+            const headRow = Array.isArray(headArr) && headArr[0] ? headArr[0] : null;
+            if (headRow && headRow.updated_at) {
+              const remoteMs = Date.parse(headRow.updated_at) || 0;
+              if (remoteMs && remoteMs <= lastMs) {
+                return { ok: true, unchanged: true, source: 'Supabase Cloud' };
+              }
+            }
+          }
+        }
         const resp = await fetch(
           `${cfg.url}/rest/v1/${SCHOOL_TABLE}?sync_key=eq.${encodeURIComponent(SCHOOL_KEY)}&limit=1`,
           { method: 'GET', headers: headers(cfg.key) }
@@ -640,7 +662,8 @@ window.GeoLiveCloud = (function () {
           const arr = await resp.json();
           const row = Array.isArray(arr) && arr[0] ? arr[0] : null;
           if (row && row.payload) {
-            if (!force && lastSchoolUpdatedAt && row.updated_at && row.updated_at <= lastSchoolUpdatedAt) {
+            const remoteMs = row.updated_at ? Date.parse(row.updated_at) || 0 : 0;
+            if (!force && lastMs && remoteMs && remoteMs <= lastMs) {
               return { ok: true, unchanged: true, source: 'Supabase Cloud' };
             }
             lastSchoolUpdatedAt = row.updated_at || new Date().toISOString();
@@ -650,6 +673,7 @@ window.GeoLiveCloud = (function () {
       } catch (_) {}
       // Đọc dự phòng từ bảng geo_live_monitor nếu geo_school_sync chưa được tạo
       try {
+        const lastMs = lastSchoolUpdatedAt ? Date.parse(lastSchoolUpdatedAt) || 0 : 0;
         const resp2 = await fetch(
           `${cfg.url}/rest/v1/${TABLE}?session_key=eq.${encodeURIComponent('__GEO_SCHOOL_SYNC__')}&limit=1`,
           { method: 'GET', headers: headers(cfg.key) }
@@ -659,7 +683,8 @@ window.GeoLiveCloud = (function () {
           const row2 = Array.isArray(arr2) && arr2[0] ? arr2[0] : null;
           const pl2 = row2 && Array.isArray(row2.violation_events) ? row2.violation_events[0] : null;
           if (pl2 && typeof pl2 === 'object') {
-            if (!force && lastSchoolUpdatedAt && row2.updated_at && row2.updated_at <= lastSchoolUpdatedAt) {
+            const remoteMs2 = row2.updated_at ? Date.parse(row2.updated_at) || 0 : 0;
+            if (!force && lastMs && remoteMs2 && remoteMs2 <= lastMs) {
               return { ok: true, unchanged: true, source: 'Supabase Cloud' };
             }
             lastSchoolUpdatedAt = row2.updated_at || new Date().toISOString();

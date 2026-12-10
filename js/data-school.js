@@ -965,11 +965,20 @@ window.SchoolStore = (function () {
 
   function assignmentAppliesToStudent(as, student) {
     if (!as || !student) return false;
+    const stuCls = normalizeClassName(student.className);
+    if (!stuCls) return false;
     if (Array.isArray(as.targetClasses) && as.targetClasses.length) {
-      if (as.targetClasses.includes('Tất cả')) return true;
-      return as.targetClasses.includes(student.className);
+      if (as.targetClasses.some((c) => String(c || '').trim().toLowerCase() === 'tất cả')) return true;
+      return as.targetClasses.some((c) => normalizeClassName(c) === stuCls);
     }
-    return as.className === 'Tất cả' || as.className === student.className;
+    const rawCls = String(as.className || '').trim();
+    if (!rawCls) return false;
+    if (rawCls.toLowerCase() === 'tất cả') return true;
+    return rawCls
+      .split(/[,;]+/)
+      .map((c) => normalizeClassName(c))
+      .filter(Boolean)
+      .includes(stuCls);
   }
 
   function getPendingAssignmentsFor(student) {
