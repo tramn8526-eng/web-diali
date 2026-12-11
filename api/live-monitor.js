@@ -253,13 +253,16 @@ async function upsertRow(cfg, row) {
   globalThis.__GEO_LIVE_MEM__.set(merged.session_key, merged);
   if (cfg.type === 'supabase' && cfg._actualBackend !== 'memory') {
     try {
+      const sbRow = Object.assign({}, merged);
+      delete sbRow.has_submitted;
+      delete sbRow.best_submitted_score;
       const resp = await fetch(`${cfg.sbUrl}/rest/v1/${TABLE}?on_conflict=session_key`, {
         method: 'POST',
         headers: sbHeaders(cfg.sbKey, {
           'Content-Type': 'application/json',
           Prefer: 'resolution=merge-duplicates,return=minimal'
         }),
-        body: JSON.stringify(merged)
+        body: JSON.stringify(sbRow)
       });
       if (!resp.ok) throw new Error(`Supabase upsert HTTP ${resp.status}`);
       return merged;
