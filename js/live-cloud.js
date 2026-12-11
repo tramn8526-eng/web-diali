@@ -295,6 +295,8 @@ window.GeoLiveCloud = (function () {
     }
   }
 
+  const submittedGuardBySession = {};
+
   function buildRowPayload(row) {
     const sessionKey = `${row.studentId}::${row.examKey}`;
     return {
@@ -316,8 +318,6 @@ window.GeoLiveCloud = (function () {
       device_info: String(row.deviceInfo || ''),
       fullscreen_active: Boolean(row.fullscreenActive),
       auto_locked: Boolean(row.autoLocked),
-      has_submitted: Boolean(row.hasSubmitted || row.status === 'submitted' || row.autoLocked),
-      best_submitted_score: Number(Number(row.bestSubmittedScore || (row.status === 'submitted' ? row.liveScore : 0) || 0).toFixed(2)),
       started_at: Number(row.startedAt || Date.now()),
       elapsed_sec: Math.max(0, Math.round(Number(row.elapsedSec) || 0)),
       updated_at: new Date().toISOString()
@@ -327,33 +327,56 @@ window.GeoLiveCloud = (function () {
   async function pushSession(row) {
     if (!row || !row.studentId || !row.examKey) return false;
     const body = buildRowPayload(row);
+    const guardKey = `${body.session_key}::${body.started_at}`;
+    const prevGuard = submittedGuardBySession[guardKey];
+    if (prevGuard) {
+      if (prevGuard.status === 'submitted' && body.status !== 'submitted') {
+        body.status = 'submitted';
+        body.auto_locked = Boolean(prevGuard.auto_locked || body.auto_locked);
+      }
+      if (body.status === 'submitted') {
+        body.live_score = Math.max(Number(prevGuard.live_score || 0), Number(body.live_score || 0));
+      }
+    }
+    if (body.status === 'submitted') {
+      submittedGuardBySession[guardKey] = { status: 'submitted', live_score: body.live_score, auto_locked: body.auto_locked };
+    }
 
     // 1. Supabase Cloud
     const cfg = getConfig();
     if (cfg.url && cfg.key) {
       try {
-        const resp = await fetch(`${cfg.url}/rest/v1/${TABLE}?on_conflict=session_key`, {
-          method: 'POST',
-          headers: headers(cfg.key, { Prefer: 'resolution=merge-duplicates,return=representation' }),
-          body: JSON.stringify(body),
-          keepalive: true
-        });
-        if (!resp.ok) {
-          lastError = `HTTP ${resp.status}`;
-          return false;
-        }
-        lastError = '';
-        try {
-          const arr = await resp.json();
-          const saved = Array.isArray(arr) && arr[0] ? arr[0] : null;
-          if (saved && saved.teacher_command) {
-            dispatchCommandIfFresh(body.session_key, saved.teacher_command, saved.teacher_command_at, saved.teacher_note);
+        const sbPayload = Object.assign({}, body);
+        for (let attempt = 0; attempt < 4; attempt++) {
+          const resp = await fetch(`${cfg.url}/rest/v1/${TABLE}?on_conflict=session_key`, {
+            method: 'POST',
+            headers: headers(cfg.key, { Prefer: 'resolution=merge-duplicates,return=representation' }),
+            body: JSON.stringify(sbPayload),
+            keepalive: true
+          });
+          if (resp.ok) {
+            lastError = '';
+            try {
+              const arr = await resp.json();
+              const saved = Array.isArray(arr) && arr[0] ? arr[0] : null;
+              if (saved && saved.teacher_command) {
+                dispatchCommandIfFresh(body.session_key, saved.teacher_command, saved.teacher_command_at, saved.teacher_note);
+              }
+            } catch (_) {}
+            return true;
           }
-        } catch (_) {}
-        return true;
+          const errTxt = await resp.text().catch(() => '');
+          // Nếu DB thiếu cột phụ nào (PGRST204) -> tự loại cột đó và gửi lại ngay, không để rớt bài thi HS!
+          const colMatch = resp.status === 400 && errTxt.match(/Could not find the '([^']+)' column/);
+          if (colMatch && colMatch[1] && Object.prototype.hasOwnProperty.call(sbPayload, colMatch[1])) {
+            delete sbPayload[colMatch[1]];
+            continue;
+          }
+          lastError = `HTTP ${resp.status}${errTxt ? ': ' + errTxt.slice(0, 120) : ''}`;
+          break;
+        }
       } catch (_) {
         lastError = 'network_error';
-        return false;
       }
     }
 
