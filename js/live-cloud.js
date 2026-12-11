@@ -296,6 +296,67 @@ window.GeoLiveCloud = (function () {
   }
 
   const submittedGuardBySession = {};
+  const lastCloudPushMetaBySession = {};
+  const PENDING_SUBS_LS_KEY = 'geo_pending_cloud_subs_v1';
+  let flushPendingTimer = null;
+
+  async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
+    if (typeof AbortController === 'undefined') {
+      return fetch(url, options);
+    }
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => {
+      try { ctrl.abort(); } catch (_) {}
+    }, timeoutMs);
+    try {
+      return await fetch(url, Object.assign({}, options, { signal: ctrl.signal }));
+    } finally {
+      clearTimeout(tid);
+    }
+  }
+
+  function loadPendingSubmissions() {
+    try {
+      const raw = localStorage.getItem(PENDING_SUBS_LS_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function savePendingSubmissions(mapObj) {
+    try {
+      const keys = Object.keys(mapObj || {});
+      if (!keys.length) localStorage.removeItem(PENDING_SUBS_LS_KEY);
+      else localStorage.setItem(PENDING_SUBS_LS_KEY, JSON.stringify(mapObj));
+    } catch (_) {}
+  }
+
+  function rememberPendingSubmission(body) {
+    if (!body || !body.session_key || body.status !== 'submitted') return;
+    const mapObj = loadPendingSubmissions();
+    mapObj[body.session_key] = body;
+    savePendingSubmissions(mapObj);
+    scheduleFlushPendingSubmissions(10000);
+  }
+
+  function clearPendingSubmission(sessionKey) {
+    if (!sessionKey) return;
+    const mapObj = loadPendingSubmissions();
+    if (mapObj[sessionKey]) {
+      delete mapObj[sessionKey];
+      savePendingSubmissions(mapObj);
+    }
+  }
+
+  function scheduleFlushPendingSubmissions(delayMs = 12000) {
+    if (flushPendingTimer) return;
+    flushPendingTimer = setTimeout(() => {
+      flushPendingTimer = null;
+      flushPendingSubmissions();
+    }, delayMs + Math.floor(Math.random() * 2500));
+  }
 
   function buildRowPayload(row) {
     const sessionKey = `${row.studentId}::${row.examKey}`;
@@ -324,9 +385,9 @@ window.GeoLiveCloud = (function () {
     };
   }
 
-  async function pushSession(row) {
-    if (!row || !row.studentId || !row.examKey) return false;
-    const body = buildRowPayload(row);
+  async function pushSession(row, forceImmediate = false) {
+    if (!row || (!row.studentId && !row.student_id) || (!row.examKey && !row.exam_key)) return false;
+    const body = row.session_key && row.student_id ? Object.assign({}, row, { updated_at: new Date().toISOString() }) : buildRowPayload(row);
     const guardKey = `${body.session_key}::${body.started_at}`;
     const prevGuard = submittedGuardBySession[guardKey];
     if (prevGuard) {
@@ -340,6 +401,27 @@ window.GeoLiveCloud = (function () {
     }
     if (body.status === 'submitted') {
       submittedGuardBySession[guardKey] = { status: 'submitted', live_score: body.live_score, auto_locked: body.auto_locked };
+      rememberPendingSubmission(body);
+    } else if (!forceImmediate) {
+      // Giảm 85% tải DB khi lớp đông (55-200 HS): gói in_progress gửi giãn cách 12-15 giây ngẫu nhiên,
+      // nhưng PHIÊN ĐẦU TIÊN, VI PHẠM MỚI, RỜI TAB hoặc NỘP BÀI vẫn gửi LẬP TỨC!
+      const nowMs = Date.now();
+      const prevMeta = lastCloudPushMetaBySession[body.session_key];
+      const hasNewViolation = prevMeta && Number(body.violation_count || 0) > prevMeta.vioCount;
+      const justLeftTab = prevMeta && Boolean(body.left_tab_since) && !prevMeta.away;
+      if (prevMeta && !hasNewViolation && !justLeftTab && !body.auto_locked) {
+        const minGap = prevMeta.gapMs || 12500;
+        if (nowMs - prevMeta.at < minGap) {
+          return true;
+        }
+      }
+      lastCloudPushMetaBySession[body.session_key] = {
+        at: nowMs,
+        gapMs: 12000 + Math.floor(Math.random() * 3500),
+        vioCount: Number(body.violation_count || 0),
+        away: Boolean(body.left_tab_since),
+        pushCount: (prevMeta ? prevMeta.pushCount : 0) + 1
+      };
     }
 
     // 1. Supabase Cloud
@@ -347,22 +429,33 @@ window.GeoLiveCloud = (function () {
     if (cfg.url && cfg.key) {
       try {
         const sbPayload = Object.assign({}, body);
+        const pushMeta = lastCloudPushMetaBySession[body.session_key];
+        const wantRep = body.status === 'submitted' || !pushMeta || pushMeta.pushCount % 2 === 1;
         for (let attempt = 0; attempt < 4; attempt++) {
-          const resp = await fetch(`${cfg.url}/rest/v1/${TABLE}?on_conflict=session_key`, {
-            method: 'POST',
-            headers: headers(cfg.key, { Prefer: 'resolution=merge-duplicates,return=representation' }),
-            body: JSON.stringify(sbPayload),
-            keepalive: true
-          });
+          const resp = await fetchWithTimeout(
+            `${cfg.url}/rest/v1/${TABLE}?on_conflict=session_key`,
+            {
+              method: 'POST',
+              headers: headers(cfg.key, {
+                Prefer: wantRep ? 'resolution=merge-duplicates,return=representation' : 'resolution=merge-duplicates,return=minimal'
+              }),
+              body: JSON.stringify(sbPayload),
+              keepalive: true
+            },
+            8000
+          );
           if (resp.ok) {
             lastError = '';
-            try {
-              const arr = await resp.json();
-              const saved = Array.isArray(arr) && arr[0] ? arr[0] : null;
-              if (saved && saved.teacher_command) {
-                dispatchCommandIfFresh(body.session_key, saved.teacher_command, saved.teacher_command_at, saved.teacher_note);
-              }
-            } catch (_) {}
+            if (body.status === 'submitted') clearPendingSubmission(body.session_key);
+            if (wantRep) {
+              try {
+                const arr = await resp.json();
+                const saved = Array.isArray(arr) && arr[0] ? arr[0] : null;
+                if (saved && saved.teacher_command) {
+                  dispatchCommandIfFresh(body.session_key, saved.teacher_command, saved.teacher_command_at, saved.teacher_note);
+                }
+              } catch (_) {}
+            }
             return true;
           }
           const errTxt = await resp.text().catch(() => '');
@@ -376,27 +469,33 @@ window.GeoLiveCloud = (function () {
           break;
         }
       } catch (_) {
-        lastError = 'network_error';
+        lastError = 'supabase_timeout';
       }
     }
 
-    // 2. Vercel Live API (nếu chưa probe xong trên 4G điện thoại -> tự probe ngay để không rớt phiên đầu!)
+    // 2. Vercel Live API dự phòng khi Supabase nghẽn / timeout
     if (vercelApiState === 'unknown') {
       await probeVercelApi();
     }
     if (vercelApiState === 'available') {
       try {
-        const resp = await fetch(apiEndpoint(API_URL), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'upsert', row: body }),
-          keepalive: true
-        });
+        const resp = await fetchWithTimeout(
+          apiEndpoint(API_URL),
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'upsert', row: body }),
+            keepalive: true
+          },
+          7000
+        );
         if (!resp.ok) {
           lastError = `API ${resp.status}`;
+          if (body.status === 'submitted') scheduleFlushPendingSubmissions(10000);
           return false;
         }
         lastError = '';
+        if (body.status === 'submitted') clearPendingSubmission(body.session_key);
         try {
           const data = await resp.json();
           if (data && data.backend) vercelBackendType = data.backend;
@@ -408,23 +507,41 @@ window.GeoLiveCloud = (function () {
         return true;
       } catch (_) {
         lastError = 'network_error';
+        if (body.status === 'submitted') scheduleFlushPendingSubmissions(10000);
         return false;
       }
     }
+    if (body.status === 'submitted') scheduleFlushPendingSubmissions(10000);
     return false;
+  }
+
+  async function flushPendingSubmissions() {
+    const mapObj = loadPendingSubmissions();
+    const list = Object.values(mapObj);
+    if (!list.length) return 0;
+    let sent = 0;
+    for (const row of list) {
+      const ok = await pushSession(row, true);
+      if (ok) sent++;
+    }
+    if (Object.keys(loadPendingSubmissions()).length > 0) {
+      scheduleFlushPendingSubmissions(15000);
+    }
+    return sent;
   }
 
   async function fetchAllSessions(force = false) {
     const now = Date.now();
-    if (!force && now - lastFetchTs < 2000) return cachedRows;
+    if (!force && now - lastFetchTs < 5000) return cachedRows;
     if (inFlightFetch) return inFlightFetch;
 
     const cfg = getConfig();
     if (cfg.url && cfg.key) {
       const sinceIso = new Date(now - 12 * 3600 * 1000).toISOString();
-      inFlightFetch = fetch(
-        `${cfg.url}/rest/v1/${TABLE}?updated_at=gte.${encodeURIComponent(sinceIso)}&order=updated_at.desc&limit=300`,
-        { method: 'GET', headers: headers(cfg.key) }
+      inFlightFetch = fetchWithTimeout(
+        `${cfg.url}/rest/v1/${TABLE}?updated_at=gte.${encodeURIComponent(sinceIso)}&order=updated_at.desc&limit=200`,
+        { method: 'GET', headers: headers(cfg.key) },
+        9000
       )
         .then(async (resp) => {
           if (!resp.ok) {
@@ -812,6 +929,7 @@ GRANT ALL ON TABLE public.geo_school_sync TO anon, authenticated;`;
     clearConfig,
     testConnection,
     pushSession,
+    flushPendingSubmissions,
     fetchAllSessions,
     pushSchoolData,
     pullSchoolData,

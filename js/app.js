@@ -3758,8 +3758,8 @@
           }
         }
       }
-      // 3. Gửi nhịp tim LIVE định kì 5 giây về Bảng Theo dõi giám sát
-      if (now - (ui.examLastHeartbeatSyncMs || 0) >= 3000) {
+      // 3. Gửi nhịp tim LIVE định kì 14 giây về Bảng Theo dõi giám sát
+      if (now - (ui.examLastHeartbeatSyncMs || 0) >= 14000) {
         ui.examLastHeartbeatSyncMs = now;
         syncLiveExamSession({ fullscreenActive: isFullscreenActive(), deviceInfo: ui.examDeviceInfo });
       }
@@ -3834,8 +3834,8 @@
       ui.mcqTimeLeft--;
       const tEl = $('#examTimerLabel');
       if (tEl) tEl.textContent = formatTime(Math.max(0, ui.mcqTimeLeft));
-      // Luôn giữ nhịp tim LIVE mỗi 3 giây kể cả khi giáo viên tắt chế độ chống gian lận
-      if (Store.getState().role !== 'teacher' && ui.mcqTimeLeft > 0 && ui.mcqTimeLeft % 3 === 0) {
+      // Giữ nhịp tim LIVE mỗi 14 giây (Cloud sẽ tự giãn cách thông minh, vi phạm vẫn gửi tức thì)
+      if (Store.getState().role !== 'teacher' && ui.mcqTimeLeft > 0 && ui.mcqTimeLeft % 14 === 0) {
         syncLiveExamSession({ fullscreenActive: isFullscreenActive(), deviceInfo: ui.examDeviceInfo || detectDeviceOS() });
       }
       if (ui.mcqTimeLeft <= 0) submitMcqExam();
@@ -18001,6 +18001,9 @@
         await Store.pushCloudSchoolData();
         updateTeacherSyncPill(Store.getCloudPublishStatus());
       } else {
+        if (window.GeoLiveCloud && window.GeoLiveCloud.flushPendingSubmissions) {
+          window.GeoLiveCloud.flushPendingSubmissions();
+        }
         const cloudRes = await Store.pullCloudSchoolData(true);
         if (cloudRes && cloudRes.synced) {
           renderHeader();
